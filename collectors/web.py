@@ -133,16 +133,29 @@ class WebCollector:
             if not postings and opts.get("entry_selector"):
                 for entry in soup.select(opts["entry_selector"]):
                     try:
-                        title = entry.get_text(" ", strip=True)
+                        link = (
+                            entry.select_one(opts["link_selector"])
+                            if opts.get("link_selector")
+                            else entry
+                        )
+                        if link is None:
+                            raise ValueError("Missing job link")
+                        location = (
+                            entry.select_one(opts["location_selector"])
+                            if opts.get("location_selector")
+                            else None
+                        )
+                        title = link.get_text(" ", strip=True)
                         result.postings.append(
                             Posting(
                                 company=opts["employer"],
                                 title=title,
-                                url=urljoin(base, str(entry["href"])),
+                                url=urljoin(base, str(link["href"])),
+                                location=location.get_text(" ", strip=True) if location else None,
                                 evidence={"text": title, "listing_url": base},
                             )
                         )
-                    except (KeyError, ValidationError):
+                    except (KeyError, ValueError):
                         result.rejected += 1
             if (
                 not postings

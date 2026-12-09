@@ -5,7 +5,15 @@ from collectors.web import WebCollector
 ADAPTERS: dict[str, Collector] = {
     **{
         name: ATSCollector()
-        for name in ("greenhouse", "lever", "ashby", "smartrecruiters", "recruitee", "workable")
+        for name in (
+            "greenhouse",
+            "lever",
+            "ashby",
+            "smartrecruiters",
+            "recruitee",
+            "workable",
+            "workable_widget",
+        )
     },
     **{
         name: WebCollector()

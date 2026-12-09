@@ -5,6 +5,7 @@ import httpx
 import pytest
 
 from app.config import Settings, SourceSpec
+from app.ranking import GREECE_BASED, geography
 from collectors import http as safe_http
 from collectors.ats import parse_posting, personio_postings
 from collectors.http import CollectionError, PublicHTTP, retry_delay
@@ -95,6 +96,16 @@ def no_dns(monkeypatch):
                 "location": {"city": "Athens", "country": "GR"},
             },
         ),
+        (
+            "workable_widget",
+            {
+                "shortcode": "123",
+                "title": "Technical Director",
+                "url": "https://example.com/1",
+                "published_on": "2026-12-09",
+                "locations": [{"city": "Athens", "region": "Attica", "countryCode": "GR"}],
+            },
+        ),
     ],
 )
 def test_ats_schema(adapter, payload):
@@ -102,6 +113,95 @@ def test_ats_schema(adapter, payload):
     assert item.title == "Technical Director"
     assert item.requisition == "123"
     assert item.evidence == payload
+
+
+def test_workable_widget_does_not_infer_greece_from_the_first_of_multiple_countries():
+    item = parse_posting(
+        "workable_widget",
+        {
+            "title": "Engineering Manager",
+            "url": "https://example.com/job/1",
+            "country": "Greece",
+            "locations": [
+                {"city": "Athens", "countryCode": "GR"},
+                {"city": "Sofia", "countryCode": "BG"},
+            ],
+        },
+        "Example employer",
+    )
+    assert geography(item)[0] != GREECE_BASED
+
+
+async def test_public_widget_applies_department_filter(policy, no_dns):
+    source = policy.model_copy(
+        update={
+            "adapter": "workable_widget",
+            "options": {"employer": "Example employer", "department_prefixes": ["ENERGY"]},
+        }
+    )
+
+    def handler(request):
+        if request.url.path == "/robots.txt":
+            return httpx.Response(404)
+        return httpx.Response(
+            200,
+            json={
+                "jobs": [
+                    {
+                        "title": "Project Manager",
+                        "department": "Energy Projects",
+                        "url": "https://example.com/jobs/1",
+                        "country": "Greece",
+                        "city": "Athens",
+                    },
+                    {
+                        "title": "Project Manager",
+                        "department": "Real Estate",
+                        "url": "https://example.com/jobs/2",
+                        "country": "Greece",
+                        "city": "Athens",
+                    },
+                ],
+            },
+        )
+
+    async with PublicHTTP(Settings(http_retries=1), transport=httpx.MockTransport(handler)) as client:
+        results = await ADAPTERS["workable_widget"].collect(client, source)
+    assert results.pages == 1
+    assert results.skipped == 1
+    assert len(results.postings) == 1
+    assert geography(results.postings[0])[0] == GREECE_BASED
+
+
+async def test_html_list_uses_location_from_the_matching_job_row(policy, no_dns):
+    source = policy.model_copy(
+        update={
+            "adapter": "html",
+            "options": {
+                "employer": "Example employer",
+                "entry_selector": "tr",
+                "link_selector": "a",
+                "location_selector": "td.location",
+            },
+        }
+    )
+
+    def handler(request):
+        if request.url.path == "/robots.txt":
+            return httpx.Response(404)
+        return httpx.Response(
+            200,
+            text=(
+                '<table><tr><td><a href="/job/1">Project Director</a></td><td class="location">'
+                'Athens, GR</td></tr><tr><td><a href="/job/2">Project Director</a></td><td class="location">'
+                "London, GB</td></tr></table>"
+            ),
+        )
+
+    async with PublicHTTP(Settings(http_retries=1), transport=httpx.MockTransport(handler)) as client:
+        results = await ADAPTERS["html"].collect(client, source)
+    assert [row.location for row in results.postings] == ["Athens, GR", "London, GB"]
+    assert [geography(row)[0] == GREECE_BASED for row in results.postings] == [True, False]
 
 
 async def test_lever_pagination_and_gzip(policy, no_dns):

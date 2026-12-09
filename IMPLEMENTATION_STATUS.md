@@ -4,7 +4,13 @@
 
 ECIA now collects and shows vacancies with Greece as the advertised work base. Greece-based on-site, hybrid and remote work qualify. The vacancy explorer, application views, alerts, direct verification, exports and executive reports apply the same scope. The historical database retains previously observed international listings for provenance.
 
-The HELMEPA corporate member directory yielded zero vacancies. Its 45 membership entries are archived from the review queue, and future collection from that directory is disabled. A follow-up live collection found 21 Greece-based postings across AEGIR-Marine, Kpler and Technomar. The default executive title filter displays 20, including 19 verified active vacancies and one awaiting direct verification. The local suite passed 87 tests.
+The HELMEPA corporate member directory yielded zero vacancies. Its 45 membership entries are archived from the review queue, and future collection from that directory is disabled. The initial Greece-only run found 21 maritime postings across AEGIR-Marine, Kpler and Technomar, with 20 visible under the default title filter.
+
+## Expanded Greek sector coverage
+
+Live runs completed for the Intracom Defense, Principia Energy, GEK TERNA energy departments, iKnowHow and Orfium public Workable widgets and the Energean careers page. These six sources added 63 advertised Greece-based vacancies. The Explorer displays 31 aerospace and defence, 17 energy and environment, 12 technology and 20 maritime vacancies after the default title filters. Listings from the new feeds were employer-listed at collection. Open Cosmos automated collection is pending a permitted source because the inspected job list and feed were disallowed by robots.txt.
+
+The local suite passed 92 tests. The live Streamlit sector views, API counts and Greece-only exports were checked after the update.
 
 ## Local release
 

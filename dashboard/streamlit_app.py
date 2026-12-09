@@ -139,6 +139,15 @@ def executive_overview():
 
 def vacancy_explorer(sector=None):
     params = {}
+    if sector is None:
+        sectors = {
+            "All sectors": None,
+            "Maritime": "maritime",
+            "Aerospace and defence": "aerospace",
+            "Energy and environment": "energy",
+            "Technology": "technology",
+        }
+        sector = sectors[st.selectbox("Sector", list(sectors))]
     if sector:
         params["sector"] = sector
     st.caption("Vacancies with an explicitly Greece-based work location.")
@@ -165,7 +174,30 @@ def vacancy_explorer(sector=None):
     page = st.number_input("Result page", min_value=1, value=1, step=1)
     params["offset"] = (page - 1) * 500
     rows = get("/vacancies", params=params)
-    table(rows)
+    if (
+        not rows
+        and sector
+        and not params["query"]
+        and not params["minimum"]
+        and status == "All"
+        and page == 1
+    ):
+        feeds = [
+            source for source in get("/sources") if source["enabled"] and source["sector"] == sector
+        ]
+        operational = sum(source["operational"] for source in feeds)
+        if not feeds:
+            st.info("This sector has no enabled vacancy sources. See Source Coverage for the register.")
+        elif not operational:
+            st.info(
+                "Collection has yet to complete successfully for this sector. See Source Coverage for details."
+            )
+        else:
+            st.info(
+                f"{operational} operational sources. The current sector results contain zero eligible vacancies."
+            )
+    else:
+        table(rows)
     downloads("vacancies")
     if rows:
         choices = {row["id"]: f"{row['company']} · {row['position']}" for row in rows}
@@ -174,7 +206,10 @@ def vacancy_explorer(sector=None):
         )
         if selected:
             record = get(f"/vacancies/{selected}")
-            st.text(record["description"])
+            if record["description"]:
+                st.text(record["description"])
+            else:
+                st.caption("Open the employer listing for the full job description.")
             table(record["evidence"])
             with st.form("vacancy-application"):
                 state = st.selectbox("Application status", STATUSES)

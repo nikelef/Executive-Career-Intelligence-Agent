@@ -10,6 +10,7 @@ Live operation requires a successful application collection against the configur
 | SmartRecruiters | Posting API, offset and limit | Bosch API path disallowed by robots.txt |
 | Recruitee | Published careers site JSON offers feed | Technomar Shipping and AEGIR-Marine boards collected live |
 | Workable | Token-authorised jobs response shape or reviewed careers-page extraction | Fixture-tested mapping. Workspace credential routing still pending |
+| Workable public widget | Published employer widget JSON, with explicit public posting locations | Live source for selected Greek employers. The widget can provide vacancy metadata without full descriptions |
 | Personio | XML export, with reviewed job URL template | Fixture-tested parser |
 | Teamtailor | Public careers RSS, with offset and per_page | Implemented, awaiting a configured live board |
 | HTML | JobPosting JSON-LD or reviewed CSS selectors | Fixture-tested. Supply an explicit empty-state selector if available |

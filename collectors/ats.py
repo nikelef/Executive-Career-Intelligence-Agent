@@ -119,6 +119,40 @@ def parse_posting(adapter: str, row: dict, employer: str) -> Posting:
             employment_type=row.get("employment_type"),
             published_at=date_value(row.get("published")),
         )
+    elif adapter == "workable_widget":
+        locations = row.get("locations")
+        if locations:
+            public = [place for place in locations if not place.get("hidden")]
+            names = [
+                name
+                for place in public
+                if (
+                    name := composite_location(
+                        {**place, "country": place.get("country") or place.get("countryCode")}
+                    )
+                )
+            ]
+            countries = {place.get("countryCode") or place.get("country") for place in public}
+            pair_separator = " or " if len(countries) > 1 else "; "
+            location = pair_separator.join(dict.fromkeys(names)) or None
+            country = next(iter(countries)) if len(countries) == 1 else None
+        else:
+            location = composite_location(
+                {"city": row.get("city"), "region": row.get("state"), "country": row.get("country")}
+            )
+            country = row.get("country")
+        data.update(
+            title=row.get("title"),
+            url=row.get("url") or row.get("shortlink"),
+            application_url=row.get("application_url"),
+            requisition=row.get("shortcode"),
+            location=location,
+            country=country,
+            description=clean(row.get("description")),
+            arrangement="remote" if row.get("telecommuting") else None,
+            employment_type=row.get("employment_type") or None,
+            published_at=date_value(row.get("published_on")),
+        )
     else:
         raise ValueError(f"Unknown ATS adapter {adapter}")
     requisition = data.get("requisition")
@@ -141,6 +175,7 @@ class ATSCollector:
             "smartrecruiters": "content",
             "recruitee": "offers",
             "workable": "jobs",
+            "workable_widget": "jobs",
         }
         result = Collected()
         limit = min(100, max(1, int(source.options.get("page_size", 100))))
@@ -148,6 +183,9 @@ class ATSCollector:
         offset = 0
         url = httpx.URL(source.career_url)
         seen = set()
+        department_prefixes = tuple(
+            prefix.casefold() for prefix in source.options.get("department_prefixes", [])
+        )
         for _ in range(max_pages):
             page = url
             if adapter == "smartrecruiters":
@@ -178,6 +216,11 @@ class ATSCollector:
             for row in rows:
                 try:
                     if adapter == "ashby" and row.get("isListed") is False:
+                        continue
+                    if department_prefixes and not str(
+                        row.get("department") or ""
+                    ).casefold().startswith(department_prefixes):
+                        result.skipped += 1
                         continue
                     posting = parse_posting(adapter, row, source.options["employer"])
                     if re.fullmatch(

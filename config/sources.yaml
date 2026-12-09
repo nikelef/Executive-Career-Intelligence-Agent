@@ -140,3 +140,111 @@ sources:
     allowed_hosts: [api.lever.co, jobs.lever.co, www.kpler.com]
     notes: https://github.com/lever/postings-api
     options: {employer: Kpler, official_career_url: 'https://jobs.lever.co/kpler/'}
+  - source_id: intracom-defense-widget
+    name: Intracom Defense public Workable widget
+    category: employer
+    sector: aerospace
+    base_url: https://www.intracomdefense.com/
+    career_url: https://apply.workable.com/api/v1/widget/accounts/intracom-defense
+    collection_method: published ATS widget
+    adapter: workable_widget
+    priority: 90
+    enabled: true
+    country: GR
+    language: en
+    schedule: aerospace_defence_space
+    access_policy: approved_public
+    allowed_hosts: [apply.workable.com]
+    notes: Published Workable employer job board with individual location fields.
+    options: {employer: Intracom Defense, official_career_url: 'https://apply.workable.com/intracom-defense/'}
+  - source_id: principia-energy-widget
+    name: Principia Energy public Workable widget
+    category: employer
+    sector: energy
+    base_url: https://principia-energy.com/
+    career_url: https://apply.workable.com/api/v1/widget/accounts/principia-energy
+    collection_method: published ATS widget
+    adapter: workable_widget
+    priority: 85
+    enabled: true
+    country: GR
+    language: en
+    schedule: energy_environment
+    access_policy: approved_public
+    allowed_hosts: [apply.workable.com]
+    notes: Published Workable employer job board with individual location fields.
+    options: {employer: Principia, official_career_url: 'https://apply.workable.com/principia-energy/'}
+  - source_id: gek-terna-energy-widget
+    name: GEK TERNA energy departments via Workable
+    category: employer
+    sector: energy
+    base_url: https://www.gekterna.com/
+    career_url: https://apply.workable.com/api/v1/widget/accounts/gek-terna
+    collection_method: published ATS widget
+    adapter: workable_widget
+    priority: 85
+    enabled: true
+    country: GR
+    language: en
+    schedule: energy_environment
+    access_policy: approved_public
+    allowed_hosts: [apply.workable.com]
+    notes: Collect employment listings for the named energy and trading departments.
+    options:
+      employer: GEK TERNA
+      official_career_url: https://apply.workable.com/gek-terna/
+      department_prefixes: [SUSTAINABLE ENERGY SOLUTIONS, HERON, GRESCIA, ΤΕΡΝΑ ΕΝΕΡΓΕΙΑΚΗ, OPTIMUS / TRADING]
+  - source_id: iknowhow-widget
+    name: iKnowHow public Workable widget
+    category: employer
+    sector: technology
+    base_url: https://www.iknowhow.com/
+    career_url: https://apply.workable.com/api/v1/widget/accounts/ikh
+    collection_method: published ATS widget
+    adapter: workable_widget
+    priority: 85
+    enabled: true
+    country: GR
+    language: en
+    schedule: ai_technology
+    access_policy: approved_public
+    allowed_hosts: [apply.workable.com]
+    notes: Public feed used by the employer's careers page.
+    options: {employer: IKNOWHOW, official_career_url: 'https://www.iknowhow.com/careers/'}
+  - source_id: orfium-widget
+    name: Orfium public Workable widget
+    category: employer
+    sector: technology
+    base_url: https://www.orfium.com/
+    career_url: https://apply.workable.com/api/v1/widget/accounts/orfium
+    collection_method: published ATS widget
+    adapter: workable_widget
+    priority: 65
+    enabled: true
+    language: en
+    schedule: ai_technology
+    access_policy: approved_public
+    allowed_hosts: [apply.workable.com]
+    notes: Published Workable employer job board with individual location fields.
+    options: {employer: Orfium, official_career_url: 'https://apply.workable.com/orfium/'}
+  - source_id: energean-careers
+    name: Energean official careers site
+    category: employer
+    sector: energy
+    base_url: https://www.energean.com/
+    career_url: https://careers.energean.com/go/All-Jobs/8550855/
+    collection_method: employer careers page
+    adapter: html
+    priority: 75
+    enabled: true
+    language: en
+    schedule: energy_environment
+    access_policy: approved_public
+    allowed_hosts: [careers.energean.com]
+    notes: Reviewed selectors for job title, detail link, and advertised work location in each row.
+    options:
+      employer: Energean
+      official_career_url: https://careers.energean.com/go/All-Jobs/8550855/
+      entry_selector: tr.data-row
+      link_selector: a.jobTitle-link
+      location_selector: td.colLocation .jobLocation

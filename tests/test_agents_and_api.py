@@ -107,7 +107,13 @@ def test_api_health_auth_and_csrf(engine, monkeypatch, session, source):
     monkeypatch.setattr(main, "settings", Settings(environment="production", auth_token=token))
     ingest(
         session,
-        Posting(company="Example", title="Director", url="https://example.com/job/1", location="Athens"),
+        Posting(
+            company="Example",
+            title="Technical Director",
+            url="https://example.com/job/1",
+            application_url="https://example.com/job/1/apply",
+            location="Athens",
+        ),
         source,
         {},
     )
@@ -118,6 +124,18 @@ def test_api_health_auth_and_csrf(engine, monkeypatch, session, source):
         {},
     )
     assert outside is None and event == "outside_greece"
+    irrelevant, _ = ingest(
+        session,
+        Posting(
+            company="Example",
+            title="Senior Accountant",
+            url="https://example.com/job/3",
+            location="Athens",
+        ),
+        source,
+        {},
+    )
+    assert irrelevant is not None
     session.commit()
     with TestClient(main.api) as client:
         assert client.get("/health").status_code == 200
@@ -128,7 +146,11 @@ def test_api_health_auth_and_csrf(engine, monkeypatch, session, source):
         result = client.get("/api/vacancies", auth=auth)
         assert result.headers["X-ECIA-Vacancy-Scope"] == "greece_based"
         records = result.json()
+        assert len(records) == 1
         assert records[0]["company"] == "Example"
+        assert records[0]["job_description_url"] == "https://example.com/job/1"
+        assert records[0]["application_url"] == "https://example.com/job/1/apply"
+        assert "Senior Accountant" not in client.get("/api/exports/vacancies/csv", auth=auth).text
         assert (
             client.post(
                 "/api/runs", auth=auth, headers={"Origin": "https://evil.example"}, json={}

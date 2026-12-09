@@ -24,6 +24,8 @@ from app.models import (
 )
 from app.orchestration import SUCCESS, validated_shipping_count
 from app.ranking import GREECE_BASED
+from app.registry import slug
+from app.vacancies import profile_match_filter
 
 
 def visible_employer():
@@ -109,6 +111,8 @@ def serialized_vacancy(vacancy: Vacancy, match: Match | None) -> dict[str, Any]:
         "id": vacancy.id,
         "company": vacancy.company_name,
         "position": vacancy.title,
+        "job_description_url": vacancy.source_url,
+        "application_url": vacancy.application_url,
         "industry": vacancy.industry,
         "location": vacancy.location,
         "working_arrangement": vacancy.working_arrangement,
@@ -123,8 +127,8 @@ def serialized_vacancy(vacancy: Vacancy, match: Match | None) -> dict[str, Any]:
         "score_max": match.upper if match else None,
         "tier": match.tier if match else None,
         "eligibility_gate": match.gate if match else None,
+        "profile_match_reason": match.criteria.get("profile_relevance") if match else None,
         "application_status": vacancy.application_status,
-        "application_url": vacancy.application_url,
         "source_url": vacancy.source_url,
     }
 
@@ -133,9 +137,47 @@ def source_rows(session: Session) -> list[dict]:
     latest = {}
     for record in session.scalars(select(Execution).order_by(Execution.started_at, Execution.id)):
         latest[record.source_id] = record
+    sources = session.scalars(select(Source).order_by(Source.priority.desc(), Source.name)).all()
+    mapped_seeds: dict[str, list[str]] = {}
+    for source in sources:
+        company = source.settings.get("options", {}).get("employer")
+        if company and source.settings.get("career_url"):
+            mapped_seeds.setdefault(f"seed-{slug(company)}", []).append(source.id)
+    relevant = dict(
+        session.execute(
+            select(Vacancy.source_id, func.count())
+            .join(Match)
+            .where(
+                Vacancy.eligibility == GREECE_BASED, Vacancy.status == "active", profile_match_filter()
+            )
+            .group_by(Vacancy.source_id)
+        )
+        .tuples()
+        .all()
+    )
     rows = []
-    for source in session.scalars(select(Source).order_by(Source.priority.desc(), Source.name)):
+    now = utcnow()
+    for source in sources:
         execution = latest.get(source.id)
+        links = mapped_seeds.get(source.id, [])
+        if source.enabled:
+            audit_status = "operational" if source.operational_at else "awaiting_successful_collection"
+            if (
+                not source.operational_at
+                and execution
+                and execution.outcome not in {"running", "interrupted"}
+            ):
+                audit_status = execution.outcome
+        elif links:
+            audit_status = "separately_configured_feed"
+        elif source.settings.get("options", {}).get("ignore_discoveries"):
+            audit_status = "directory_ignored"
+        elif source.id == "local-job-alerts":
+            audit_status = "manual_alert_import"
+        else:
+            audit_status = (
+                "disabled" if source.settings.get("career_url") else "needs_verified_career_url"
+            )
         rows.append(
             {
                 "id": source.id,
@@ -145,6 +187,8 @@ def source_rows(session: Session) -> list[dict]:
                 "enabled": source.enabled,
                 "priority": source.priority,
                 "adapter": source.adapter,
+                "audit_status": audit_status,
+                "related_feed_ids": links,
                 "career_url": source.settings.get("career_url"),
                 "access_method": source.settings.get("collection_method"),
                 "access_policy": source.settings.get("access_policy"),
@@ -153,12 +197,13 @@ def source_rows(session: Session) -> list[dict]:
                 "last_attempt_utc": source.last_attempt,
                 "last_success_utc": source.last_success,
                 "next_due_utc": source.next_due,
-                "due": source.enabled and (source.next_due is None or source.next_due <= utcnow()),
+                "due": source.enabled and (source.next_due is None or source.next_due <= now),
                 "outcome": execution.outcome if execution else "not_attempted",
                 "response_status": execution.response_status if execution else None,
                 "greece_based_vacancies": (
                     execution.discovered if execution and execution.stats.get("greece_only") else None
                 ),
+                "profile_matched_open": relevant.get(source.id, 0),
                 "error": execution.error if execution else None,
             }
         )
@@ -172,7 +217,7 @@ def summary(session: Session, timezone: str) -> dict:
         .outerjoin(Match)
         .where(
             Vacancy.eligibility == GREECE_BASED,
-            or_(Match.gate.is_(None), Match.gate != "excluded_title"),
+            profile_match_filter(),
         )
     )
     active = visible.where(Vacancy.status == "active")
@@ -200,6 +245,7 @@ def summary(session: Session, timezone: str) -> dict:
                 Match.gate == "eligible",
                 Vacancy.status == "active",
                 Vacancy.eligibility == GREECE_BASED,
+                profile_match_filter(),
             )
         ),
         "published_base_salary_with_eur_minimum": len(salary),
@@ -264,6 +310,7 @@ def generate(session: Session, timezone: str) -> ExecutiveReport:
         .where(
             Vacancy.status == "active",
             Vacancy.eligibility == GREECE_BASED,
+            profile_match_filter(),
             Match.gate.not_in(("excluded_title", "geography_ineligible")),
             Match.upper >= 55,
         )
@@ -330,7 +377,7 @@ def generate(session: Session, timezone: str) -> ExecutiveReport:
                 f"Match {job.match_score}, interval {match.lower}–{match.upper}. "
                 f"Compensation {salary}. Experience {experience}. Gaps {gaps}. "
                 f"Application {job.application_url or 'direct application link unavailable'}. "
-                f"Source {job.source_url}."
+                f"Job description {job.source_url}."
             )
             job.previously_reported = True
         blocks.append((title, rows))

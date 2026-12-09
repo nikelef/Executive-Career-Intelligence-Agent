@@ -73,4 +73,17 @@ synonyms:
   Επικεφαλής Μηχανικής: Head of Engineering
   Διευθυντής Βιωσιμότητας: Sustainability Director
 excluded: [junior, intern, interns, internship, internships, cadet, trainee, ordinary seaman, able seaman, deck officer, third engineer, bosun, motorman, ναύτης, δόκιμος]
+profile_focus:
+  excluded:
+    - 'accountant|accounting|finance associate|financial analyst|insurance|claims officer|market(?:s)? (?:operator|analyst)|m a|trading support'
+    - 'account (?:manager|executive)|business development representative|sales|product designer|procurement sap|it helpdesk|it operations|retail|recruiter|human resources'
+    - 'technician|line operator|forklift|warehouse|driver|back office|assistant|associate|χειριστησ|εργατησ|ηλεκτροτεχνιτησ|τεχνικοσ παραγωγησ|τεχνικοσ καλωδιωσεων'
+  direct:
+    - 'superintendent|drydock|newbuilding(?:s)?|plan approval|retrofit|shipbuilding|ship repair|fleet maintenance'
+    - 'environmental|sustainability|decarbonisation|hsqe|hseq|hse|ehs|esg|energy management|emissions'
+    - 'earth observation|geospatial|satellite|space business unit|mission management|computational fluid dynamics|computational mechanics|cfd|computer vision|robotics'
+    - '(?:senior|lead|principal) (?:mechanical|aeronautical|aerospace|avionics|systems|commissioning|reliability)|(?:marine|vessel) (?:technical|engineering|operations)'
+    - 'hydro plant supervisor|commissioning engineer|service engineer (?:propulsion|seals)|tactical communications product|μηχανικοσ ενεργειακων συστηματων'
+  leadership_domains:
+    - 'engineering|technical|programme|project|commissioning|operations|product support|transformation|ai|r d|asset performance'
 

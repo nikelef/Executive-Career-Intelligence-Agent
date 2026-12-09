@@ -248,3 +248,89 @@ sources:
       entry_selector: tr.data-row
       link_selector: a.jobTitle-link
       location_selector: td.colLocation .jobLocation
+  - source_id: thenamaris-shore
+    name: Thenamaris official shore careers
+    category: employer
+    sector: maritime
+    base_url: https://www.thenamaris.com/
+    career_url: https://www.thenamaris.com/careers/on-shore/
+    collection_method: employer careers page
+    adapter: html
+    priority: 95
+    enabled: true
+    country: GR
+    language: en
+    schedule: maritime_direct_employers
+    access_policy: approved_public
+    allowed_hosts: [www.thenamaris.com, jobs.smartrecruiters.com]
+    notes: Shore vacancy rows provide the role title, job description link and location.
+    options:
+      employer: Thenamaris
+      official_career_url: https://www.thenamaris.com/careers/on-shore/
+      'entry_selector': 'li:has(> a[href*="jobs.smartrecruiters.com/Thenamaris/"])'
+      'link_selector': 'a[href*="jobs.smartrecruiters.com/Thenamaris/"]'
+      'title_selector': 'div.row > div.col:nth-child(1) > p'
+      'location_selector': 'div.row > div.col:nth-child(3) > p'
+  - source_id: planetek-hellas-careers
+    name: Planetek Hellas careers via Factorial
+    category: employer
+    sector: aerospace
+    base_url: https://www.planetek.gr/
+    career_url: https://planetekhellas.factorial.com/
+    collection_method: published employer ATS page
+    adapter: html
+    priority: 95
+    enabled: true
+    country: GR
+    language: en
+    schedule: aerospace_defence_space
+    access_policy: approved_public
+    allowed_hosts: [planetekhellas.factorial.com]
+    notes: Collect jobs under their advertised city group. The open application is excluded.
+    options:
+      employer: Planetek
+      official_career_url: https://planetekhellas.factorial.com/
+      entry_selector: 'li.job-offer-item:has(a[href*="/job_posting/"])'
+      link_selector: 'a[href*="/job_posting/"]'
+      title_selector: span > .factorial__headingFontFamily
+      location_group_class: mb-12
+      location_selector: ':scope > div.mb-2'
+  - source_id: danaos-shore-widget
+    name: Danaos Shipping public Workable widget
+    category: employer
+    sector: maritime
+    base_url: https://www.danaos.com/
+    career_url: https://apply.workable.com/api/v1/widget/accounts/danaosshipping
+    collection_method: published ATS widget
+    adapter: workable_widget
+    priority: 90
+    enabled: true
+    country: GR
+    language: en
+    schedule: maritime_direct_employers
+    access_policy: approved_public
+    allowed_hosts: [apply.workable.com]
+    notes: Employer-published job and application links.
+    options: {employer: Danaos, official_career_url: 'https://apply.workable.com/danaosshipping/'}
+  - source_id: xt-group-shore
+    name: XT Group official shore opportunities
+    category: employer
+    sector: maritime
+    base_url: https://www.xtholdings.com/
+    career_url: https://www.xtholdings.com/careers/shore-jobs/
+    collection_method: employer careers page
+    adapter: html
+    priority: 85
+    enabled: true
+    language: en
+    schedule: maritime_direct_employers
+    access_policy: approved_public
+    allowed_hosts: [www.xtholdings.com]
+    notes: Use the location and title on each shore vacancy card.
+    options:
+      employer: XT Group
+      official_career_url: https://www.xtholdings.com/careers/shore-jobs/
+      entry_selector: 'a[href*="/shore-job/"]:has(> div.item)'
+      title_selector: div.item > h4
+      location_selector: div.item > div.country
+      description_selector: 'div.item > p:not(.read-more)'

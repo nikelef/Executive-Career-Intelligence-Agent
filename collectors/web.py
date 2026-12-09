@@ -2,9 +2,10 @@ from urllib.parse import urljoin, urlsplit
 
 import feedparser
 import httpx
-from bs4 import BeautifulSoup
+from bs4 import BeautifulSoup, Tag
 from lxml import etree
 from pydantic import ValidationError
+from soupsieve import SelectorSyntaxError
 
 from app.config import SourceSpec
 from collectors.ats import personio_postings
@@ -37,7 +38,13 @@ class WebCollector:
                 result.response_status = response.status_code
                 result.pages += 1
                 url = self.parse(response, source, result, count)
-            except (CollectionError, ValueError, TypeError, etree.XMLSyntaxError) as exc:
+            except (
+                CollectionError,
+                SelectorSyntaxError,
+                ValueError,
+                TypeError,
+                etree.XMLSyntaxError,
+            ) as exc:
                 if result.pages <= 1 and not (result.postings or result.items):
                     if isinstance(exc, CollectionError):
                         raise
@@ -131,6 +138,7 @@ class WebCollector:
             result.postings.extend(postings)
             result.rejected += rejected
             if not postings and opts.get("entry_selector"):
+                seen_links = {posting.url for posting in result.postings}
                 for entry in soup.select(opts["entry_selector"]):
                     try:
                         link = (
@@ -140,21 +148,44 @@ class WebCollector:
                         )
                         if link is None:
                             raise ValueError("Missing job link")
+                        url = urljoin(base, str(link["href"]))
+                        if url in seen_links:
+                            result.skipped += 1
+                            continue
+                        group = (
+                            entry.find_parent(class_=opts["location_group_class"])
+                            if opts.get("location_group_class")
+                            else entry
+                        )
                         location = (
-                            entry.select_one(opts["location_selector"])
-                            if opts.get("location_selector")
+                            group.select_one(opts["location_selector"])
+                            if opts.get("location_selector") and isinstance(group, Tag)
                             else None
                         )
-                        title = link.get_text(" ", strip=True)
+                        title_node = (
+                            entry.select_one(opts["title_selector"])
+                            if opts.get("title_selector")
+                            else link
+                        )
+                        if title_node is None:
+                            raise ValueError("Missing job title")
+                        title = title_node.get_text(" ", strip=True)
+                        description = (
+                            entry.select_one(opts["description_selector"])
+                            if opts.get("description_selector")
+                            else None
+                        )
                         result.postings.append(
                             Posting(
                                 company=opts["employer"],
                                 title=title,
-                                url=urljoin(base, str(link["href"])),
+                                url=url,
                                 location=location.get_text(" ", strip=True) if location else None,
+                                description=description.get_text(" ", strip=True) if description else "",
                                 evidence={"text": title, "listing_url": base},
                             )
                         )
+                        seen_links.add(url)
                     except (KeyError, ValueError):
                         result.rejected += 1
             if (

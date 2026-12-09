@@ -15,7 +15,7 @@ from agents.service import TASKS, analyse
 from app.config import ROOT, Settings
 from app.db import engine_for
 from app.mail import MAX_MESSAGE, authorized_mail
-from app.models import Employer, Execution, SearchRun, Source, Vacancy
+from app.models import Employer, Execution, Match, SearchRun, Source, Vacancy
 from app.operations import scheduler, store_alerts
 from app.orchestration import enqueue, reverify, run_collection
 from app.profile import get_profile, import_profile
@@ -36,7 +36,21 @@ def initialize(engine: Engine) -> tuple[int, bool]:
     with Session(engine) as session, session.begin():
         sources = import_registry(session)
         profile_imported = import_profile(session)
-        if session.scalar(select(Vacancy.id).where(Vacancy.eligibility == "greece_confirmed").limit(1)):
+        from sqlalchemy import or_
+
+        pending_scores = (
+            select(Vacancy.id)
+            .outerjoin(Match)
+            .where(
+                or_(
+                    Vacancy.eligibility == "greece_confirmed",
+                    (Vacancy.eligibility == GREECE_BASED)
+                    & Match.criteria["profile_relevant"].as_boolean().is_(None),
+                )
+            )
+            .limit(1)
+        )
+        if session.scalar(pending_scores):
             rescore(session, get_profile(session))
         return sources, profile_imported
 

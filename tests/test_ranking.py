@@ -161,3 +161,30 @@ def test_title_synonyms_and_exclusion():
     assert rank(job, "greece_based", {}, {}).gate == "excluded_title"
     internships = job.model_copy(update={"title": "Internships"})
     assert rank(internships, "greece_based", {}, {}).gate == "excluded_title"
+
+
+@pytest.mark.parametrize(
+    ("title", "expected"),
+    [
+        ("Senior Technical Project Manager - Space Business Unit", True),
+        ("Technical Fleet Manager", True),
+        ("Newbuildings & Plan Approval Engineer", True),
+        ("Environmental Specialist", True),
+        ("Digital, Data & AI Transformation Lead", True),
+        ("Senior Accountant", False),
+        ("Senior Account Manager - Maritime", False),
+        ("Χειριστής Ελαστικοφόρου Φορτωτή", False),
+        ("Senior Java Developer", False),
+        ("Project Development & M&A Manager", False),
+    ],
+)
+def test_profile_scope(title, expected):
+    posting = advertisement().model_copy(update={"title": title})
+    assert rank(posting, "greece_based", {}, {}).criteria["profile_relevant"] is expected
+
+
+def test_overseas_site_assignment_is_held_even_if_the_office_is_in_greece():
+    posting = advertisement(location="Piraeus, Greece", country="GR").model_copy(
+        update={"title": "New Buildings Site Supervisor for China NB projects"}
+    )
+    assert geography(posting)[0] == "greece_needs_verification"

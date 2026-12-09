@@ -15,6 +15,10 @@ from app.registry import employer_for, normalize
 from collectors.base_collector import Posting
 
 
+def profile_match_filter():
+    return Match.criteria["profile_relevant"].as_boolean().is_(True)
+
+
 def digest(value: str) -> str:
     return hashlib.sha256(value.encode()).hexdigest()
 
@@ -268,6 +272,7 @@ def ingest(
 
 def rescore(session: Session, profile: dict) -> int:
     count = 0
+    version = json_digest(profile)
     for vacancy in session.scalars(select(Vacancy).order_by(Vacancy.id)):
         posting = Posting(
             company=vacancy.company_name,
@@ -281,18 +286,20 @@ def rescore(session: Session, profile: dict) -> int:
             mandatory=vacancy.mandatory_qualifications,
             salary=vacancy.salary,
         )
-        salary = normalize_salary(posting, profile.get("fx_rates"))
         eligibility, arrangement = geography(posting)
-        result = rank(posting, eligibility, salary, profile)
         vacancy.eligibility = eligibility
         vacancy.working_arrangement = arrangement
+        if eligibility != GREECE_BASED:
+            continue
+        salary = normalize_salary(posting, profile.get("fx_rates"))
+        result = rank(posting, eligibility, salary, profile)
         vacancy.match_score = result.score
         vacancy.salary = salary
         vacancy.qualification_gaps = result.gaps
         session.merge(
             Match(
                 vacancy_id=vacancy.id,
-                profile_version=json_digest(profile),
+                profile_version=version,
                 criteria=result.criteria,
                 lower=result.lower,
                 upper=result.upper,

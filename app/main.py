@@ -52,6 +52,7 @@ from app.reporting import (
     summary,
     visible_employer,
 )
+from app.vacancies import profile_match_filter
 
 settings = Settings()
 engine = engine_for(settings)
@@ -199,9 +200,7 @@ def vacancy_query(
         .order_by(Vacancy.match_score.desc().nulls_last(), Vacancy.first_seen.desc())
     )
     if not include_excluded:
-        from sqlalchemy import or_
-
-        statement = statement.where(or_(Match.gate.is_(None), Match.gate != "excluded_title"))
+        statement = statement.where(profile_match_filter())
     if sector:
         statement = statement.where(Vacancy.industry == sector)
     if query:

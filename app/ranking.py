@@ -25,6 +25,10 @@ GREECE_BASE_CLAUSE = re.compile(
 )
 EU = r"\b(?:eu|eea|european union|european economic area)\b"
 ABROAD = r"\b(?:united states|usa|us only|united kingdom|london|canada|germany|berlin|france|paris|switzerland|zurich|japan|australia|san francisco|new york|seattle|singapore|india|israel|poland|netherlands|amsterdam|ireland|dublin|dubai|united arab emirates|spain|italy|sweden|belgium|austria|portugal)\b"
+OVERSEAS_SITE = re.compile(
+    rf"\b(?:site supervisor|site manager|site engineer|shipyard supervisor)\b.*"
+    rf"(?:\bchina\b|\bsouth korea\b|\bvietnam\b|{ABROAD})"
+)
 EUR_LETTERS = r"(?:EUR|USD|GBP|CHF|CAD|AUD)"
 NUMBER = r"\d[\d,.]*(?:\s*[kK])?"
 SALARY_PATTERN = re.compile(
@@ -67,6 +71,8 @@ def geography(posting: Posting) -> tuple[str, str | None]:
         description,
     ):
         return "greece_excluded", arrangement or None
+    if OVERSEAS_SITE.search(normalize(posting.title)):
+        return "greece_needs_verification", arrangement or None
     country = normalize(posting.country or "")
     if country and country not in GREEK_COUNTRIES | {"eu", "eea", "europe", "emea"}:
         return (
@@ -250,6 +256,25 @@ def skill_hits(profile_items: list[dict], text: str) -> list[str]:
     return sorted(skill for skill in skills if re.search(rf"\b{re.escape(normalize(skill))}\b", text))
 
 
+def relevance_reason(
+    title: str, *, priority: bool, senior: bool, experience: list[str], projects: list[str]
+) -> str | None:
+    focus = title_config()["profile_focus"]
+    if any(re.search(rf"\b(?:{pattern})\b", title) for pattern in focus["excluded"]):
+        return None
+    if priority:
+        return "Matches a target leadership title"
+    if any(re.search(rf"\b(?:{pattern})\b", title) for pattern in focus["direct"]):
+        return "Role aligns with an engineering or environmental specialism"
+    if senior and any(
+        re.search(rf"\b(?:{pattern})\b", title) for pattern in focus["leadership_domains"]
+    ):
+        return "Technical, project or operational leadership"
+    if senior and (experience or projects):
+        return "Senior role with stated experience or project alignment"
+    return None
+
+
 def rank(
     posting: Posting, eligibility: str, salary: dict, profile: dict, config: dict | None = None
 ) -> Rank:
@@ -263,10 +288,21 @@ def rank(
         re.search(rf"\b{re.escape(normalize(term))}\b", title) for term in title_config()["excluded"]
     )
     executive = bool(re.search(r"\b(?:director|vice president|chief|head of)\b", title))
-    managerial = bool(re.search(r"\b(?:manager|lead|principal|staff)\b", title))
+    managerial = bool(re.search(r"\b(?:manager|lead|team leader|supervisor|principal|staff)\b", title))
     seniority = "executive" if executive else "senior" if managerial or priority else "unclassified"
     experience = skill_hits(profile.get("experience", []), text)
     projects = skill_hits(profile.get("independent_projects", []), text)
+    fit = (
+        None
+        if excluded
+        else relevance_reason(
+            title,
+            priority=priority,
+            senior=executive or managerial,
+            experience=experience,
+            projects=projects,
+        )
+    )
     legal = [
         line
         for line in posting.mandatory
@@ -329,7 +365,7 @@ def rank(
         (name for name in ("priority", "strong", "investigate") if score >= scoring["thresholds"][name]),
         "lower",
     )
-    if gate != "eligible" and tier == "priority":
+    if (gate != "eligible" or not fit) and tier == "priority":
         tier = "review"
     return Rank(
         score,
@@ -341,6 +377,8 @@ def rank(
             "scores": components,
             "experience": experience,
             "independent_projects": projects,
+            "profile_relevant": fit is not None,
+            "profile_relevance": fit,
             "compensation": "unknown" if components["compensation"] is None else "published_base",
         },
         gaps,

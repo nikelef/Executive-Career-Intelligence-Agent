@@ -35,6 +35,22 @@ def no_dns(monkeypatch):
     monkeypatch.setattr(safe_http, "public_address", address)
 
 
+async def test_invalid_selector_reports_a_source_parser_failure(policy, no_dns):
+    source = policy.model_copy(
+        update={"adapter": "html", "options": {"employer": "Example", "entry_selector": "a["}}
+    )
+
+    def handler(request):
+        if request.url.path == "/robots.txt":
+            return httpx.Response(404)
+        return httpx.Response(200, text="<a href='/job/1'>Technical Director</a>")
+
+    async with PublicHTTP(Settings(http_retries=1), transport=httpx.MockTransport(handler)) as client:
+        with pytest.raises(CollectionError) as error:
+            await ADAPTERS["html"].collect(client, source)
+    assert error.value.outcome == "parser_failure"
+
+
 @pytest.mark.parametrize(
     ("adapter", "payload"),
     [

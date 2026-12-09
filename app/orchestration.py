@@ -17,7 +17,7 @@ from app.models import Employer, Execution, Lease, Match, SearchRun, Source, Sou
 from app.profile import get_profile
 from app.ranking import GREECE_BASED
 from app.registry import employer_for, interval
-from app.vacancies import ingest
+from app.vacancies import ingest, profile_match_filter
 from app.verification import apply_verification, check
 from collectors.http import CollectionError, PublicHTTP
 from collectors.registry import ADAPTERS
@@ -339,7 +339,7 @@ async def reverify(engine: Engine, settings: Settings, limit: int = 20) -> int:
                 .where(
                     Vacancy.status == "active",
                     Vacancy.eligibility == GREECE_BASED,
-                    or_(Match.gate.is_(None), Match.gate != "excluded_title"),
+                    profile_match_filter(),
                     or_(Vacancy.last_verified.is_(None), Vacancy.last_verified <= cutoff),
                 )
                 .order_by(Vacancy.previously_reported.desc(), Vacancy.match_score.desc().nulls_last())

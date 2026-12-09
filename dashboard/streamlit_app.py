@@ -69,6 +69,10 @@ def table(rows, *, key=None):
         st.info("No records match this view.")
         return
     frame = pd.DataFrame(rows)
+    if "job_description_url" in frame:
+        frame = frame.drop(columns=["source_url"], errors="ignore")
+        primary = ["company", "position", "job_description_url", "application_url", "location"]
+        frame = frame[[*primary, *(column for column in frame if column not in primary)]]
     for column in frame.columns:
         if column.endswith("_utc") or column in {"published_at", "publication_date", "last_interaction"}:
             values = pd.to_datetime(frame[column], format="mixed", utc=True, errors="coerce")
@@ -81,8 +85,14 @@ def table(rows, *, key=None):
                 )
             )
     columns = {
-        name: st.column_config.LinkColumn(name.replace("_", " ").title())
-        for name in ("application_url", "source_url", "career_url", "website")
+        name: st.column_config.LinkColumn(label)
+        for name, label in {
+            "job_description_url": "Job description",
+            "application_url": "Apply",
+            "source_url": "Source URL",
+            "career_url": "Careers URL",
+            "website": "Website",
+        }.items()
         if name in frame
     }
     st.dataframe(frame, hide_index=True, width="stretch", column_config=columns, key=key)
@@ -150,7 +160,9 @@ def vacancy_explorer(sector=None):
         sector = sectors[st.selectbox("Sector", list(sectors))]
     if sector:
         params["sector"] = sector
-    st.caption("Vacancies with an explicitly Greece-based work location.")
+    st.caption(
+        "Greece-based vacancies aligned with your engineering, environmental or technical leadership profile."
+    )
     left, middle = st.columns(2)
     params["query"] = left.text_input("Company or position")
     params["minimum"] = middle.slider("Minimum provisional score", 0, 100, 0)
@@ -206,6 +218,11 @@ def vacancy_explorer(sector=None):
         )
         if selected:
             record = get(f"/vacancies/{selected}")
+            st.link_button("Open job description", record["job_description_url"])
+            if record["application_url"]:
+                st.link_button("Open application", record["application_url"])
+            if record["profile_match_reason"]:
+                st.caption(record["profile_match_reason"])
             if record["description"]:
                 st.text(record["description"])
             else:
@@ -235,13 +252,26 @@ def source_coverage():
     st.caption(f"{stats['denominator_due']}. {stats['denominator_enabled']}.")
     term = st.text_input("Find a source").casefold()
     filter_type = st.selectbox(
-        "Source state", ["All", "Due", "Operational", "Not attempted", "Failed or partial"]
+        "Source state",
+        [
+            "All",
+            "Due",
+            "Operational",
+            "Needs careers URL",
+            "Separately configured feed",
+            "Not attempted",
+            "Failed or partial",
+        ],
     )
     rows = [source for source in get("/sources") if term in source["name"].casefold()]
     if filter_type == "Due":
         rows = [row for row in rows if row["due"]]
     elif filter_type == "Operational":
         rows = [row for row in rows if row["operational"]]
+    elif filter_type == "Needs careers URL":
+        rows = [row for row in rows if row["audit_status"] == "needs_verified_career_url"]
+    elif filter_type == "Separately configured feed":
+        rows = [row for row in rows if row["audit_status"] == "separately_configured_feed"]
     elif filter_type == "Not attempted":
         rows = [row for row in rows if row["outcome"] == "not_attempted"]
     elif filter_type == "Failed or partial":

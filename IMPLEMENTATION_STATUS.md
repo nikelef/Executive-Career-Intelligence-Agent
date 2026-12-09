@@ -6,6 +6,14 @@ ECIA now collects and shows vacancies with Greece as the advertised work base. G
 
 The HELMEPA corporate member directory yielded zero vacancies. Its 45 membership entries are archived from the review queue, and future collection from that directory is disabled. The initial Greece-only run found 21 maritime postings across AEGIR-Marine, Kpler and Technomar, with 20 visible under the default title filter.
 
+## Profile relevance and source audit
+
+The original 1,238 records were audited from the registry and execution history. 11 were operational, two had access restrictions, 10 seed records had separately configured feeds, 1,213 required verified careers URLs, one was a manual alert source, and one was an ignored membership directory. The original audit CSV is in `data/exports/source-audit-original-1238.csv`.
+
+The next live run covered all 17 configured sources and succeeded for 15. Newly monitored sources include Thenamaris shore careers, Danaos Shipping, Planetek Hellas and XT Group. The remaining seed records are an onboarding backlog. The registry audit records their readiness independently of live network collection.
+
+The default vacancy explorer, exports, ranking alerts and executive reports use the same profile relevance filter. The rule set accounts for senior technical and operations roles, maritime and environmental specialisms, and aligned aerospace and AI work. Candidate-facing records include a profile match reason and labelled job description and application URLs. Conflicting overseas site assignments require Greece-based work-location evidence before entering the shortlist.
+
 ## Expanded Greek sector coverage
 
 Live runs completed for the Intracom Defense, Principia Energy, GEK TERNA energy departments, iKnowHow and Orfium public Workable widgets and the Energean careers page. These six sources added 63 advertised Greece-based vacancies. The Explorer displays 31 aerospace and defence, 17 energy and environment, 12 technology and 20 maritime vacancies after the default title filters. Listings from the new feeds were employer-listed at collection. Open Cosmos automated collection is pending a permitted source because the inspected job list and feed were disallowed by robots.txt.

@@ -17,7 +17,7 @@ from app.profile import get_profile
 from app.ranking import GREECE_BASED
 from app.registry import save_source
 from app.reporting import generate
-from app.vacancies import ingest
+from app.vacancies import ingest, profile_match_filter
 
 STATUSES = (
     "interested",
@@ -101,6 +101,7 @@ async def alert_priority(engine: Engine, settings: Settings) -> None:
                     Vacancy.eligibility == GREECE_BASED,
                     Match.tier == "priority",
                     Match.gate == "eligible",
+                    profile_match_filter(),
                 )
             )
         ]

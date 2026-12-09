@@ -40,6 +40,7 @@ from app.profile import (
     save_profile,
     store_document,
 )
+from app.ranking import GREECE_BASED
 from app.registry import save_source
 from app.reporting import (
     coverage,
@@ -49,6 +50,7 @@ from app.reporting import (
     serialized_vacancy,
     source_rows,
     summary,
+    visible_employer,
 )
 
 settings = Settings()
@@ -191,6 +193,7 @@ def vacancy_query(
     statement = (
         select(Vacancy, Match)
         .outerjoin(Match)
+        .where(Vacancy.eligibility == GREECE_BASED)
         .order_by(Vacancy.match_score.desc().nulls_last(), Vacancy.first_seen.desc())
     )
     if not include_excluded:
@@ -240,7 +243,7 @@ def vacancies(
 @api.get("/api/vacancies/{vacancy_id}", dependencies=protected)
 def vacancy_detail(session: DB, vacancy_id: int):
     vacancy = session.get(Vacancy, vacancy_id)
-    if vacancy is None:
+    if vacancy is None or vacancy.eligibility != GREECE_BASED:
         raise HTTPException(404)
     return {
         **serialized_vacancy(vacancy, session.get(Match, vacancy_id)),
@@ -274,7 +277,7 @@ def employers(session: DB, query: str = "", offset: int = 0):
         }
         for e in session.scalars(
             select(Employer)
-            .where(Employer.name.icontains(query[:200], autoescape=True))
+            .where(Employer.name.icontains(query[:200], autoescape=True), visible_employer())
             .order_by(Employer.name)
             .offset(max(0, offset))
             .limit(500)
@@ -286,7 +289,9 @@ def employers(session: DB, query: str = "", offset: int = 0):
 def employer_discoveries(session: DB, employer_id: int):
     return [
         {**record.evidence, "status": record.status, "retrieved_utc": record.created_at}
-        for record in session.scalars(select(Discovery).filter_by(employer_id=employer_id))
+        for record in session.scalars(
+            select(Discovery).where(Discovery.employer_id == employer_id, Discovery.status != "ignored")
+        )
     ]
 
 
@@ -446,7 +451,10 @@ def applications(session: DB):
             "updated_utc": record.updated_at,
         }
         for record, vacancy in session.execute(
-            select(Application, Vacancy).join(Vacancy).order_by(Application.updated_at.desc())
+            select(Application, Vacancy)
+            .join(Vacancy)
+            .where(Vacancy.eligibility == GREECE_BASED)
+            .order_by(Application.updated_at.desc())
         )
     ]
 
@@ -467,7 +475,9 @@ def application_history(session: DB, application_id: int):
         {"status": entry.status, "notes": entry.notes, "at_utc": entry.at}
         for entry in session.scalars(
             select(ApplicationHistory)
-            .filter_by(application_id=application_id)
+            .join(Application, ApplicationHistory.application_id == Application.id)
+            .join(Vacancy, Application.vacancy_id == Vacancy.id)
+            .where(Application.id == application_id, Vacancy.eligibility == GREECE_BASED)
             .order_by(ApplicationHistory.at)
         )
     ]

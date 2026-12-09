@@ -9,7 +9,20 @@ from app.config import CONFIG, load_yaml
 from app.registry import normalize
 from collectors.base_collector import Posting
 
-GREECE = r"\b(?:greece|athens|piraeus|attica|attiki|kifissia|ελλαδα|αθηνα|αθηνεσ|πειραιασ|αττικη)\b"
+GREECE_BASED = "greece_based"
+GREEK_COUNTRIES = {"gr", "grc", "el", "greece", "hellas", "hellenic republic", "ελλαδα"}
+GREECE = (
+    r"\b(?:greece|hellas|athens|piraeus|attica|attiki|kifissia|thessaloniki|patras|heraklion|"
+    r"volos|larissa|ioannina|chania|kalamata|rhodes|crete|ελλαδα|αθηνα|αθηνεσ|πειραιασ|αττικη|"
+    r"θεσσαλονικη|πατρα|ηρακλειο|βολοσ|λαρισα|ιωαννινα|χανια|καλαματα|ροδοσ|κρητη)\b"
+)
+US_ATHENS = re.compile(
+    r"\bathens[\s,]+(?:us|usa|ga|georgia|oh|ohio|al|alabama|tx|texas|tn|tennessee)\b", re.I
+)
+GREECE_BASE_CLAUSE = re.compile(
+    rf"\b(?:role is based in|position is based in|role based in|position based in|must be based in|"
+    rf"work remotely from|remote from|remote within|remote in|location)\s+{GREECE}(?:\s+greece)?(?:\s+only)?$"
+)
 EU = r"\b(?:eu|eea|european union|european economic area)\b"
 ABROAD = r"\b(?:united states|usa|us only|united kingdom|london|canada|germany|berlin|france|paris|switzerland|zurich|japan|australia|san francisco|new york|seattle|singapore|india|israel|poland|netherlands|amsterdam|ireland|dublin|dubai|united arab emirates|spain|italy|sweden|belgium|austria|portugal)\b"
 EUR_LETTERS = r"(?:EUR|USD|GBP|CHF|CAD|AUD)"
@@ -49,14 +62,36 @@ def geography(posting: Posting) -> tuple[str, str | None]:
         r"(?:excluding|except|not available in|cannot hire in|not eligible in)\s+greece\b", combined
     ):
         return "greece_excluded", arrangement or None
-    local = bool(re.search(GREECE, location)) or normalize(posting.country or "") in {"gr", "greece"}
-    explicitly_allowed = re.search(
-        rf"(?:eligible locations|based in|remotely from|remote from|remote in|remote within|work from)"
-        rf"\s+(?:the\s+)?{GREECE}",
-        combined,
+    if re.search(
+        rf"\b(?:must (?:live|reside|be based) in|must relocate to)\s+(?:the\s+)?{ABROAD}",
+        description,
+    ):
+        return "greece_excluded", arrangement or None
+    country = normalize(posting.country or "")
+    if country and country not in GREEK_COUNTRIES | {"eu", "eea", "europe", "emea"}:
+        return (
+            "greece_excluded" if arrangement == "remote" else "relocation_required",
+            arrangement or None,
+        )
+    locations = [normalize(part) for part in re.split(r"[|;/]", posting.location or "")]
+    locations = [
+        part for part in locations if part and part not in {"remote", "remote job", "hybrid", "on site"}
+    ]
+    conflicting_location = (
+        re.search(ABROAD, location)
+        or US_ATHENS.search(posting.location or "")
+        or re.search(r"\b(?:or|including|worldwide|anywhere|global|europe|emea)\b", location)
+        or (len(locations) > 1 and any(not re.search(GREECE, part) for part in locations))
     )
-    if local or explicitly_allowed:
-        return "greece_confirmed", arrangement or None
+    local = not conflicting_location and (
+        country in GREEK_COUNTRIES or bool(re.search(GREECE, location))
+    )
+    clauses = re.split(r"[.;!?\n]", posting.description)
+    local_description = not locations and any(
+        GREECE_BASE_CLAUSE.search(normalize(clause)) for clause in clauses
+    )
+    if local or local_description:
+        return GREECE_BASED, arrangement or None
     if not arrangement and re.search(
         r"\b(?:fully remote|remote position|remote role|remote work from|work remotely from)\b",
         description,
@@ -80,9 +115,7 @@ def geography(posting: Posting) -> tuple[str, str | None]:
         if re.search(r"\b(?:emea|europe|european)\b", combined):
             return "europe_remote_ambiguous", arrangement
         return "greece_needs_verification", arrangement
-    if (
-        posting.country and normalize(posting.country) not in {"gr", "greece", "eu", "eea"}
-    ) or re.search(ABROAD, location):
+    if re.search(ABROAD, location) or US_ATHENS.search(posting.location or ""):
         return "relocation_required", arrangement or None
     return "greece_needs_verification", arrangement or None
 
@@ -256,12 +289,12 @@ def rank(
             else "relocation_review"
             if eligibility == "relocation_required"
             else "eligibility_pending"
-            if eligibility not in {"greece_confirmed", "eu_eea_confirmed"}
+            if eligibility != GREECE_BASED
             else "eligible"
         )
     )
     location_scores = {
-        "greece_confirmed": 100,
+        GREECE_BASED: 100,
         "eu_eea_confirmed": 95,
         "europe_remote_ambiguous": 45,
         "greece_needs_verification": 35,

@@ -14,6 +14,7 @@ from app.models import Application, ApplicationHistory, Match, ScheduledAction, 
 from app.notifications import send
 from app.orchestration import acquire, enqueue, heartbeat, interval, release, reverify, run_collection
 from app.profile import get_profile
+from app.ranking import GREECE_BASED
 from app.registry import save_source
 from app.reporting import generate
 from app.vacancies import ingest
@@ -37,7 +38,7 @@ def record_application(session: Session, vacancy_id: int, state: str, notes: str
     if state not in STATUSES or len(notes) > 4000:
         raise ValueError("Invalid application status or notes")
     vacancy = session.get(Vacancy, vacancy_id)
-    if not vacancy:
+    if not vacancy or vacancy.eligibility != GREECE_BASED:
         raise ValueError("Vacancy was not found")
     application = session.scalar(select(Application).filter_by(vacancy_id=vacancy_id))
     if application is None:
@@ -97,6 +98,7 @@ async def alert_priority(engine: Engine, settings: Settings) -> None:
                     Vacancy.last_verified >= cutoff,
                     Vacancy.verification_status == "verified_active",
                     Vacancy.status == "active",
+                    Vacancy.eligibility == GREECE_BASED,
                     Match.tier == "priority",
                     Match.gate == "eligible",
                 )

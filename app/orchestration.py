@@ -13,8 +13,9 @@ from sqlalchemy.orm import Session
 from app.config import Settings, SourceSpec
 from app.db import utcnow
 from app.intelligence import ingest_item
-from app.models import Employer, Execution, Lease, SearchRun, Source, SourcePolicy, Vacancy
+from app.models import Employer, Execution, Lease, Match, SearchRun, Source, SourcePolicy, Vacancy
 from app.profile import get_profile
+from app.ranking import GREECE_BASED
 from app.registry import employer_for, interval
 from app.vacancies import ingest
 from app.verification import apply_verification, check
@@ -196,16 +197,25 @@ def record_result(engine, execution_id, spec, result, data) -> None:
         if data:
             profile = get_profile(session)
             for posting in data.postings:
-                _, event = ingest(session, posting, spec, profile)
+                vacancy, event = ingest(session, posting, spec, profile)
                 execution.inserted += int(event == "new")
+                execution.discovered += int(vacancy is not None and vacancy.eligibility == GREECE_BASED)
             item_count = sum(ingest_item(session, spec, item) for item in data.items)
-            execution.discovered = len(data.postings)
             execution.stats = {
                 "pages": data.pages,
                 "rejected": data.rejected,
                 "skipped": data.skipped,
+                "postings_fetched": len(data.postings),
+                "postings_outside_scope": len(data.postings) - execution.discovered,
+                "greece_only": True,
                 "intelligence_or_discovery_items": item_count,
             }
+            if result.outcome in SUCCESS:
+                result.outcome = (
+                    "successful_with_vacancies"
+                    if execution.discovered
+                    else "successful_with_no_vacancies"
+                )
         execution.outcome = result.outcome
         execution.error = result.error
         execution.response_status = result.status
@@ -325,8 +335,11 @@ async def reverify(engine: Engine, settings: Settings, limit: int = 20) -> int:
         with Session(engine) as session:
             query = (
                 select(Vacancy)
+                .outerjoin(Match)
                 .where(
                     Vacancy.status == "active",
+                    Vacancy.eligibility == GREECE_BASED,
+                    or_(Match.gate.is_(None), Match.gate != "excluded_title"),
                     or_(Vacancy.last_verified.is_(None), Vacancy.last_verified <= cutoff),
                 )
                 .order_by(Vacancy.previously_reported.desc(), Vacancy.match_score.desc().nulls_last())

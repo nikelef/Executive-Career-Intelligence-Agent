@@ -1,6 +1,6 @@
 # Executive Career Intelligence Agent
 
-ECIA monitors recruitment sources, stores vacancy histories and source evidence, ranks executive opportunities for a Greece-based engineering leader, and generates a daily report with a source coverage audit. SQLite and deterministic matching work with no paid credentials.
+ECIA monitors recruitment sources, stores vacancy histories and source evidence, ranks executive opportunities based in Greece, and generates a daily report with a source coverage audit. On-site, hybrid and remote roles are eligible when Greece is the advertised work base. SQLite and deterministic matching work with no paid credentials.
 
 ## Start on Windows
 

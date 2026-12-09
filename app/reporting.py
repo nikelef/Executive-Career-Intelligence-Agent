@@ -5,7 +5,7 @@ from html import escape
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import func, select
+from sqlalchemy import exists, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.db import utcnow
@@ -23,6 +23,15 @@ from app.models import (
     Vacancy,
 )
 from app.orchestration import SUCCESS, validated_shipping_count
+from app.ranking import GREECE_BASED
+
+
+def visible_employer():
+    ignored = exists().where(Discovery.employer_id == Employer.id, Discovery.status == "ignored")
+    greek_vacancy = exists().where(
+        Vacancy.employer_id == Employer.id, Vacancy.eligibility == GREECE_BASED
+    )
+    return or_(~ignored, Employer.validated_at.is_not(None), greek_vacancy)
 
 
 def local_day(timezone: str) -> tuple[datetime, datetime, str]:
@@ -147,7 +156,9 @@ def source_rows(session: Session) -> list[dict]:
                 "due": source.enabled and (source.next_due is None or source.next_due <= utcnow()),
                 "outcome": execution.outcome if execution else "not_attempted",
                 "response_status": execution.response_status if execution else None,
-                "vacancies": execution.discovered if execution else None,
+                "greece_based_vacancies": (
+                    execution.discovered if execution and execution.stats.get("greece_only") else None
+                ),
                 "error": execution.error if execution else None,
             }
         )
@@ -156,7 +167,15 @@ def source_rows(session: Session) -> list[dict]:
 
 def summary(session: Session, timezone: str) -> dict:
     start, end, _ = local_day(timezone)
-    active = select(Vacancy).where(Vacancy.status == "active")
+    visible = (
+        select(Vacancy)
+        .outerjoin(Match)
+        .where(
+            Vacancy.eligibility == GREECE_BASED,
+            or_(Match.gate.is_(None), Match.gate != "excluded_title"),
+        )
+    )
+    active = visible.where(Vacancy.status == "active")
     salary = [
         row
         for row in session.scalars(active)
@@ -165,7 +184,7 @@ def summary(session: Session, timezone: str) -> dict:
     return {
         **coverage(session, start, end),
         "new_vacancies": session.scalar(
-            select(func.count()).select_from(Vacancy).where(Vacancy.first_seen >= start)
+            select(func.count()).select_from(visible.where(Vacancy.first_seen >= start).subquery())
         ),
         "verified_active": session.scalar(
             select(func.count()).select_from(
@@ -176,14 +195,23 @@ def summary(session: Session, timezone: str) -> dict:
             select(func.count())
             .select_from(Match)
             .join(Vacancy)
-            .where(Match.tier == "priority", Match.gate == "eligible", Vacancy.status == "active")
+            .where(
+                Match.tier == "priority",
+                Match.gate == "eligible",
+                Vacancy.status == "active",
+                Vacancy.eligibility == GREECE_BASED,
+            )
         ),
         "published_base_salary_with_eur_minimum": len(salary),
         "new_employers": session.scalar(
-            select(func.count()).select_from(Employer).where(Employer.created_at >= start)
+            select(func.count())
+            .select_from(Employer)
+            .where(Employer.created_at >= start, visible_employer())
         ),
         "new_directory_records": session.scalar(
-            select(func.count()).select_from(Discovery).where(Discovery.created_at >= start)
+            select(func.count())
+            .select_from(Discovery)
+            .where(Discovery.created_at >= start, Discovery.status != "ignored")
         ),
         "validated_greek_shipping": validated_shipping_count(session),
         "intelligence_signals": session.scalar(
@@ -235,6 +263,7 @@ def generate(session: Session, timezone: str) -> ExecutiveReport:
         .join(Match)
         .where(
             Vacancy.status == "active",
+            Vacancy.eligibility == GREECE_BASED,
             Match.gate.not_in(("excluded_title", "geography_ineligible")),
             Match.upper >= 55,
         )
@@ -269,17 +298,14 @@ def generate(session: Session, timezone: str) -> ExecutiveReport:
         ("Aerospace, defence and space opportunities", lambda job, match: job.industry == "aerospace"),
         ("Energy and environmental opportunities", lambda job, match: job.industry == "energy"),
         ("AI and technology opportunities", lambda job, match: job.industry == "technology"),
-        ("International remote opportunities", lambda job, match: job.working_arrangement == "remote"),
-        (
-            "Exceptional relocation review",
-            lambda job, match: match.gate == "relocation_review" and match.upper >= 70,
-        ),
+        ("Greece-based remote opportunities", lambda job, match: job.working_arrangement == "remote"),
     ]
     blocks: list[tuple[str, list[str]]] = [
         (
             "Executive summary",
             [
-                f"{metrics['new_vacancies']} new vacancies and {metrics['verified_active']} verified active vacancies.",
+                f"{metrics['new_vacancies']} new Greece-based vacancies and "
+                f"{metrics['verified_active']} verified active Greece-based vacancies.",
                 f"{metrics['priority']} geographically eligible priority opportunities.",
                 f"{metrics['operational']} operational sources across {metrics['discovered']} registered sources.",
             ],
@@ -326,7 +352,7 @@ def generate(session: Session, timezone: str) -> ExecutiveReport:
                     for row, employer in session.execute(
                         select(Discovery, Employer)
                         .join(Employer)
-                        .where(Discovery.created_at >= start)
+                        .where(Discovery.created_at >= start, Discovery.status != "ignored")
                         .limit(30)
                     )
                 ],
@@ -348,7 +374,11 @@ def generate(session: Session, timezone: str) -> ExecutiveReport:
                     f"{job.company_name} — {job.title}. {job.status}. {job.source_url}"
                     for job in session.scalars(
                         select(Vacancy)
-                        .where(Vacancy.status.in_(("expired", "withdrawn")), Vacancy.updated_at >= start)
+                        .where(
+                            Vacancy.status.in_(("expired", "withdrawn")),
+                            Vacancy.updated_at >= start,
+                            Vacancy.eligibility == GREECE_BASED,
+                        )
                         .limit(30)
                     )
                 ],

@@ -137,23 +137,10 @@ def vacancy_explorer(sector=None):
     params = {}
     if sector:
         params["sector"] = sector
-    left, middle, right = st.columns(3)
+    st.caption("Vacancies with an explicitly Greece-based work location.")
+    left, middle = st.columns(2)
     params["query"] = left.text_input("Company or position")
     params["minimum"] = middle.slider("Minimum provisional score", 0, 100, 0)
-    if eligibility := right.selectbox(
-        "Eligibility",
-        [
-            "All",
-            "greece_confirmed",
-            "eu_eea_confirmed",
-            "europe_remote_ambiguous",
-            "greece_needs_verification",
-            "relocation_required",
-            "greece_excluded",
-        ],
-    ):
-        if eligibility != "All":
-            params["eligibility"] = eligibility
     status = st.selectbox(
         "Verification",
         [

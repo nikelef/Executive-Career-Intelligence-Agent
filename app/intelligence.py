@@ -25,6 +25,8 @@ EVENTS = {
 
 def ingest_item(session: Session, source: SourceSpec, item: dict) -> int:
     if source.adapter == "directory":
+        if source.options.get("ignore_discoveries"):
+            return 0
         name = " ".join(str(item["name"]).split())
         if len(normalize(name)) < 2:
             return 0
@@ -115,7 +117,9 @@ def validate_employer(
     employer.country = country or employer.country
     employer.sector = sector or employer.sector
     employer.validated_at = utcnow()
-    for entry in session.scalars(select(Discovery).where(Discovery.employer_id == employer_id)):
+    for entry in session.scalars(
+        select(Discovery).where(Discovery.employer_id == employer_id, Discovery.status != "ignored")
+    ):
         entry.status = "reviewed"
     return employer
 

@@ -4,13 +4,13 @@ from datetime import datetime
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from rapidfuzz import fuzz
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.config import SourceSpec
 from app.db import utcnow
 from app.models import Match, Observation, Source, Vacancy, VacancyHistory
-from app.ranking import geography, normalize_salary, rank, title_key
+from app.ranking import GREECE_BASED, geography, normalize_salary, rank, title_key
 from app.registry import employer_for, normalize
 from collectors.base_collector import Posting
 
@@ -111,14 +111,36 @@ def find_duplicate(
     return fuzzy[0] if len(fuzzy) == 1 else None
 
 
-def ingest(session: Session, posting: Posting, spec: SourceSpec, profile: dict) -> tuple[Vacancy, str]:
+def ingest(
+    session: Session, posting: Posting, spec: SourceSpec, profile: dict
+) -> tuple[Vacancy | None, str]:
     now = utcnow()
-    employer = employer_for(session, posting.company, spec.sector)
+    eligibility, arrangement = geography(posting)
     description = normalize(posting.description)
     description_hash = digest(description)
-    vacancy = find_duplicate(session, employer.id, posting, spec, description_hash)
+    if eligibility == GREECE_BASED:
+        employer = employer_for(session, posting.company, spec.sector)
+        vacancy = find_duplicate(session, employer.id, posting, spec, description_hash)
+    else:
+        same_posting = Vacancy.canonical_url == canonical(posting.url)
+        if posting.requisition:
+            same_posting = or_(
+                Vacancy.requisition_id == posting.requisition,
+                same_posting & Vacancy.requisition_id.is_(None),
+            )
+        vacancy = session.scalars(
+            select(Vacancy).where(
+                Vacancy.source_id == spec.source_id,
+                Vacancy.company_name == posting.company,
+                Vacancy.eligibility == GREECE_BASED,
+                same_posting,
+            )
+        ).first()
+        if vacancy is None:
+            return None, "outside_greece"
     is_new = vacancy is None
     if vacancy is None:
+        assert eligibility == GREECE_BASED
         vacancy = Vacancy(
             employer_id=employer.id,
             source_id=spec.source_id,
@@ -138,7 +160,9 @@ def ingest(session: Session, posting: Posting, spec: SourceSpec, profile: dict) 
     if previous:
         previous.last_seen = now
         vacancy.last_seen = now
-        if vacancy.status == "active" or authority(spec.category) < 3:
+        if vacancy.eligibility == eligibility and (
+            vacancy.status == "active" or authority(spec.category) < 3
+        ):
             return vacancy, "unchanged"
     existing_source = session.get(Source, vacancy.source_id) if not is_new else None
     replace = (
@@ -149,7 +173,6 @@ def ingest(session: Session, posting: Posting, spec: SourceSpec, profile: dict) 
     )
     changes: dict = {}
     if replace:
-        eligibility, arrangement = geography(posting)
         salary = normalize_salary(posting, profile.get("fx_rates"))
         result = rank(posting, eligibility, salary, profile)
         attributes = {
@@ -259,7 +282,10 @@ def rescore(session: Session, profile: dict) -> int:
             salary=vacancy.salary,
         )
         salary = normalize_salary(posting, profile.get("fx_rates"))
-        result = rank(posting, vacancy.eligibility, salary, profile)
+        eligibility, arrangement = geography(posting)
+        result = rank(posting, eligibility, salary, profile)
+        vacancy.eligibility = eligibility
+        vacancy.working_arrangement = arrangement
         vacancy.match_score = result.score
         vacancy.salary = salary
         vacancy.qualification_gaps = result.gaps

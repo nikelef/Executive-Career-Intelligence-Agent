@@ -1,5 +1,11 @@
 # ECIA implementation status
 
+## Current search scope
+
+ECIA now collects and shows vacancies with Greece as the advertised work base. Greece-based on-site, hybrid and remote work qualify. The vacancy explorer, application views, alerts, direct verification, exports and executive reports apply the same scope. The historical database retains previously observed international listings for provenance.
+
+The HELMEPA corporate member directory yielded zero vacancies. Its 45 membership entries are archived from the review queue, and future collection from that directory is disabled. A follow-up live collection found 21 Greece-based postings across AEGIR-Marine, Kpler and Technomar. The default executive title filter displays 20, including 19 verified active vacancies and one awaiting direct verification. The local suite passed 87 tests.
+
 ## Local release
 
 ECIA is a working Windows and SQLite MVP. It was implemented in a local Git repository with an isolated Python 3.12.7 environment. The default database contains public recruitment evidence and a private structured candidate profile. The private YAML, database, backups and generated reports are Git-ignored.
@@ -14,7 +20,7 @@ ECIA is a working Windows and SQLite MVP. It was implemented in a local Git repo
 | 6. Operations | FastAPI, 12-page local Streamlit interface, manual and scheduled queues, cancellation and resumption, daily reports, CSV/XLSX exports, private application history, EML import and notification configuration. Both processes started and all dashboard pages rendered in a Windows smoke check. |
 | 7. Deployment preparation | Docker, Compose, Render Blueprint, Windows scripts, CI, backup and deployment documentation. Render's published JSON schema accepted the Blueprint. SQLite backup passed an integrity check. Container build and PostgreSQL runtime verification remain pending. |
 
-## Live source collection on 9 December 2026
+## Initial live baseline before the Greece-only scope
 
 | Live source | Adapter | Vacancy records stored | Outcome |
 |---|---|---:|---|

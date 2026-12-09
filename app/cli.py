@@ -19,6 +19,7 @@ from app.models import Employer, Execution, SearchRun, Source, Vacancy
 from app.operations import scheduler, store_alerts
 from app.orchestration import enqueue, reverify, run_collection
 from app.profile import get_profile, import_profile
+from app.ranking import GREECE_BASED
 from app.registry import import_registry
 from app.reporting import generate, summary
 from app.vacancies import rescore
@@ -33,7 +34,11 @@ def migrate(engine: Engine) -> None:
 def initialize(engine: Engine) -> tuple[int, bool]:
     migrate(engine)
     with Session(engine) as session, session.begin():
-        return import_registry(session), import_profile(session)
+        sources = import_registry(session)
+        profile_imported = import_profile(session)
+        if session.scalar(select(Vacancy.id).where(Vacancy.eligibility == "greece_confirmed").limit(1)):
+            rescore(session, get_profile(session))
+        return sources, profile_imported
 
 
 def sqlite_backup(engine: Engine, destination: Path) -> None:
@@ -151,7 +156,9 @@ def main() -> None:
                 print(import_registry(session))
             elif args.command == "status":
                 counts = summary(session, settings.timezone)
-                counts["total_vacancies"] = session.scalar(select(func.count()).select_from(Vacancy))
+                counts["total_vacancies"] = session.scalar(
+                    select(func.count()).select_from(Vacancy).where(Vacancy.eligibility == GREECE_BASED)
+                )
                 counts["validated_employers"] = session.scalar(
                     select(func.count()).select_from(Employer).where(Employer.validated_at.is_not(None))
                 )
@@ -181,8 +188,8 @@ def main() -> None:
                     print(path)
             elif args.command == "analyse":
                 vacancy = session.get(Vacancy, args.vacancy)
-                if not vacancy:
-                    raise ValueError("Vacancy was not found")
+                if not vacancy or vacancy.eligibility != GREECE_BASED:
+                    raise ValueError("Greece-based vacancy was not found")
                 result = asyncio.run(analyse(session, settings, vacancy, args.task))
                 print(result.model_dump_json(indent=2) if result else "AI route is disabled")
 

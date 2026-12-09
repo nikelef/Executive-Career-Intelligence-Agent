@@ -16,13 +16,24 @@ def advertisement(**updates):
 @pytest.mark.parametrize(
     ("updates", "expected"),
     [
-        ({"location": "Athens, Greece"}, "greece_confirmed"),
-        ({"location": "Πειραιάς"}, "greece_confirmed"),
-        ({"country": "GR"}, "greece_confirmed"),
-        ({"location": "Athens", "arrangement": "hybrid"}, "greece_confirmed"),
+        ({"location": "Athens, Greece"}, "greece_based"),
+        ({"location": "Πειραιάς"}, "greece_based"),
+        ({"country": "GR"}, "greece_based"),
+        ({"location": "Athens", "arrangement": "hybrid"}, "greece_based"),
+        ({"location": "Thessaloniki, Greece"}, "greece_based"),
+        ({"location": "Athens, GA"}, "relocation_required"),
+        ({"location": "Athens", "country": "US"}, "relocation_required"),
+        ({"location": "Athens / Berlin"}, "relocation_required"),
+        ({"location": "Remote - Europe, including Greece"}, "europe_remote_ambiguous"),
+        (
+            {"location": "Athens, Greece", "description": "Candidates must be based in London."},
+            "greece_excluded",
+        ),
+        ({"description": "Eligible locations include Greece and Spain."}, "greece_needs_verification"),
+        ({"description": "The founding team is based in Greece."}, "greece_needs_verification"),
         ({"location": "Remote, EMEA"}, "europe_remote_ambiguous"),
         ({"location": "Remote EU"}, "eu_eea_confirmed"),
-        ({"arrangement": "remote", "description": "Work remotely from Greece."}, "greece_confirmed"),
+        ({"arrangement": "remote", "description": "Work remotely from Greece."}, "greece_based"),
         (
             {"arrangement": "remote", "description": "Remote within the European Union."},
             "eu_eea_confirmed",
@@ -78,7 +89,7 @@ def test_non_base_salary_and_unknown():
     assert normalize_salary(advertisement())["type"] == "unknown"
     parsed = normalize_salary(advertisement(description="Annual total compensation EUR 190,000."))
     assert parsed["type"] == "published_total"
-    assert rank(advertisement(), "greece_confirmed", parsed, {}).criteria["compensation"] == "unknown"
+    assert rank(advertisement(), "greece_based", parsed, {}).criteria["compensation"] == "unknown"
 
 
 def test_currency_conversion():
@@ -125,7 +136,7 @@ def test_uncertain_compensation_and_mandatory_gate():
         description="CFD and shipbuilding with Python.",
         mandatory=["Existing security clearance required."],
     )
-    result = rank(posting, "greece_confirmed", {}, profile)
+    result = rank(posting, "greece_based", {}, profile)
     assert result.upper - result.lower == 20
     assert result.criteria["experience"] == ["CFD", "shipbuilding"]
     assert result.criteria["independent_projects"] == ["Python"]
@@ -133,7 +144,7 @@ def test_uncertain_compensation_and_mandatory_gate():
     salary = {"type": "published_base", "annual_min_eur": 160000}
     confirmed = rank(
         posting,
-        "greece_confirmed",
+        "greece_based",
         salary,
         {**profile, "confirmed_qualifications": ["security clearance"]},
     )
@@ -147,4 +158,6 @@ def test_title_synonyms_and_exclusion():
     assert title_key("Τεχνικός Διευθυντής") == title_key("Technical Director")
     assert title_key("Defense Program Director") == title_key("Defence Programme Director")
     job = advertisement().model_copy(update={"title": "Junior Technical Manager"})
-    assert rank(job, "greece_confirmed", {}, {}).gate == "excluded_title"
+    assert rank(job, "greece_based", {}, {}).gate == "excluded_title"
+    internships = job.model_copy(update={"title": "Internships"})
+    assert rank(internships, "greece_based", {}, {}).gate == "excluded_title"

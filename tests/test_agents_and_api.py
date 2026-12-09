@@ -60,6 +60,7 @@ async def test_prompt_boundary_and_cache(session, source):
             company="Example",
             title="Engineering Director",
             url="https://example.com/job/1",
+            location="Athens",
             description=injection,
         ),
         source,
@@ -87,7 +88,7 @@ async def test_prompt_boundary_and_cache(session, source):
     settings = Settings(ai_routes={"career": {"provider": "ollama", "model": "configured-local-model"}})
     result = await analyse(session, settings, item, "career", Fake())
     assert result.missing_information == ["salary"]
-    assert item.eligibility == "greece_needs_verification"
+    assert item.eligibility == "greece_based"
     session.commit()
     assert await analyse(session, settings, item, "career", Fake()) == result
     assert len(calls) == 1
@@ -106,10 +107,17 @@ def test_api_health_auth_and_csrf(engine, monkeypatch, session, source):
     monkeypatch.setattr(main, "settings", Settings(environment="production", auth_token=token))
     ingest(
         session,
-        Posting(company="Example", title="Director", url="https://example.com/job/1"),
+        Posting(company="Example", title="Director", url="https://example.com/job/1", location="Athens"),
         source,
         {},
     )
+    outside, event = ingest(
+        session,
+        Posting(company="Other", title="Director", url="https://example.com/job/2", location="Paris"),
+        source,
+        {},
+    )
+    assert outside is None and event == "outside_greece"
     session.commit()
     with TestClient(main.api) as client:
         assert client.get("/health").status_code == 200

@@ -15,6 +15,7 @@ from app.models import (
     Candidate,
     CandidateDocument,
     Discovery,
+    Employer,
     Execution,
     Intelligence,
     Match,
@@ -198,6 +199,12 @@ async def test_collection_pipeline_and_reports(engine, session, source, monkeypa
                         "location": {"name": "Athens"},
                         "content": "<p>Fleet engineering</p>",
                     },
+                    {
+                        "id": 456,
+                        "title": "Programme Director",
+                        "absolute_url": "https://careers.example.com/jobs/456",
+                        "location": {"name": "London"},
+                    },
                 ]
             },
         )
@@ -220,6 +227,9 @@ async def test_collection_pipeline_and_reports(engine, session, source, monkeypa
     execution = session.scalar(select(Execution).filter_by(run_id=run.id))
     assert execution.outcome == "successful_with_vacancies"
     assert execution.inserted == 1
+    assert execution.discovered == 1
+    assert execution.stats["postings_fetched"] == 2
+    assert execution.stats["postings_outside_scope"] == 1
     assert session.get(Source, source.source_id).operational_at
     start, end, _ = local_day("Europe/Athens")
     audit = coverage(session, start, end)
@@ -228,10 +238,46 @@ async def test_collection_pipeline_and_reports(engine, session, source, monkeypa
     assert audit["not_attempted_total"] == 1
     report = generate(session, "Europe/Athens")
     assert "Technical Director" in report.markdown
+    assert "Programme Director" not in report.markdown
     assert "Detailed source coverage audit" in report.markdown
     assert "<h1>" in report.html
     assert "'=SUM" in export_table([{"column": "=SUM(A1:A5)"}], "csv").decode("utf-8-sig")
     assert export_table([{"column": "ok"}], "xlsx").startswith(b"PK")
+
+
+def test_source_location_change_withdraws_vacancy_from_greece_scope(session, source):
+    from app.main import vacancy_query
+
+    original, event = ingest(session, posting(), source, {})
+    assert event == "new"
+    moved, event = ingest(session, posting(location="London", country="GB"), source, {})
+    assert moved.id == original.id and event == "updated"
+    assert session.execute(vacancy_query()).all() == []
+    returned, event = ingest(session, posting(), source, {})
+    assert returned.id == original.id and event == "updated"
+    assert len(session.execute(vacancy_query()).all()) == 1
+
+
+def test_registry_retires_helmepa_membership_queue(session):
+    from app.models import SourcePolicy
+    from app.reporting import visible_employer
+
+    source = SourceSpec(
+        source_id="helmepa-corporate-directory", name="HELMEPA", adapter="directory", enabled=True
+    )
+    save_source(session, source)
+    ingest_item(
+        session, source, {"name": "Directory-only Fixture", "url": "https://example.org/members"}
+    )
+    discovery = session.scalar(select(Discovery))
+    import_registry(session)
+    assert discovery.status == "ignored"
+    assert not session.get(Source, source.source_id).enabled
+    assert session.get(SourcePolicy, source.source_id).access == "manual"
+    assert (
+        session.scalar(select(Employer).where(Employer.id == discovery.employer_id, visible_employer()))
+        is None
+    )
 
 
 def test_directory_and_intelligence_separate(session):

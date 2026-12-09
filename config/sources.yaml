@@ -80,13 +80,14 @@ sources:
     collection_method: public member directory
     adapter: directory
     priority: 80
-    enabled: true
+    enabled: false
     language: en
     schedule: employer_discovery
-    access_policy: approved_public
+    access_policy: manual
     allowed_hosts: [www.helmepa.gr]
-    notes: Member listing includes international organisations. Jurisdiction and operator status require review.
+    notes: Membership directory without vacancy listings. Excluded from active monitoring.
     options:
+      ignore_discoveries: true
       entry_selector: .comp-mcvyyj36-container
       name_selector: .wixui-rich-text p
       link_selector: .wixui-image a[href]

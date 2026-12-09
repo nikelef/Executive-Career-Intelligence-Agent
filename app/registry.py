@@ -2,11 +2,12 @@ import re
 import unicodedata
 from datetime import timedelta
 
+from sqlalchemy import update
 from sqlalchemy.orm import Session
 
 from app.config import CONFIG, SourceSpec, load_yaml
 from app.db import utcnow
-from app.models import Employer, EmployerAlias, RecruiterPlatform, Source, SourcePolicy
+from app.models import Discovery, Employer, EmployerAlias, RecruiterPlatform, Source, SourcePolicy
 
 
 def normalize(value: str) -> str:
@@ -106,7 +107,14 @@ def employer_for(session: Session, name: str, sector: str | None = None) -> Empl
 def import_registry(session: Session) -> int:
     specs, categories = registry_specs()
     for spec in specs:
-        save_source(session, spec, replace=False)
+        ignore_discoveries = spec.options.get("ignore_discoveries") is True
+        save_source(session, spec, replace=ignore_discoveries)
+        if ignore_discoveries:
+            session.execute(
+                update(Discovery)
+                .where(Discovery.source_id == spec.source_id, Discovery.status == "pending")
+                .values(status="ignored")
+            )
         if any(group.endswith("_employer") for group in categories.get(slug(spec.name), set())):
             employer_for(session, spec.name, spec.sector)
     employer_config = load_yaml(CONFIG / "employers.yaml")

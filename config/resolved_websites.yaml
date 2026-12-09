@@ -1,0 +1,1088 @@
+seed-a-m-nomikos:
+  careers_page: null
+  evidence_url: https://www.intercargo.org/membership/member-directory/
+  kind: directory
+  name: A.M. Nomikos Transworld Maritime Agencies S.A.
+  publisher: INTERCARGO
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://www.amnomikos.com/
+seed-adecco:
+  careers_page: null
+  evidence_url: https://www.adecco.com/en-gr/candidates
+  kind: first_party
+  name: Adecco
+  publisher: Adecco
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://www.adecco.com/en-gr/candidates
+seed-aegean-bulk:
+  careers_page: null
+  evidence_url: https://www.intercargo.org/membership/member-directory/
+  kind: directory
+  name: Aegean Bulk Co. Inc.
+  publisher: INTERCARGO
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://www.aegeanbulk.gr
+seed-aims-international:
+  careers_page: null
+  evidence_url: https://www.aesc.org/membership/aesc-member-firms/
+  kind: directory
+  name: AIMS International
+  publisher: AESC
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://aimsinternational.com/en/
+seed-akmon:
+  careers_page: null
+  evidence_url: https://akmonsa.gr/
+  kind: first_party
+  name: AKMON
+  publisher: AKMON
+  recorded_utc: '2026-12-09T21:00:04.084100'
+  website: https://akmonsa.gr/
+seed-allseas-marine:
+  careers_page: null
+  evidence_url: https://www.aenchiou.gr/%CE%BD%CE%B1%CF%85%CF%84%CE%B9%CE%BB%CE%B9%CE%B1%CE%BA%CE%AD%CF%82-%CE%B5%CF%84%CE%B1%CE%B9%CF%81%CE%B5%CE%AF%CE%B5%CF%82/
+  kind: directory
+  name: ALLSEAS MARINE
+  publisher: Merchant Marine Academy of Chios
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: http://www.allseas.gr/
+seed-alpha-bulkers:
+  careers_page: null
+  evidence_url: https://www.intercargo.org/membership/member-directory/
+  kind: directory
+  name: Alpha Bulkers Shipmanagement Inc
+  publisher: INTERCARGO
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://www.alphabulkers.com
+seed-altopartners:
+  careers_page: null
+  evidence_url: https://www.aesc.org/membership/aesc-member-firms/
+  kind: directory
+  name: AltoPartners
+  publisher: AESC
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://altopartners.com/
+seed-amrop-hellas:
+  careers_page: null
+  evidence_url: https://www.amrop.com/global-reach/global-offices/athens
+  kind: first_party
+  name: Amrop Hellas
+  publisher: Amrop Hellas
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://www.amrop.com/global-reach/global-offices/athens
+seed-angelicoussis-group:
+  careers_page: https://onshore-jobs.angelicoussisgroup.com/
+  evidence_url: https://onshore-jobs.angelicoussisgroup.com/
+  kind: first_party
+  name: Angelicoussis Group
+  publisher: Angelicoussis Group
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://angelicoussisgroup.com/
+seed-anthropic:
+  careers_page: null
+  evidence_url: https://www.anthropic.com/
+  kind: configured_employer
+  name: Anthropic
+  publisher: Anthropic careers via Greenhouse
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://www.anthropic.com/
+seed-archirodon:
+  careers_page: https://careers.smartrecruiters.com/ArchirodonGroup/
+  evidence_url: https://careers.smartrecruiters.com/ArchirodonGroup/our-job-openings?page=1&search=
+  kind: first_party
+  name: Archirodon
+  publisher: Archirodon
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://www.archirodon.net/
+seed-askchief:
+  careers_page: null
+  evidence_url: https://www.intercargo.org/membership/member-directory/
+  kind: directory
+  name: AskChief Ltd
+  publisher: INTERCARGO
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://www.askchief.ai
+seed-asso-subsea:
+  careers_page: https://apply.workable.com/assogroup/?lng=en
+  evidence_url: https://www.assogroup.com/contact-us/
+  kind: first_party
+  name: Asso.subsea
+  publisher: Asso.subsea
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://www.assogroup.com/
+seed-astra-shipmanagement:
+  careers_page: null
+  evidence_url: https://www.intercargo.org/membership/member-directory/
+  kind: directory
+  name: Astra Shipmanagement
+  publisher: INTERCARGO
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://Astraship.com
+seed-attica-group:
+  careers_page: null
+  evidence_url: https://www.aenchiou.gr/%CE%BD%CE%B1%CF%85%CF%84%CE%B9%CE%BB%CE%B9%CE%B1%CE%BA%CE%AD%CF%82-%CE%B5%CF%84%CE%B1%CE%B9%CF%81%CE%B5%CE%AF%CE%B5%CF%82/
+  kind: directory
+  name: ATTICA GROUP
+  publisher: Merchant Marine Academy of Chios
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: http://www.attica-group.com/
+seed-boyden:
+  careers_page: null
+  evidence_url: https://www.aesc.org/membership/aesc-member-firms/
+  kind: directory
+  name: Boyden
+  publisher: AESC
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://www.boyden.com/
+seed-bureau-veritas:
+  careers_page: null
+  evidence_url: https://www.intercargo.org/membership/member-directory/
+  kind: directory
+  name: Bureau Veritas
+  publisher: INTERCARGO
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://www.bureauveritas.com
+seed-byzantine-maritime:
+  careers_page: null
+  evidence_url: https://www.intercargo.org/membership/member-directory/
+  kind: directory
+  name: Byzantine Maritime Corporation
+  publisher: INTERCARGO
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://www.bmc.gr
+seed-capital-gas:
+  careers_page: null
+  evidence_url: https://www.capitalgas.gr/
+  kind: first_party
+  name: Capital Gas
+  publisher: Capital Gas
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://www.capitalgas.gr/
+seed-capital-ship-management:
+  careers_page: null
+  evidence_url: https://www.capitalship.gr/
+  kind: first_party
+  name: Capital Ship Management
+  publisher: Capital Ship Management
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://www.capitalship.gr/
+seed-careernet-gr:
+  careers_page: https://www.careernet.gr/aggelies/all
+  evidence_url: https://www.careernet.gr/aggelies/all
+  kind: first_party
+  name: CareerNet.gr
+  publisher: CareerNet.gr
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://www.careernet.gr/
+seed-central-mare:
+  careers_page: null
+  evidence_url: https://www.aenchiou.gr/%CE%BD%CE%B1%CF%85%CF%84%CE%B9%CE%BB%CE%B9%CE%B1%CE%BA%CE%AD%CF%82-%CE%B5%CF%84%CE%B1%CE%B9%CF%81%CE%B5%CE%AF%CE%B5%CF%82/
+  kind: directory
+  name: CENTRAL MARE INC
+  publisher: Merchant Marine Academy of Chios
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: http://www.centralmare.com/
+seed-columbia-shipmanagement:
+  careers_page: null
+  evidence_url: https://www.intercargo.org/membership/member-directory/
+  kind: directory
+  name: Columbia Shipmanagement
+  publisher: INTERCARGO
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://www.columbia-shipmanagement.com
+seed-costamare:
+  careers_page: null
+  evidence_url: https://www.intercargo.org/membership/member-directory/
+  kind: directory
+  name: Costamare Shipping
+  publisher: INTERCARGO
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://costamare.com
+seed-danaos:
+  careers_page: https://www.danaosshipping.gr/en/job-opportunities-on-shore/
+  evidence_url: https://www.danaosshipping.gr/en/job-opportunities-on-shore/
+  kind: first_party
+  name: Danaos
+  publisher: Danaos
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://www.danaosshipping.gr/en/
+seed-deepsea:
+  careers_page: https://www.deepsea.ai/careers
+  evidence_url: https://www.deepsea.ai/careers
+  kind: first_party
+  name: DeepSea
+  publisher: DeepSea
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://www.deepsea.ai/
+seed-delta-tankers:
+  careers_page: null
+  evidence_url: https://www.aenchiou.gr/%CE%BD%CE%B1%CF%85%CF%84%CE%B9%CE%BB%CE%B9%CE%B1%CE%BA%CE%AD%CF%82-%CE%B5%CF%84%CE%B1%CE%B9%CF%81%CE%B5%CE%AF%CE%B5%CF%82/
+  kind: directory
+  name: DELTA TANKERS LTD
+  publisher: Merchant Marine Academy of Chios
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: http://www.deltatankers.gr/
+seed-diana-shipping:
+  careers_page: null
+  evidence_url: https://www.aenchiou.gr/%CE%BD%CE%B1%CF%85%CF%84%CE%B9%CE%BB%CE%B9%CE%B1%CE%BA%CE%AD%CF%82-%CE%B5%CF%84%CE%B1%CE%B9%CF%81%CE%B5%CE%AF%CE%B5%CF%82/
+  kind: directory
+  name: DIANA SHIPPING INC.
+  publisher: Merchant Marine Academy of Chios
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: http://www.dianashippinginc.com/
+seed-diligent-holdings:
+  careers_page: null
+  evidence_url: https://www.intercargo.org/membership/member-directory/
+  kind: directory
+  name: Diligent Holdings S.A.
+  publisher: INTERCARGO
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://www.diligentholdings.com
+seed-dnv:
+  careers_page: null
+  evidence_url: https://www.dnv.com/maritime/greece/
+  kind: first_party
+  name: DNV
+  publisher: DNV
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://www.dnv.com/
+seed-eab:
+  careers_page: null
+  evidence_url: https://haicorp.com/en/the-company/profile-en-2/
+  kind: first_party
+  name: EAB
+  publisher: EAB
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://haicorp.com/
+seed-eastern-mediterranean-maritime:
+  careers_page: null
+  evidence_url: https://www.intercargo.org/membership/member-directory/
+  kind: directory
+  name: Eastern Mediterranean Maritime Ltd
+  publisher: INTERCARGO
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://www.eastmed.gr
+seed-edf:
+  careers_page: null
+  evidence_url: https://eletaen.gr/en/corporate-members/
+  kind: directory
+  name: EDF Renewables Hellas
+  publisher: Hellenic Wind Energy Association
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://edf-powersolutions.com/en/
+seed-efa-group:
+  careers_page: https://career.efagroup.eu/
+  evidence_url: https://efagroup.eu/career/
+  kind: first_party
+  name: EFA Group
+  publisher: EFA Group
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://efagroup.eu/
+seed-eletaen:
+  careers_page: null
+  evidence_url: https://eletaen.gr/en/corporate-members/
+  kind: first_party
+  name: ELETAEN
+  publisher: ELETAEN
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://eletaen.gr/
+seed-eletson:
+  careers_page: null
+  evidence_url: https://www.aenchiou.gr/%CE%BD%CE%B1%CF%85%CF%84%CE%B9%CE%BB%CE%B9%CE%B1%CE%BA%CE%AD%CF%82-%CE%B5%CF%84%CE%B1%CE%B9%CF%81%CE%B5%CE%AF%CE%B5%CF%82/
+  kind: directory
+  name: ELETSON CORPORATION
+  publisher: Merchant Marine Academy of Chios
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: http://www.eletson.com/
+seed-ellaktor:
+  careers_page: null
+  evidence_url: https://eletaen.gr/en/corporate-members/
+  kind: directory
+  name: ELLAKTOR
+  publisher: Hellenic Wind Energy Association
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://ellaktor.com/etaireies-omiloy/ellaktor/
+seed-ema-partners:
+  careers_page: null
+  evidence_url: https://www.aesc.org/membership/aesc-member-firms/
+  kind: directory
+  name: EMA Partners
+  publisher: AESC
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://www.ema-partners.com/
+seed-enercon:
+  careers_page: null
+  evidence_url: https://eletaen.gr/en/corporate-members/
+  kind: directory
+  name: Enercon
+  publisher: Hellenic Wind Energy Association
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://www.enercon.de/en/home/
+seed-energean:
+  careers_page: https://careers.energean.com/go/All-Jobs/8550855/
+  evidence_url: https://careers.energean.com/go/All-Jobs/8550855/
+  kind: configured_employer
+  name: Energean
+  publisher: Energean official careers site
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://www.energean.com/
+seed-euroseas:
+  careers_page: null
+  evidence_url: https://www.aenchiou.gr/%CE%BD%CE%B1%CF%85%CF%84%CE%B9%CE%BB%CE%B9%CE%B1%CE%BA%CE%AD%CF%82-%CE%B5%CF%84%CE%B1%CE%B9%CF%81%CE%B5%CE%AF%CE%B5%CF%82/
+  kind: directory
+  name: EUROSEAS LTD
+  publisher: Merchant Marine Academy of Chios
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: http://www.euroseas.gr/
+seed-fleet-management-limited:
+  careers_page: null
+  evidence_url: https://www.intercargo.org/membership/member-directory/
+  kind: directory
+  name: Fleet Management Ltd
+  publisher: INTERCARGO
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://www.fleetship.com
+seed-franman:
+  careers_page: null
+  evidence_url: https://www.intercargo.org/membership/member-directory/
+  kind: directory
+  name: Franman
+  publisher: INTERCARGO
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://www.franman.gr
+seed-gek-terna:
+  careers_page: https://apply.workable.com/gek-terna/
+  evidence_url: https://apply.workable.com/gek-terna/
+  kind: configured_employer
+  name: GEK TERNA
+  publisher: GEK TERNA energy departments via Workable
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://www.gekterna.com/
+seed-hasdig:
+  careers_page: null
+  evidence_url: https://www.hasdig.com.gr/short-profile-description-logos-websites/
+  kind: first_party
+  name: HASDIG
+  publisher: HASDIG
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://www.hasdig.com.gr/
+seed-hedno:
+  careers_page: https://www.deddie.gr/en/human-resources/
+  evidence_url: https://www.deddie.gr/en/human-resources/
+  kind: first_party
+  name: HEDNO
+  publisher: HEDNO
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://www.deddie.gr/
+seed-heidrick-struggles:
+  careers_page: null
+  evidence_url: https://www.aesc.org/membership/aesc-member-firms/
+  kind: directory
+  name: Heidrick & Struggles
+  publisher: AESC
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: http://www.heidrick.com
+seed-hellenic-cables:
+  careers_page: https://www.hellenic-cables.com/people-careers/
+  evidence_url: https://www.hellenic-cables.com/people-careers/
+  kind: first_party
+  name: Hellenic Cables
+  publisher: Hellenic Cables
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://www.hellenic-cables.com/
+seed-hellenic-energy-exchange:
+  careers_page: https://career.enexgroup.gr/
+  evidence_url: https://career.enexgroup.gr/
+  kind: first_party
+  name: Hellenic Energy Exchange
+  publisher: Hellenic Energy Exchange
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://career.enexgroup.gr/
+seed-hellenic-seaways:
+  careers_page: null
+  evidence_url: https://www.aenchiou.gr/%CE%BD%CE%B1%CF%85%CF%84%CE%B9%CE%BB%CE%B9%CE%B1%CE%BA%CE%AD%CF%82-%CE%B5%CF%84%CE%B1%CE%B9%CF%81%CE%B5%CE%AF%CE%B5%CF%82/
+  kind: directory
+  name: HELLENIC SEAWAYS
+  publisher: Merchant Marine Academy of Chios
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: http://www.hellenicseaways.gr/
+seed-helleniq-energy:
+  careers_page: https://www.helleniqenergy.com/en/career
+  evidence_url: https://www.helleniqenergy.com/en/career
+  kind: first_party
+  name: HELLENiQ ENERGY
+  publisher: HELLENiQ ENERGY
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://www.helleniqenergy.com/
+seed-helmepa:
+  careers_page: null
+  evidence_url: https://www.intercargo.org/membership/member-directory/
+  kind: directory
+  name: HELMEPA
+  publisher: INTERCARGO
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://www.helmepa.gr
+seed-herema:
+  careers_page: https://herema.gr/careers/
+  evidence_url: https://herema.gr/careers/
+  kind: first_party
+  name: HEREMA
+  publisher: HEREMA
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://herema.gr/
+seed-heron-engineering:
+  careers_page: null
+  evidence_url: https://www.hasdig.com.gr/short-profile-description-logos-websites/
+  kind: directory
+  name: HERON ENGINEERING
+  publisher: HASDIG
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://www.heron-engineering.gr/
+seed-hitachi-energy:
+  careers_page: null
+  evidence_url: https://eletaen.gr/en/corporate-members/
+  kind: directory
+  name: Hitachi Energy
+  publisher: Hellenic Wind Energy Association
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://www.hitachienergy.com/
+seed-iceye:
+  careers_page: https://www.iceye.com/careers/positions?location=greece
+  evidence_url: https://www.iceye.com/careers/positions?location=greece
+  kind: first_party
+  name: ICEYE
+  publisher: ICEYE
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://www.iceye.com/
+seed-iknowhow:
+  careers_page: https://www.iknowhow.com/careers/
+  evidence_url: https://www.iknowhow.com/careers/
+  kind: configured_employer
+  name: IKNOWHOW
+  publisher: iKnowHow public Workable widget
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://www.iknowhow.com/
+seed-intercargo:
+  careers_page: null
+  evidence_url: https://www.intercargo.org/membership/member-directory/
+  kind: first_party
+  name: INTERCARGO
+  publisher: INTERCARGO
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://www.intercargo.org/
+seed-intracom-defense:
+  careers_page: https://apply.workable.com/intracom-defense/
+  evidence_url: https://apply.workable.com/intracom-defense/
+  kind: configured_employer
+  name: Intracom Defense
+  publisher: Intracom Defense public Workable widget
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://www.intracomdefense.com/
+seed-intrakat:
+  careers_page: null
+  evidence_url: https://eletaen.gr/en/corporate-members/
+  kind: directory
+  name: INTRAKAT
+  publisher: Hellenic Wind Energy Association
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: http://www.intrakat.gr/
+seed-ipto:
+  careers_page: https://www.admie.gr/en/job-openings/job-openings
+  evidence_url: https://www.admie.gr/en/job-openings/job-openings
+  kind: first_party
+  name: IPTO
+  publisher: IPTO
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://www.admie.gr/en
+seed-jobfind:
+  careers_page: https://www.jobfind.gr/
+  evidence_url: https://www.jobfind.gr/
+  kind: first_party
+  name: Jobfind
+  publisher: Jobfind
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://www.jobfind.gr/
+seed-kariera:
+  careers_page: https://www.kariera.gr/
+  evidence_url: https://www.kariera.gr/
+  kind: first_party
+  name: Kariera
+  publisher: Kariera
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://www.kariera.gr/
+seed-korean-register:
+  careers_page: null
+  evidence_url: https://www.intercargo.org/membership/member-directory/
+  kind: directory
+  name: Korean Register
+  publisher: INTERCARGO
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://www.krs.co.kr
+seed-kpler:
+  careers_page: https://jobs.lever.co/kpler/
+  evidence_url: https://jobs.lever.co/kpler/
+  kind: configured_employer
+  name: Kpler
+  publisher: Kpler careers via Lever
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://www.kpler.com/
+seed-lloyd-s-register:
+  careers_page: https://jobs.lr.org/
+  evidence_url: https://jobs.lr.org/job/Athens-Commercial-Execution-Administrator-%28Fixed-Term-1-year%29-176-74/1459297833
+  kind: first_party
+  name: Lloyd's Register
+  publisher: Lloyd's Register
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://www.lr.org/
+seed-load-line-marine:
+  careers_page: null
+  evidence_url: https://www.intercargo.org/membership/member-directory/
+  kind: directory
+  name: Load Line Marine S.A.
+  publisher: INTERCARGO
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://www.loadlinemarine.com
+seed-lykomitros-steel:
+  careers_page: null
+  evidence_url: https://eletaen.gr/en/corporate-members/
+  kind: directory
+  name: LYKOMITROS STEEL S.A.
+  publisher: Hellenic Wind Energy Association
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://www.lykomitros-steel.gr/
+seed-m-maritime:
+  careers_page: null
+  evidence_url: https://www.intercargo.org/membership/member-directory/
+  kind: directory
+  name: M/Maritime
+  publisher: INTERCARGO
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://www.m-maritime.com
+seed-maran-dry:
+  careers_page: null
+  evidence_url: https://jobs.angelicoussisgroup.com/MaranDryManagement/
+  kind: first_party
+  name: Maran Dry
+  publisher: Maran Dry
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://jobs.angelicoussisgroup.com/MaranDryManagement/
+seed-maran-tankers:
+  careers_page: null
+  evidence_url: https://jobs.angelicoussisgroup.com/MaranTankersManagement/
+  kind: first_party
+  name: Maran Tankers
+  publisher: Maran Tankers
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://jobs.angelicoussisgroup.com/MaranTankersManagement/
+seed-marine-careernet:
+  careers_page: https://marine.careernet.gr/jobs
+  evidence_url: https://marine.careernet.gr/jobs
+  kind: first_party
+  name: Marine CareerNet
+  publisher: Marine CareerNet
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://marine.careernet.gr/
+seed-mercuri-urval:
+  careers_page: null
+  evidence_url: https://www.aesc.org/membership/aesc-member-firms/
+  kind: directory
+  name: Mercuri Urval
+  publisher: AESC
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: http://www.mercuriurval.com/
+seed-metlen:
+  careers_page: https://careers.metlen.com/
+  evidence_url: https://www.metlen.com/our-people/human-resources/
+  kind: first_party
+  name: METLEN
+  publisher: METLEN
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://www.metlen.com/
+seed-minerva-marine:
+  careers_page: null
+  evidence_url: https://www.minervamarine.com/careers-at-sea/
+  kind: first_party
+  name: Minerva Marine
+  publisher: Minerva Marine
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://www.minervamarine.com/
+seed-motor-oil:
+  careers_page: https://careers.moh.gr/
+  evidence_url: https://www.moh.gr/human-resources/
+  kind: first_party
+  name: Motor Oil
+  publisher: Motor Oil
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://www.moh.gr/
+seed-napa:
+  careers_page: null
+  evidence_url: https://www.intercargo.org/membership/member-directory/
+  kind: directory
+  name: Napa Ltd
+  publisher: INTERCARGO
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://www.napa.fi
+seed-navarino:
+  careers_page: https://navarino.gr/careers/
+  evidence_url: https://navarino.gr/careers/
+  kind: first_party
+  name: Navarino
+  publisher: Navarino
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://navarino.gr/
+seed-neda-maritime:
+  careers_page: null
+  evidence_url: https://nedamaritime.gr/
+  kind: first_party
+  name: Neda Maritime
+  publisher: Neda Maritime
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://nedamaritime.gr/
+seed-neptune-lines:
+  careers_page: null
+  evidence_url: https://www.aenchiou.gr/%CE%BD%CE%B1%CF%85%CF%84%CE%B9%CE%BB%CE%B9%CE%B1%CE%BA%CE%AD%CF%82-%CE%B5%CF%84%CE%B1%CE%B9%CF%81%CE%B5%CE%AF%CE%B5%CF%82/
+  kind: directory
+  name: NEPTUNE LINES
+  publisher: Merchant Marine Academy of Chios
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: http://www.neptunelines.com/
+seed-nordex:
+  careers_page: null
+  evidence_url: https://eletaen.gr/en/corporate-members/
+  kind: directory
+  name: Nordex Hellas
+  publisher: Hellenic Wind Energy Association
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://www.nordex-online.com/en/
+seed-nvisionist:
+  careers_page: null
+  evidence_url: https://eletaen.gr/en/corporate-members/
+  kind: directory
+  name: nvisionist
+  publisher: Hellenic Wind Energy Association
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://www.nvisionist.com/
+seed-oceanking:
+  careers_page: null
+  evidence_url: https://www.intercargo.org/membership/member-directory/
+  kind: directory
+  name: Oceanking S.A.
+  publisher: INTERCARGO
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://www.oceanking.gr
+seed-oceanscore:
+  careers_page: null
+  evidence_url: https://www.intercargo.org/membership/member-directory/
+  kind: directory
+  name: Oceanscore
+  publisher: INTERCARGO
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://www.oceanscore.com
+seed-odgers:
+  careers_page: null
+  evidence_url: https://www.aesc.org/membership/aesc-member-firms/
+  kind: directory
+  name: Odgers
+  publisher: AESC
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: http://www.odgers.com
+seed-ohb-hellas:
+  careers_page: https://www.ohb-hellas.gr/career/
+  evidence_url: https://www.ohb-hellas.gr/career/
+  kind: first_party
+  name: OHB Hellas
+  publisher: OHB Hellas
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://www.ohb-hellas.gr/
+seed-oneocean:
+  careers_page: null
+  evidence_url: https://www.intercargo.org/membership/member-directory/
+  kind: directory
+  name: OneOcean
+  publisher: INTERCARGO
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://www.oneocean.com
+seed-open-cosmos-aegean:
+  careers_page: https://careers.open-cosmos.com/jobs
+  evidence_url: https://careers.open-cosmos.com/jobs
+  kind: first_party
+  name: Open Cosmos Aegean
+  publisher: Open Cosmos Aegean
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://www.open-cosmos.com/
+seed-openai:
+  careers_page: null
+  evidence_url: https://openai.com/
+  kind: configured_employer
+  name: OpenAI
+  publisher: OpenAI careers via Ashby
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://openai.com/
+seed-orca-ai:
+  careers_page: null
+  evidence_url: https://www.intercargo.org/membership/member-directory/
+  kind: directory
+  name: Orca AI
+  publisher: INTERCARGO
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://www.orca-ai.io/
+seed-orfium:
+  careers_page: https://apply.workable.com/orfium/
+  evidence_url: https://apply.workable.com/orfium/
+  kind: configured_employer
+  name: Orfium
+  publisher: Orfium public Workable widget
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://www.orfium.com/
+seed-osm-thome:
+  careers_page: null
+  evidence_url: https://www.intercargo.org/membership/member-directory/
+  kind: directory
+  name: OSM Thome
+  publisher: INTERCARGO
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://www.osmthome.com
+seed-planetek:
+  careers_page: https://planetekhellas.factorial.com/
+  evidence_url: https://www.planetek.gr/company/about_us/profile
+  kind: first_party
+  name: Planetek
+  publisher: Planetek
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://www.planetek.gr/
+seed-polyeco:
+  careers_page: null
+  evidence_url: https://eletaen.gr/en/corporate-members/
+  kind: directory
+  name: Polyeco
+  publisher: Hellenic Wind Energy Association
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://polyeco.gr/
+seed-ppc:
+  careers_page: https://www.ppcgroup.com/el/anthropino-dynamiko/efkairies-karieras/
+  evidence_url: https://www.ppcgroup.com/en/human-resources/career-opportunities/
+  kind: first_party
+  name: PPC
+  publisher: PPC
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://www.ppcgroup.com/
+seed-ppc-renewables:
+  careers_page: null
+  evidence_url: https://eletaen.gr/en/corporate-members/
+  kind: directory
+  name: PPC Renewables
+  publisher: Hellenic Wind Energy Association
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://www.ppcr.gr/el/
+seed-prime-marine:
+  careers_page: null
+  evidence_url: https://www.aenchiou.gr/%CE%BD%CE%B1%CF%85%CF%84%CE%B9%CE%BB%CE%B9%CE%B1%CE%BA%CE%AD%CF%82-%CE%B5%CF%84%CE%B1%CE%B9%CF%81%CE%B5%CE%AF%CE%B5%CF%82/
+  kind: directory
+  name: PRIME MARINE CORP.
+  publisher: Merchant Marine Academy of Chios
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: http://www.prime-marine.net/
+seed-principia:
+  careers_page: https://apply.workable.com/principia-energy/
+  evidence_url: https://apply.workable.com/principia-energy/
+  kind: configured_employer
+  name: Principia
+  publisher: Principia Energy public Workable widget
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://principia-energy.com/
+seed-project-connect:
+  careers_page: null
+  evidence_url: https://www.intercargo.org/membership/member-directory/
+  kind: directory
+  name: PROJECT CONNECT
+  publisher: INTERCARGO
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://project-connect.gr
+seed-qualco:
+  careers_page: null
+  evidence_url: https://www.hasdig.com.gr/short-profile-description-logos-websites/
+  kind: directory
+  name: QUALCO
+  publisher: HASDIG
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://www.qualco.eu/
+seed-randstad:
+  careers_page: https://www.randstad.gr/en/jobs/our-current-vacancies/
+  evidence_url: https://www.randstad.gr/en/jobs/our-current-vacancies/
+  kind: first_party
+  name: Randstad
+  publisher: Randstad
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://www.randstad.gr/
+seed-raycap:
+  careers_page: null
+  evidence_url: https://eletaen.gr/en/corporate-members/
+  kind: directory
+  name: Raycap
+  publisher: Hellenic Wind Energy Association
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://www.raycap.com/
+seed-raymetrics:
+  careers_page: null
+  evidence_url: https://www.hasdig.com.gr/short-profile-description-logos-websites/
+  kind: directory
+  name: RAYMETRICS S.A.
+  publisher: HASDIG
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://raymetrics.com/
+seed-realiscape:
+  careers_page: null
+  evidence_url: https://www.hasdig.com.gr/short-profile-description-logos-websites/
+  kind: directory
+  name: REALISCAPE
+  publisher: HASDIG
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://realiscape.ch/
+seed-rightship:
+  careers_page: null
+  evidence_url: https://www.intercargo.org/membership/member-directory/
+  kind: directory
+  name: Rightship
+  publisher: INTERCARGO
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://www.rightship.com
+seed-rwe:
+  careers_page: null
+  evidence_url: https://eletaen.gr/en/corporate-members/
+  kind: directory
+  name: RWE
+  publisher: Hellenic Wind Energy Association
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://www.rwe.com/en/
+seed-safe-bulkers:
+  careers_page: null
+  evidence_url: https://www.intercargo.org/membership/member-directory/
+  kind: directory
+  name: Safe Bulkers Inc.
+  publisher: INTERCARGO
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://www.safebulkers.com
+seed-samos-steamship:
+  careers_page: null
+  evidence_url: https://www.aenchiou.gr/%CE%BD%CE%B1%CF%85%CF%84%CE%B9%CE%BB%CE%B9%CE%B1%CE%BA%CE%AD%CF%82-%CE%B5%CF%84%CE%B1%CE%B9%CF%81%CE%B5%CE%AF%CE%B5%CF%82/
+  kind: directory
+  name: SAMOS STEAMSHIP CO. LTD
+  publisher: Merchant Marine Academy of Chios
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: http://www.samossteamship.gr/
+seed-schneider-electric:
+  careers_page: null
+  evidence_url: https://eletaen.gr/en/corporate-members/
+  kind: directory
+  name: Schneider Electric
+  publisher: Hellenic Wind Energy Association
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://www.se.com/gr/el/
+seed-scytalys:
+  careers_page: https://scytalys.com/career/
+  evidence_url: https://scytalys.com/career/
+  kind: first_party
+  name: SCYTALYS
+  publisher: SCYTALYS
+  recorded_utc: '2026-12-09T21:00:04.091396'
+  website: https://scytalys.com/
+seed-sea-traders:
+  careers_page: null
+  evidence_url: https://www.aenchiou.gr/%CE%BD%CE%B1%CF%85%CF%84%CE%B9%CE%BB%CE%B9%CE%B1%CE%BA%CE%AD%CF%82-%CE%B5%CF%84%CE%B1%CE%B9%CF%81%CE%B5%CE%AF%CE%B5%CF%82/
+  kind: directory
+  name: SEA TRADERS SA
+  publisher: Merchant Marine Academy of Chios
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: http://www.straders.com/
+seed-sekpy:
+  careers_page: null
+  evidence_url: https://sekpy.gr/en/member-companies/
+  kind: first_party
+  name: SEKPY
+  publisher: SEKPY
+  recorded_utc: '2026-12-09T21:00:04.091396'
+  website: https://sekpy.gr/en/
+seed-shipshave:
+  careers_page: null
+  evidence_url: https://www.intercargo.org/membership/member-directory/
+  kind: directory
+  name: Shipshave AS
+  publisher: INTERCARGO
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://www.shipshave.no
+seed-siemens-gamesa:
+  careers_page: null
+  evidence_url: https://eletaen.gr/en/corporate-members/
+  kind: directory
+  name: Siemens Gamesa Renewable Energy
+  publisher: Hellenic Wind Energy Association
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://www.siemensgamesa.com/en-int
+seed-signium:
+  careers_page: null
+  evidence_url: https://www.aesc.org/membership/aesc-member-firms/
+  kind: directory
+  name: Signium
+  publisher: AESC
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: http://www.signium.com
+seed-skywalker:
+  careers_page: https://www.skywalker.gr/en
+  evidence_url: https://www.skywalker.gr/en
+  kind: first_party
+  name: Skywalker
+  publisher: Skywalker
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://www.skywalker.gr/en
+seed-space-hellas:
+  careers_page: https://www.space.gr/en/career
+  evidence_url: https://www.space.gr/en/career
+  kind: first_party
+  name: Space Hellas
+  publisher: Space Hellas
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://www.space.gr/
+seed-spencer-stuart:
+  careers_page: null
+  evidence_url: https://www.aesc.org/membership/aesc-member-firms/
+  kind: directory
+  name: Spencer Stuart
+  publisher: AESC
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: http://www.spencerstuart.com
+seed-stanton-chase-athens:
+  careers_page: null
+  evidence_url: https://www.stantonchase.com/office/executive-search-firm-in-athens-greece
+  kind: first_party
+  name: Stanton Chase Athens
+  publisher: Stanton Chase Athens
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://www.stantonchase.com/office/executive-search-firm-in-athens-greece
+seed-star-bulk:
+  careers_page: https://www.starbulk.com/gr/en/on-shore/
+  evidence_url: https://www.starbulk.com/gr/en/on-shore/
+  kind: first_party
+  name: Star Bulk
+  publisher: Star Bulk
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://www.starbulk.com/
+seed-stealth-maritime:
+  careers_page: null
+  evidence_url: https://www.aenchiou.gr/%CE%BD%CE%B1%CF%85%CF%84%CE%B9%CE%BB%CE%B9%CE%B1%CE%BA%CE%AD%CF%82-%CE%B5%CF%84%CE%B1%CE%B9%CF%81%CE%B5%CE%AF%CE%B5%CF%82/
+  kind: directory
+  name: STEALTH MARITIME CORPORATION S.A.
+  publisher: Merchant Marine Academy of Chios
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: http://www.vafiasgroup.gr/stealth/
+seed-stealthgas:
+  careers_page: null
+  evidence_url: https://www.aenchiou.gr/%CE%BD%CE%B1%CF%85%CF%84%CE%B9%CE%BB%CE%B9%CE%B1%CE%BA%CE%AD%CF%82-%CE%B5%CF%84%CE%B1%CE%B9%CF%81%CE%B5%CE%AF%CE%B5%CF%82/
+  kind: directory
+  name: STEALTHGAS INC
+  publisher: Merchant Marine Academy of Chios
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: http://www.stealthgas.com/
+seed-stormgeo:
+  careers_page: null
+  evidence_url: https://www.intercargo.org/membership/member-directory/
+  kind: directory
+  name: StormGeo AS
+  publisher: INTERCARGO
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://www.stormgeo.com
+seed-sunlight:
+  careers_page: https://www.sunlight-group.com/el/working-at-sunlight/careers/
+  evidence_url: https://www.sunlight-group.com/el/working-at-sunlight/careers/
+  kind: first_party
+  name: Sunlight
+  publisher: Sunlight
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://www.sunlight-group.com/
+seed-target-marine:
+  careers_page: null
+  evidence_url: https://www.intercargo.org/membership/member-directory/
+  kind: directory
+  name: Target Marine S.A.
+  publisher: INTERCARGO
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://www.targetmarine.gr
+seed-technomar:
+  careers_page: https://technomar.recruitee.com/
+  evidence_url: https://technomar.recruitee.com/
+  kind: configured_employer
+  name: Technomar
+  publisher: Technomar Shipping careers via Recruitee
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://technomar.recruitee.com/
+seed-terna-energy:
+  careers_page: https://www.terna-energy.com/human-resources/career-opportunities/
+  evidence_url: https://www.terna-energy.com/human-resources/career-opportunities/
+  kind: first_party
+  name: TERNA Energy
+  publisher: TERNA Energy
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://www.terna-energy.com/
+seed-thenamaris:
+  careers_page: https://www.thenamaris.com/careers/on-shore/
+  evidence_url: https://www.thenamaris.com/careers/on-shore/
+  kind: configured_employer
+  name: Thenamaris
+  publisher: Thenamaris official shore careers
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://www.thenamaris.com/
+seed-theon:
+  careers_page: https://theon.com/en/people/open-vacancies
+  evidence_url: https://theon.com/en/people/open-vacancies
+  kind: first_party
+  name: THEON
+  publisher: THEON
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://theon.com/
+seed-totalenergies:
+  careers_page: https://services.totalenergies.gr/en/totalenergies-greece/careers
+  evidence_url: https://services.totalenergies.gr/en/totalenergies-greece/careers
+  kind: first_party
+  name: TotalEnergies
+  publisher: TotalEnergies
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://services.totalenergies.gr/
+seed-transearch:
+  careers_page: null
+  evidence_url: https://www.aesc.org/membership/aesc-member-firms/
+  kind: directory
+  name: TRANSEARCH
+  publisher: AESC
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: http://www.transearch.com/
+seed-uni-systems:
+  careers_page: null
+  evidence_url: https://www.hasdig.com.gr/short-profile-description-logos-websites/
+  kind: directory
+  name: UNI SYSTEMS
+  publisher: HASDIG
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://www.unisystems.com/company
+seed-vestas:
+  careers_page: null
+  evidence_url: https://eletaen.gr/en/corporate-members/
+  kind: directory
+  name: Vestas
+  publisher: Hellenic Wind Energy Association
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://www.vestas.com/
+seed-wartsila:
+  careers_page: https://www.wartsila.com/careers
+  evidence_url: https://www.wartsila.com/careers
+  kind: first_party
+  name: Wärtsilä
+  publisher: Wärtsilä
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://www.wartsila.com/
+seed-wingd:
+  careers_page: null
+  evidence_url: https://www.intercargo.org/membership/member-directory/
+  kind: directory
+  name: WinGD Ltd
+  publisher: INTERCARGO
+  recorded_utc: '2026-12-09T20:56:21.144316'
+  website: https://www.wingd.com

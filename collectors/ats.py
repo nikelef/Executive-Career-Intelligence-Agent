@@ -7,7 +7,7 @@ from pydantic import ValidationError
 from app.config import SourceSpec
 from collectors.base_collector import Collected, Posting, date_value
 from collectors.http import CollectionError, PublicHTTP
-from collectors.parsing import clean, structured
+from collectors.parsing import clean, general_application, structured
 
 
 def localized(value: Any) -> str | None:
@@ -223,11 +223,7 @@ class ATSCollector:
                         result.skipped += 1
                         continue
                     posting = parse_posting(adapter, row, source.options["employer"])
-                    if re.fullmatch(
-                        r"(?:future openings|open application|general application|talent pool)",
-                        posting.title.strip(),
-                        re.I,
-                    ):
+                    if general_application(posting.title):
                         result.skipped += 1
                         continue
                     key = (posting.requisition, posting.url)

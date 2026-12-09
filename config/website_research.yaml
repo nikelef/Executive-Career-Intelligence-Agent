@@ -1,0 +1,236 @@
+# Public website evidence for the existing monitoring seeds.
+# Review the source's access policy before configuring automated collection.
+direct:
+  seed-angelicoussis-group:
+    website: "https://angelicoussisgroup.com/"
+    evidence: "https://onshore-jobs.angelicoussisgroup.com/"
+    careers: "https://onshore-jobs.angelicoussisgroup.com/"
+  seed-maran-tankers:
+    website: "https://jobs.angelicoussisgroup.com/MaranTankersManagement/"
+    evidence: "https://jobs.angelicoussisgroup.com/MaranTankersManagement/"
+  seed-maran-dry:
+    website: "https://jobs.angelicoussisgroup.com/MaranDryManagement/"
+    evidence: "https://jobs.angelicoussisgroup.com/MaranDryManagement/"
+  seed-star-bulk:
+    website: "https://www.starbulk.com/"
+    evidence: "https://www.starbulk.com/gr/en/on-shore/"
+    careers: "https://www.starbulk.com/gr/en/on-shore/"
+  seed-danaos:
+    website: "https://www.danaosshipping.gr/en/"
+    evidence: "https://www.danaosshipping.gr/en/job-opportunities-on-shore/"
+    careers: "https://www.danaosshipping.gr/en/job-opportunities-on-shore/"
+  seed-capital-gas:
+    website: "https://www.capitalgas.gr/"
+    evidence: "https://www.capitalgas.gr/"
+  seed-navarino:
+    website: "https://navarino.gr/"
+    evidence: "https://navarino.gr/careers/"
+    careers: "https://navarino.gr/careers/"
+  seed-neda-maritime:
+    website: "https://nedamaritime.gr/"
+    evidence: "https://nedamaritime.gr/"
+  seed-minerva-marine:
+    website: "https://www.minervamarine.com/"
+    evidence: "https://www.minervamarine.com/careers-at-sea/"
+  seed-dnv:
+    website: "https://www.dnv.com/"
+    evidence: "https://www.dnv.com/maritime/greece/"
+  seed-wartsila:
+    website: "https://www.wartsila.com/"
+    evidence: "https://www.wartsila.com/careers"
+    careers: "https://www.wartsila.com/careers"
+  seed-lloyd-s-register:
+    website: "https://www.lr.org/"
+    evidence: "https://jobs.lr.org/job/Athens-Commercial-Execution-Administrator-%28Fixed-Term-1-year%29-176-74/1459297833"
+    careers: "https://jobs.lr.org/"
+  seed-motor-oil:
+    website: "https://www.moh.gr/"
+    evidence: "https://www.moh.gr/human-resources/"
+    careers: "https://careers.moh.gr/"
+  seed-helleniq-energy:
+    website: "https://www.helleniqenergy.com/"
+    evidence: "https://www.helleniqenergy.com/en/career"
+    careers: "https://www.helleniqenergy.com/en/career"
+  seed-totalenergies:
+    website: "https://services.totalenergies.gr/"
+    evidence: "https://services.totalenergies.gr/en/totalenergies-greece/careers"
+    careers: "https://services.totalenergies.gr/en/totalenergies-greece/careers"
+  seed-hellenic-energy-exchange:
+    website: "https://career.enexgroup.gr/"
+    evidence: "https://career.enexgroup.gr/"
+    careers: "https://career.enexgroup.gr/"
+  seed-metlen:
+    website: "https://www.metlen.com/"
+    evidence: "https://www.metlen.com/our-people/human-resources/"
+    careers: "https://careers.metlen.com/"
+  seed-herema:
+    website: "https://herema.gr/"
+    evidence: "https://herema.gr/careers/"
+    careers: "https://herema.gr/careers/"
+  seed-ppc:
+    website: "https://www.ppcgroup.com/"
+    evidence: "https://www.ppcgroup.com/en/human-resources/career-opportunities/"
+    careers: "https://www.ppcgroup.com/el/anthropino-dynamiko/efkairies-karieras/"
+  seed-sunlight:
+    website: "https://www.sunlight-group.com/"
+    evidence: "https://www.sunlight-group.com/el/working-at-sunlight/careers/"
+    careers: "https://www.sunlight-group.com/el/working-at-sunlight/careers/"
+  seed-terna-energy:
+    website: "https://www.terna-energy.com/"
+    evidence: "https://www.terna-energy.com/human-resources/career-opportunities/"
+    careers: "https://www.terna-energy.com/human-resources/career-opportunities/"
+  seed-eab:
+    website: "https://haicorp.com/"
+    evidence: "https://haicorp.com/en/the-company/profile-en-2/"
+  seed-theon:
+    website: "https://theon.com/"
+    evidence: "https://theon.com/en/people/open-vacancies"
+    careers: "https://theon.com/en/people/open-vacancies"
+  seed-iceye:
+    website: "https://www.iceye.com/"
+    evidence: "https://www.iceye.com/careers/positions?location=greece"
+    careers: "https://www.iceye.com/careers/positions?location=greece"
+  seed-ohb-hellas:
+    website: "https://www.ohb-hellas.gr/"
+    evidence: "https://www.ohb-hellas.gr/career/"
+    careers: "https://www.ohb-hellas.gr/career/"
+  seed-open-cosmos-aegean:
+    website: "https://www.open-cosmos.com/"
+    evidence: "https://careers.open-cosmos.com/jobs"
+    careers: "https://careers.open-cosmos.com/jobs"
+  seed-planetek:
+    website: "https://www.planetek.gr/"
+    evidence: "https://www.planetek.gr/company/about_us/profile"
+    careers: "https://planetekhellas.factorial.com/"
+  seed-efa-group:
+    website: "https://efagroup.eu/"
+    evidence: "https://efagroup.eu/career/"
+    careers: "https://career.efagroup.eu/"
+  seed-asso-subsea:
+    website: "https://www.assogroup.com/"
+    evidence: "https://www.assogroup.com/contact-us/"
+    careers: "https://apply.workable.com/assogroup/?lng=en"
+  seed-archirodon:
+    website: "https://www.archirodon.net/"
+    evidence: "https://careers.smartrecruiters.com/ArchirodonGroup/our-job-openings?page=1&search="
+    careers: "https://careers.smartrecruiters.com/ArchirodonGroup/"
+  seed-hellenic-cables:
+    website: "https://www.hellenic-cables.com/"
+    evidence: "https://www.hellenic-cables.com/people-careers/"
+    careers: "https://www.hellenic-cables.com/people-careers/"
+  seed-stanton-chase-athens:
+    website: "https://www.stantonchase.com/office/executive-search-firm-in-athens-greece"
+    evidence: "https://www.stantonchase.com/office/executive-search-firm-in-athens-greece"
+  seed-amrop-hellas:
+    website: "https://www.amrop.com/global-reach/global-offices/athens"
+    evidence: "https://www.amrop.com/global-reach/global-offices/athens"
+  seed-randstad:
+    website: "https://www.randstad.gr/"
+    evidence: "https://www.randstad.gr/en/jobs/our-current-vacancies/"
+    careers: "https://www.randstad.gr/en/jobs/our-current-vacancies/"
+  seed-adecco:
+    website: "https://www.adecco.com/en-gr/candidates"
+    evidence: "https://www.adecco.com/en-gr/candidates"
+  seed-skywalker:
+    website: "https://www.skywalker.gr/en"
+    evidence: "https://www.skywalker.gr/en"
+    careers: "https://www.skywalker.gr/en"
+  seed-jobfind:
+    website: "https://www.jobfind.gr/"
+    evidence: "https://www.jobfind.gr/"
+    careers: "https://www.jobfind.gr/"
+  seed-kariera:
+    website: "https://www.kariera.gr/"
+    evidence: "https://www.kariera.gr/"
+    careers: "https://www.kariera.gr/"
+  seed-careernet-gr:
+    website: "https://www.careernet.gr/"
+    evidence: "https://www.careernet.gr/aggelies/all"
+    careers: "https://www.careernet.gr/aggelies/all"
+  seed-marine-careernet:
+    website: "https://marine.careernet.gr/"
+    evidence: "https://marine.careernet.gr/jobs"
+    careers: "https://marine.careernet.gr/jobs"
+  seed-intercargo:
+    website: https://www.intercargo.org/
+    evidence: https://www.intercargo.org/membership/member-directory/
+  seed-eletaen:
+    website: https://eletaen.gr/
+    evidence: https://eletaen.gr/en/corporate-members/
+  seed-hasdig:
+    website: https://www.hasdig.com.gr/
+    evidence: https://www.hasdig.com.gr/short-profile-description-logos-websites/
+  seed-hedno:
+    website: https://www.deddie.gr/
+    evidence: https://www.deddie.gr/en/human-resources/
+    careers: https://www.deddie.gr/en/human-resources/
+  seed-ipto:
+    website: https://www.admie.gr/en
+    evidence: https://www.admie.gr/en/job-openings/job-openings
+    careers: https://www.admie.gr/en/job-openings/job-openings
+  seed-capital-ship-management:
+    website: https://www.capitalship.gr/
+    evidence: https://www.capitalship.gr/
+  seed-space-hellas:
+    website: https://www.space.gr/
+    evidence: https://www.space.gr/en/career
+    careers: https://www.space.gr/en/career
+  seed-deepsea:
+    website: https://www.deepsea.ai/
+    evidence: https://www.deepsea.ai/careers
+    careers: https://www.deepsea.ai/careers
+  seed-akmon:
+    website: https://akmonsa.gr/
+    evidence: https://akmonsa.gr/
+  seed-scytalys:
+    website: https://scytalys.com/
+    evidence: https://scytalys.com/career/
+    careers: https://scytalys.com/career/
+  seed-sekpy:
+    website: https://sekpy.gr/en/
+    evidence: https://sekpy.gr/en/member-companies/
+aliases:
+  "A.M. Nomikos Transworld Maritime Agencies": "A.M. Nomikos"
+  "Alpha Bulkers Shipmanagement": "Alpha Bulkers"
+  "Costamare Shipping": "Costamare"
+  "M/MARITIME Corp.": "M/Maritime"
+  "Shipmanagement I. Laskaridis": "Laskaridis"
+  "INTRACOM DEFENSE - IDE": "Intracom Defense"
+  "MILTECH HELLAS": "Miltech"
+  "Siemens Gamesa Renewable Energy": "Siemens Gamesa"
+  "Nordex Hellas": "Nordex"
+  "EDF Renewables Hellas": "EDF"
+  "IIC Partners Executive Search Worldwide": "IIC Partners"
+  "Pedersen & Partners Executive Search": "Pedersen & Partners"
+directories:
+  - id: intercargo-website-research
+    publisher: "INTERCARGO"
+    url: "https://www.intercargo.org/membership/member-directory/"
+    allowed_hosts: ["www.intercargo.org","intercargo.org"]
+    entries: ".member-box"
+    name: "h2.member-title"
+    link: ".member-info-website a[href]"
+  - id: aen-website-research
+    publisher: "Merchant Marine Academy of Chios"
+    url: "https://www.aenchiou.gr/ναυτιλιακές-εταιρείες/"
+    allowed_hosts: ["www.aenchiou.gr","aenchiou.gr"]
+    entries: "td p:has(> strong):has(a[href])"
+    name: "strong"
+    link: "a[href]"
+  - id: aesc-website-research
+    publisher: "AESC"
+    url: "https://www.aesc.org/membership/aesc-member-firms/"
+    allowed_hosts: ["www.aesc.org","aesc.org"]
+    entries: ".fusion-li-item-content p a[href]"
+  - id: hwea-website-research
+    publisher: "Hellenic Wind Energy Association"
+    url: "https://eletaen.gr/en/corporate-members/"
+    allowed_hosts: ["eletaen.gr","www.eletaen.gr"]
+    entries: ".elementor-widget-container p > a[href]"
+  - id: hasdig-website-research
+    publisher: "HASDIG"
+    url: "https://www.hasdig.com.gr/short-profile-description-logos-websites/"
+    allowed_hosts: ["www.hasdig.com.gr","hasdig.com.gr"]
+    entries: ".elementor-accordion-item"
+    name: ".elementor-accordion-title"
+    link: ".elementor-tab-content a[href]"

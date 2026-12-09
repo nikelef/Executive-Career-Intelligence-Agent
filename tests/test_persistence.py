@@ -103,6 +103,16 @@ def test_dedup_and_distinct_requisitions(session, source):
     assert len(session.scalars(select(Observation)).all()) == 3
 
 
+def test_same_employer_board_url_tracks_a_corrected_company(session, source):
+    first, _ = ingest(session, posting(), source, {})
+    original_employer = first.employer_id
+    corrected, event = ingest(session, posting(company="Fixture Subsidiary"), source, {})
+
+    assert corrected.id == first.id and event == "updated"
+    assert corrected.company_name == "Fixture Subsidiary"
+    assert corrected.employer_id != original_employer
+
+
 def test_vacancy_update_and_reopen(session, source):
     first, _ = ingest(session, posting(), source, {})
     update, event = ingest(

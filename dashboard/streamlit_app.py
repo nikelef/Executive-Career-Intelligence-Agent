@@ -73,6 +73,15 @@ def table(rows, *, key=None):
         frame = frame.drop(columns=["source_url"], errors="ignore")
         primary = ["company", "position", "job_description_url", "application_url", "location"]
         frame = frame[[*primary, *(column for column in frame if column not in primary)]]
+    elif "website_url" in frame:
+        primary = [
+            "name",
+            "website_url",
+            "published_careers_page",
+            "audit_status",
+            "website_evidence_url",
+        ]
+        frame = frame[[*primary, *(column for column in frame if column not in primary)]]
     for column in frame.columns:
         if column.endswith("_utc") or column in {"published_at", "publication_date", "last_interaction"}:
             values = pd.to_datetime(frame[column], format="mixed", utc=True, errors="coerce")
@@ -92,6 +101,9 @@ def table(rows, *, key=None):
             "source_url": "Source URL",
             "career_url": "Careers URL",
             "website": "Website",
+            "website_url": "Website",
+            "published_careers_page": "Published careers page",
+            "website_evidence_url": "Website evidence",
         }.items()
         if name in frame
     }
@@ -257,6 +269,8 @@ def source_coverage():
             "All",
             "Due",
             "Operational",
+            "Website identified",
+            "Careers page identified",
             "Needs careers URL",
             "Separately configured feed",
             "Not attempted",
@@ -268,8 +282,17 @@ def source_coverage():
         rows = [row for row in rows if row["due"]]
     elif filter_type == "Operational":
         rows = [row for row in rows if row["operational"]]
+    elif filter_type == "Website identified":
+        rows = [row for row in rows if row.get("website_url")]
+    elif filter_type == "Careers page identified":
+        rows = [row for row in rows if row.get("published_careers_page")]
     elif filter_type == "Needs careers URL":
-        rows = [row for row in rows if row["audit_status"] == "needs_verified_career_url"]
+        rows = [
+            row
+            for row in rows
+            if row["audit_status"]
+            in {"needs_verified_career_url", "website_identified_needs_careers_url"}
+        ]
     elif filter_type == "Separately configured feed":
         rows = [row for row in rows if row["audit_status"] == "separately_configured_feed"]
     elif filter_type == "Not attempted":

@@ -334,3 +334,61 @@ sources:
       title_selector: div.item > h4
       location_selector: div.item > div.country
       description_selector: 'div.item > p:not(.read-more)'
+  - source_id: angelicoussis-shore
+    name: Angelicoussis Group official onshore jobs
+    category: employer
+    sector: maritime
+    base_url: https://angelicoussisgroup.com/
+    career_url: https://onshore-jobs.angelicoussisgroup.com/api/offers
+    collection_method: published ATS feed
+    adapter: recruitee
+    priority: 100
+    enabled: true
+    language: en
+    schedule: maritime_direct_employers
+    access_policy: approved_public
+    allowed_hosts: [onshore-jobs.angelicoussisgroup.com]
+    notes: https://support.recruitee.com/en/articles/8213076-faq-api
+    options:
+      employer: Angelicoussis Group
+      official_career_url: https://onshore-jobs.angelicoussisgroup.com/
+  - source_id: asso-subsea-widget
+    name: Asso.subsea official Workable board
+    category: employer
+    sector: energy
+    base_url: https://www.assogroup.com/
+    career_url: https://apply.workable.com/api/v1/widget/accounts/assogroup
+    collection_method: published ATS widget
+    adapter: workable_widget
+    priority: 95
+    enabled: true
+    language: en
+    schedule: energy_environment
+    access_policy: approved_public
+    allowed_hosts: [apply.workable.com]
+    notes: Public employer board linked from the Asso.subsea website.
+    options:
+      employer: Asso.subsea
+      official_career_url: https://apply.workable.com/assogroup/?lng=en
+  - source_id: efa-group-careers
+    name: EFA Group public careers page
+    category: employer
+    sector: aerospace
+    base_url: https://efagroup.eu/
+    career_url: https://career.efagroup.eu/
+    collection_method: employer careers page
+    adapter: html
+    priority: 95
+    enabled: true
+    language: en
+    schedule: aerospace_defence_space
+    access_policy: approved_public
+    allowed_hosts: [career.efagroup.eu, apply.smartcv.co]
+    notes: Public EFA careers cards and linked SmartCV role pages.
+    options:
+      employer: EFA Group
+      official_career_url: https://career.efagroup.eu/
+      entry_selector: 'a.efaj-role[href*="/job/"]'
+      title_selector: .efaj-role__title
+      location_selector: '.efaj-cell:first-child > .v'
+      company_selector: '.efaj-cell:first-child > .k'

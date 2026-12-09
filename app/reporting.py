@@ -25,7 +25,7 @@ from app.models import (
 from app.orchestration import SUCCESS, validated_shipping_count
 from app.ranking import GREECE_BASED
 from app.registry import slug
-from app.vacancies import profile_match_filter
+from app.vacancies import ARCHIVED_VACANCY_STATUSES, profile_match_filter
 
 
 def visible_employer():
@@ -160,6 +160,10 @@ def source_rows(session: Session) -> list[dict]:
     for source in sources:
         execution = latest.get(source.id)
         links = mapped_seeds.get(source.id, [])
+        options = source.settings.get("options", {})
+        research = options.get("website_research") or {}
+        website = research.get("website_url") or source.settings.get("base_url")
+        careers = research.get("careers_page") or options.get("official_career_url")
         if source.enabled:
             audit_status = "operational" if source.operational_at else "awaiting_successful_collection"
             if (
@@ -174,6 +178,10 @@ def source_rows(session: Session) -> list[dict]:
             audit_status = "directory_ignored"
         elif source.id == "local-job-alerts":
             audit_status = "manual_alert_import"
+        elif careers:
+            audit_status = "careers_page_identified"
+        elif website and not source.settings.get("career_url"):
+            audit_status = "website_identified_needs_careers_url"
         else:
             audit_status = (
                 "disabled" if source.settings.get("career_url") else "needs_verified_career_url"
@@ -189,6 +197,11 @@ def source_rows(session: Session) -> list[dict]:
                 "adapter": source.adapter,
                 "audit_status": audit_status,
                 "related_feed_ids": links,
+                "website_url": website,
+                "published_careers_page": careers,
+                "website_evidence_kind": research.get("kind"),
+                "website_evidence_url": research.get("evidence_url"),
+                "website_recorded_utc": research.get("recorded_utc"),
                 "career_url": source.settings.get("career_url"),
                 "access_method": source.settings.get("collection_method"),
                 "access_policy": source.settings.get("access_policy"),
@@ -217,6 +230,7 @@ def summary(session: Session, timezone: str) -> dict:
         .outerjoin(Match)
         .where(
             Vacancy.eligibility == GREECE_BASED,
+            Vacancy.status.not_in(ARCHIVED_VACANCY_STATUSES),
             profile_match_filter(),
         )
     )

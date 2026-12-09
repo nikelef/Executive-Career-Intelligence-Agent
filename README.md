@@ -31,6 +31,7 @@ The installer uses a project-local virtual environment and may download packages
 $python = '.\.venv\Scripts\python.exe'
 & $python -m app.cli init
 & $python -m app.cli import-sources
+& $python -m app.cli source-websites
 & $python -m app.cli validate --source anthropic-board
 & $python -m app.cli collect
 & $python -m app.cli collect --sector maritime

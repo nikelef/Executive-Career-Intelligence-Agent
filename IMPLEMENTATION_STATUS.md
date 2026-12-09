@@ -8,6 +8,22 @@ The HELMEPA corporate member directory yielded zero vacancies. Its 45 membership
 
 ## Profile relevance and source audit
 
+### Website research and live checks on 9 December 2026
+
+The register now has website links for 136 of the 1,223 imported seed records. The remaining 1,087 seeds still require website research. Of the 136 links, 51 have first-party evidence, 74 are published by directories, and 11 come from already configured employer sources. The research identified 44 published careers pages. Website links, evidence links and collection statuses are available in Source Coverage and `data/exports/source-websites.csv`. The reviewed snapshot is part of the repository and imports on a fresh setup. Directory names are matched to existing seeds using exact normalised names and reviewed aliases.
+
+| Newly enabled source | Greece-based postings on live check | Result |
+|---|---:|---|
+| Angelicoussis Group onshore board | 5 | Successful, Recruitee |
+| Asso.subsea | 29 | Successful, public Workable widget |
+| EFA Group | 39 | Successful across three public HTML pages |
+
+These boards brought the enabled registry to 20 sources, with 18 operational. Five open listings from the three new boards passed the current profile filter. Repeat collection of the EFA board added zero records after reconciling duplicate observations created when the employer labels were corrected. The application preserves the observations and history. General expressions of interest are excluded from vacancy results. The latest full regression suite passed 108 tests. Ruff and mypy passed. The test runner reported a Starlette TestClient deprecation warning.
+
+Useful first-party links. [Angelicoussis onshore jobs](https://onshore-jobs.angelicoussisgroup.com/), [EFA Group careers](https://career.efagroup.eu/), [Asso.subsea listings](https://apply.workable.com/assogroup/?lng=en), [SCYTALYS careers](https://scytalys.com/career/). Directory sources include [INTERCARGO](https://www.intercargo.org/membership/member-directory/), [AESC](https://www.aesc.org/membership/aesc-member-firms/), [Hellenic Wind Energy Association](https://eletaen.gr/en/corporate-members/) and [HASDIG](https://www.hasdig.com.gr/short-profile-description-logos-websites/).
+
+### Earlier register audits
+
 The original 1,238 records were audited from the registry and execution history. 11 were operational, two had access restrictions, 10 seed records had separately configured feeds, 1,213 required verified careers URLs, one was a manual alert source, and one was an ignored membership directory. The original audit CSV is in `data/exports/source-audit-original-1238.csv`.
 
 The next live run covered all 17 configured sources and succeeded for 15. Newly monitored sources include Thenamaris shore careers, Danaos Shipping, Planetek Hellas and XT Group. The remaining seed records are an onboarding backlog. The registry audit records their readiness independently of live network collection.

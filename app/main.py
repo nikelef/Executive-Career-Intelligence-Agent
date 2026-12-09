@@ -52,7 +52,7 @@ from app.reporting import (
     summary,
     visible_employer,
 )
-from app.vacancies import profile_match_filter
+from app.vacancies import ARCHIVED_VACANCY_STATUSES, profile_match_filter
 
 settings = Settings()
 engine = engine_for(settings)
@@ -196,7 +196,7 @@ def vacancy_query(
     statement = (
         select(Vacancy, Match)
         .outerjoin(Match)
-        .where(Vacancy.eligibility == GREECE_BASED)
+        .where(Vacancy.eligibility == GREECE_BASED, Vacancy.status.not_in(ARCHIVED_VACANCY_STATUSES))
         .order_by(Vacancy.match_score.desc().nulls_last(), Vacancy.first_seen.desc())
     )
     if not include_excluded:

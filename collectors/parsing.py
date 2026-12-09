@@ -113,3 +113,14 @@ def structured(html: str, url: str, company: str | None = None) -> tuple[list[Po
             except (ValidationError, TypeError, AttributeError, ValueError):
                 rejected += 1
     return postings, rejected
+
+
+def general_application(title: str) -> bool:
+    return title.strip().casefold() in {
+        "future openings",
+        "open application",
+        "general application",
+        "talent pool",
+        "submit your cv",
+        "submit your resume for future consideration",
+    }

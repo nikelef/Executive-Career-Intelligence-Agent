@@ -21,8 +21,9 @@ from app.orchestration import enqueue, reverify, run_collection
 from app.profile import get_profile, import_profile
 from app.ranking import GREECE_BASED
 from app.registry import import_registry
-from app.reporting import generate, summary
-from app.vacancies import rescore
+from app.reporting import export_table, generate, source_rows, summary
+from app.source_websites import import_website_snapshot, resolve_websites, save_website_snapshot
+from app.vacancies import ARCHIVED_VACANCY_STATUSES, rescore
 
 
 def migrate(engine: Engine) -> None:
@@ -35,6 +36,7 @@ def initialize(engine: Engine) -> tuple[int, bool]:
     migrate(engine)
     with Session(engine) as session, session.begin():
         sources = import_registry(session)
+        import_website_snapshot(session)
         profile_imported = import_profile(session)
         from sqlalchemy import or_
 
@@ -73,6 +75,11 @@ def parser() -> argparse.ArgumentParser:
     commands = root.add_subparsers(dest="command", required=True)
     for name in ("init", "migrate", "import-sources", "status", "rescore"):
         commands.add_parser(name)
+    websites = commands.add_parser("source-websites")
+    websites.add_argument(
+        "--output", type=Path, default=ROOT / "data" / "exports" / "source-websites.csv"
+    )
+    websites.add_argument("--save-snapshot", action="store_true")
     for name in ("collect", "validate"):
         collect = commands.add_parser(name)
         collect.add_argument("--source")
@@ -144,6 +151,15 @@ def main() -> None:
         )
     elif args.command == "migrate":
         migrate(engine)
+    elif args.command == "source-websites":
+        print(json.dumps(asyncio.run(resolve_websites(engine, settings)), indent=2))
+        with Session(engine) as session:
+            if args.save_snapshot:
+                save_website_snapshot(session)
+            csv_content = export_table(source_rows(session), "csv")
+        args.output.parent.mkdir(exist_ok=True, parents=True)
+        args.output.write_bytes(csv_content)
+        print(args.output)
     elif args.command in {"collect", "validate"}:
         collection_command(args, settings, engine)
     elif args.command == "scheduler":
@@ -168,10 +184,16 @@ def main() -> None:
         with Session(engine) as session, session.begin():
             if args.command == "import-sources":
                 print(import_registry(session))
+                import_website_snapshot(session)
             elif args.command == "status":
                 counts = summary(session, settings.timezone)
                 counts["total_vacancies"] = session.scalar(
-                    select(func.count()).select_from(Vacancy).where(Vacancy.eligibility == GREECE_BASED)
+                    select(func.count())
+                    .select_from(Vacancy)
+                    .where(
+                        Vacancy.eligibility == GREECE_BASED,
+                        Vacancy.status.not_in(ARCHIVED_VACANCY_STATUSES),
+                    )
                 )
                 counts["validated_employers"] = session.scalar(
                     select(func.count()).select_from(Employer).where(Employer.validated_at.is_not(None))

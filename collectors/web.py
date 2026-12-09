@@ -11,7 +11,7 @@ from app.config import SourceSpec
 from collectors.ats import personio_postings
 from collectors.base_collector import Collected, Posting
 from collectors.http import CollectionError, PublicHTTP
-from collectors.parsing import clean, structured
+from collectors.parsing import clean, general_application, structured
 
 
 class WebCollector:
@@ -170,6 +170,14 @@ class WebCollector:
                         if title_node is None:
                             raise ValueError("Missing job title")
                         title = title_node.get_text(" ", strip=True)
+                        if general_application(title):
+                            result.skipped += 1
+                            continue
+                        employer = (
+                            entry.select_one(opts["company_selector"])
+                            if opts.get("company_selector")
+                            else None
+                        )
                         description = (
                             entry.select_one(opts["description_selector"])
                             if opts.get("description_selector")
@@ -177,7 +185,9 @@ class WebCollector:
                         )
                         result.postings.append(
                             Posting(
-                                company=opts["employer"],
+                                company=employer.get_text(" ", strip=True)
+                                if employer
+                                else opts["employer"],
                                 title=title,
                                 url=url,
                                 location=location.get_text(" ", strip=True) if location else None,

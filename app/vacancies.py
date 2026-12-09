@@ -14,6 +14,8 @@ from app.ranking import GREECE_BASED, geography, normalize_salary, rank, title_k
 from app.registry import employer_for, normalize
 from collectors.base_collector import Posting
 
+ARCHIVED_VACANCY_STATUSES = ("superseded", "general_application")
+
 
 def profile_match_filter():
     return Match.criteria["profile_relevant"].as_boolean().is_(True)
@@ -59,7 +61,11 @@ def find_duplicate(
 ) -> Vacancy | None:
     title = title_key(posting.title)
     aliases = {canonical(posting.url), canonical(posting.application_url or posting.url)}
-    candidates = session.scalars(select(Vacancy).where(Vacancy.employer_id == employer_id)).all()
+    candidates = session.scalars(
+        select(Vacancy).where(
+            Vacancy.employer_id == employer_id, Vacancy.status.not_in(ARCHIVED_VACANCY_STATUSES)
+        )
+    ).all()
     fuzzy = []
     for existing in candidates:
         same_source = existing.source_id == source.source_id
@@ -112,6 +118,20 @@ def find_duplicate(
             )
         ):
             fuzzy.append(existing)
+    if authority(source.category) == 3:
+        # A first-party vacancy URL can stay fixed when the board corrects the advertised employer.
+        same_listing = select(Vacancy).where(
+            Vacancy.source_id == source.source_id,
+            Vacancy.canonical_url == canonical(posting.url),
+            Vacancy.status.not_in(ARCHIVED_VACANCY_STATUSES),
+        )
+        if posting.requisition:
+            same_listing = same_listing.where(
+                or_(Vacancy.requisition_id == posting.requisition, Vacancy.requisition_id.is_(None))
+            )
+        exact = session.scalars(same_listing.limit(2)).all()
+        if len(exact) == 1:
+            return exact[0]
     return fuzzy[0] if len(fuzzy) == 1 else None
 
 
@@ -120,6 +140,7 @@ def ingest(
 ) -> tuple[Vacancy | None, str]:
     now = utcnow()
     eligibility, arrangement = geography(posting)
+    employer = None
     description = normalize(posting.description)
     description_hash = digest(description)
     if eligibility == GREECE_BASED:
@@ -137,6 +158,7 @@ def ingest(
                 Vacancy.source_id == spec.source_id,
                 Vacancy.company_name == posting.company,
                 Vacancy.eligibility == GREECE_BASED,
+                Vacancy.status.not_in(ARCHIVED_VACANCY_STATUSES),
                 same_posting,
             )
         ).first()
@@ -144,7 +166,7 @@ def ingest(
             return None, "outside_greece"
     is_new = vacancy is None
     if vacancy is None:
-        assert eligibility == GREECE_BASED
+        assert employer is not None
         vacancy = Vacancy(
             employer_id=employer.id,
             source_id=spec.source_id,
@@ -205,6 +227,8 @@ def ingest(
             "qualification_gaps": result.gaps,
             "match_score": result.score,
         }
+        if employer is not None:
+            attributes["employer_id"] = employer.id
         for field, value in attributes.items():
             previous_value = getattr(vacancy, field)
             if previous_value != value:

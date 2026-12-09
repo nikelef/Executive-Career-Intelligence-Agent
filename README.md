@@ -4,6 +4,8 @@ ECIA monitors recruitment sources, stores vacancy histories and source evidence,
 
 ## Start on Windows
 
+Double-click **ECIA** on the Desktop to start the API, dashboard and scheduler in the background. The launcher reuses running services and opens the dashboard once it is ready. To launch from the project folder, run `.\scripts\start.ps1`. Service logs are saved under `logs\`.
+
 Run these commands from the project directory in PowerShell.
 
 ```powershell

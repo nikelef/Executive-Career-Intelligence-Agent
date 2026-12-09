@@ -8,6 +8,8 @@ Use Vacancy Explorer to filter Greece-based roles by sector, title, score and ve
 
 The HELMEPA source contained only organisation membership records. Its review queue is archived and the source is disabled. Upgrading an existing local database with the installer or the CLI init command applies the revised source policy and reassesses the saved listings.
 
+After a local code update, restart the API, Streamlit dashboard and scheduler so they load the same version. Streamlit checks that the API advertises the Greece-only vacancy policy before displaying results.
+
 The local Streamlit settings page can queue a full, sector or single-source search. The worker must be running to process queued requests. The CLI can also run inline. Cancelling stops the next batch from starting and allows active requests to finish. A stopped worker can resume a running collection after its database lease expires. Use `collect --resume-run ID` to resume an interrupted run and `collect --retry-run ID` to retry its incomplete sources. A full run checks the current enabled set. A due-only run follows persisted next-due dates.
 
 ## Profile and documents

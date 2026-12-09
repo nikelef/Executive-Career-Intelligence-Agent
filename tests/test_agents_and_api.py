@@ -125,7 +125,9 @@ def test_api_health_auth_and_csrf(engine, monkeypatch, session, source):
         assert client.get("/api/vacancies").status_code == 401
         auth = ("ecia", token)
         assert client.get("/", auth=auth).status_code == 200
-        records = client.get("/api/vacancies", auth=auth).json()
+        result = client.get("/api/vacancies", auth=auth)
+        assert result.headers["X-ECIA-Vacancy-Scope"] == "greece_based"
+        records = result.json()
         assert records[0]["company"] == "Example"
         assert (
             client.post(
@@ -138,3 +140,19 @@ def test_api_health_auth_and_csrf(engine, monkeypatch, session, source):
         )
         assert client.post("/api/report", auth=auth).status_code == 200
         assert "Detailed source coverage audit" in client.get("/api/report/html", auth=auth).text
+
+
+def test_streamlit_refuses_api_without_greece_scope(monkeypatch):
+    from streamlit.testing.v1 import AppTest
+
+    from app.config import ROOT
+
+    def unscoped_api(self, method, url, **kwargs):
+        return httpx.Response(200, json=[{"company": "Old US Listing", "location": "New York, USA"}])
+
+    monkeypatch.setattr(httpx.Client, "request", unscoped_api)
+    app = AppTest.from_file(ROOT / "dashboard" / "streamlit_app.py", default_timeout=10).run()
+    app.sidebar.radio[0].set_value("Vacancy Explorer").run()
+    assert not app.exception
+    assert not app.dataframe
+    assert "Greece-only vacancy policy" in app.error[0].value

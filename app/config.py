@@ -8,6 +8,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG = ROOT / "config"
+VACANCY_SCOPE_HEADER = "X-ECIA-Vacancy-Scope"
 
 
 class Settings(BaseSettings):

@@ -6,8 +6,9 @@ import pandas as pd
 import streamlit as st
 import yaml
 
-from app.config import CONFIG, Settings, load_yaml
+from app.config import CONFIG, VACANCY_SCOPE_HEADER, Settings, load_yaml
 from app.operations import STATUSES
+from app.ranking import GREECE_BASED
 
 SETTINGS = Settings()
 API_URL = os.environ.get("ECIA_DASHBOARD_API_URL", "http://127.0.0.1:8000").rstrip("/")
@@ -50,6 +51,9 @@ def request(method: str, path: str, **kwargs):
         except ValueError:
             reason = response.reason_phrase
         st.error(f"Request failed ({response.status_code}). {reason}")
+        st.stop()
+    if response.headers.get(VACANCY_SCOPE_HEADER) != GREECE_BASED:
+        st.error("Restart the ECIA API to load the Greece-only vacancy policy.")
         st.stop()
     if "application/json" in response.headers.get("content-type", ""):
         return response.json()

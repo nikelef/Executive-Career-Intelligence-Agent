@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
-from app.config import Settings, SourceSpec
+from app.config import VACANCY_SCOPE_HEADER, Settings, SourceSpec
 from app.db import engine_for
 from app.intelligence import validate_employer
 from app.mail import MAX_MESSAGE
@@ -106,6 +106,8 @@ async def response_headers(request: Request, call_next):
     if settings.environment == "local" and request.url.hostname not in {"localhost", "127.0.0.1", "::1"}:
         return Response("Invalid local Host header", status_code=400)
     response = await call_next(request)
+    if request.url.path.startswith("/api/"):
+        response.headers[VACANCY_SCOPE_HEADER] = GREECE_BASED
     response.headers["Cache-Control"] = "no-store"
     response.headers["Referrer-Policy"] = "no-referrer"
     response.headers["X-Content-Type-Options"] = "nosniff"

@@ -1,0 +1,13 @@
+weights:
+  experience: 25
+  seniority: 20
+  technical: 15
+  compensation: 20
+  geography: 10
+  strategic: 10
+thresholds:
+  priority: 85
+  strong: 70
+  investigate: 55
+default_target_eur: 160000
+

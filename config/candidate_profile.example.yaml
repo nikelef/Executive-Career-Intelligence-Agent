@@ -1,0 +1,19 @@
+version: "1"
+headline: Senior engineering leader
+location: Athens, Greece
+target_base_eur: 160000
+experience:
+  - role: Engineering Manager
+    employer: Example employer
+    evidence: Candidate supplied, awaiting documentary verification.
+    skills: [engineering management, commissioning]
+education:
+  - Mechanical Engineering
+independent_projects:
+  - name: Engineering analysis prototype
+    skills: [Python, numerical optimisation]
+confirmed_qualifications: []
+preferences:
+  geography: [Greece, EU remote with Greece eligibility]
+  sectors: [maritime, aerospace, energy, technology]
+

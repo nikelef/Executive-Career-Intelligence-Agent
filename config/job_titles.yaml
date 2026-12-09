@@ -1,0 +1,76 @@
+priority:
+  - Managing Director
+  - Country Manager
+  - General Manager
+  - Chief Operating Officer
+  - Chief Technology Officer
+  - Chief Technical Officer
+  - Chief Engineering Officer
+  - Technical Director
+  - Engineering Director
+  - Director of Engineering
+  - Head of Engineering
+  - Head of Technical Operations
+  - Fleet Technical Director
+  - Technical Manager
+  - Fleet Technical Manager
+  - Newbuilding Director
+  - Newbuilding Manager
+  - Retrofit Programme Director
+  - Project Director
+  - Programme Director
+  - Senior Programme Manager
+  - Head of Environmental Management
+  - Environmental Director
+  - Environmental Manager
+  - Sustainability Director
+  - ESG Director
+  - Head of Environmental Data Governance
+  - Group HSQE Director
+  - Group HSQE Manager
+  - HSE Director
+  - EHS Director
+  - Energy Director
+  - Head of Decarbonisation
+  - Head of Asset Performance
+  - Product Support Director
+  - Technical Support Director
+  - Service Operations Director
+  - Head of AI
+  - AI Director
+  - AI Transformation Lead
+  - AI Product Owner
+  - AI Product Manager
+  - Head of Digital Transformation
+  - Head of Robotics
+  - Head of R&D
+  - R&D Director
+  - Aerospace Programme Manager
+  - Defence Programme Director
+  - Space Programme Manager
+  - Satellite Engineering Manager
+  - Business Unit Director
+  - Regional Director
+  - Senior Technical Consultant
+  - Operational Risk Management Director
+synonyms:
+  CEO: Chief Executive Officer
+  COO: Chief Operating Officer
+  CTO: Chief Technology Officer
+  program: programme
+  defense: defence
+  decarbonization: decarbonisation
+  Διευθύνων Σύμβουλος: Managing Director
+  Γενικός Διευθυντής: General Manager
+  Τεχνικός Διευθυντής: Technical Director
+  Διευθυντής Μηχανικής: Engineering Director
+  Διευθυντής Έργου: Project Director
+  Διευθυντής Περιβάλλοντος: Environmental Director
+  Υπεύθυνος Περιβάλλοντος: Environmental Manager
+  Διευθυντής Ενέργειας: Energy Director
+  Διευθυντής Τεχνολογίας: Chief Technology Officer
+  Διευθυντής Λειτουργιών: Chief Operating Officer
+  Επικεφαλής Μηχανικής: Head of Engineering
+  Διευθυντής Βιωσιμότητας: Sustainability Director
+excluded: [junior, intern, internship, cadet, trainee, ordinary seaman, able seaman, deck officer, third engineer, bosun, motorman, ναύτης, δόκιμος]
+

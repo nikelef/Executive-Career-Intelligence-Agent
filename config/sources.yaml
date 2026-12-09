@@ -1,0 +1,73 @@
+sources:
+  - source_id: anthropic-board
+    name: Anthropic careers via Greenhouse
+    category: employer
+    sector: technology
+    base_url: https://www.anthropic.com/
+    career_url: https://boards-api.greenhouse.io/v1/boards/anthropic/jobs?content=true
+    collection_method: public ATS
+    adapter: greenhouse
+    priority: 90
+    enabled: true
+    language: en
+    schedule: priority_sources
+    access_policy: approved_public
+    allowed_hosts: [boards-api.greenhouse.io, job-boards.greenhouse.io, boards.greenhouse.io, www.anthropic.com]
+    notes: https://developers.greenhouse.io/job-board.html
+    options: {employer: Anthropic}
+  - source_id: openai-board
+    name: OpenAI careers via Ashby
+    category: employer
+    sector: technology
+    base_url: https://openai.com/
+    career_url: https://api.ashbyhq.com/posting-api/job-board/openai?includeCompensation=true
+    collection_method: public ATS
+    adapter: ashby
+    priority: 90
+    enabled: true
+    language: en
+    schedule: priority_sources
+    access_policy: approved_public
+    allowed_hosts: [api.ashbyhq.com, jobs.ashbyhq.com, openai.com]
+    notes: https://developers.ashbyhq.com/docs/public-job-posting-api
+    options: {employer: OpenAI}
+  - source_id: plaid-board
+    name: Plaid careers via Lever
+    category: employer
+    sector: technology
+    base_url: https://plaid.com/
+    career_url: https://api.lever.co/v0/postings/plaid?mode=json
+    collection_method: public ATS
+    adapter: lever
+    priority: 60
+    enabled: true
+    language: en
+    schedule: ai_technology
+    access_policy: approved_public
+    allowed_hosts: [api.lever.co, jobs.lever.co, plaid.com]
+    notes: https://github.com/lever/postings-api
+    options: {employer: Plaid}
+  - source_id: bosch-board
+    name: Bosch careers via SmartRecruiters
+    category: employer
+    sector: energy
+    base_url: https://www.bosch.com/
+    career_url: https://api.smartrecruiters.com/v1/companies/BoschGroup/postings
+    collection_method: public ATS
+    adapter: smartrecruiters
+    priority: 60
+    enabled: true
+    language: en
+    schedule: energy_environment
+    access_policy: approved_public
+    allowed_hosts: [api.smartrecruiters.com, jobs.smartrecruiters.com, www.bosch.com]
+    notes: https://developers.smartrecruiters.com/reference/posting-api
+    options: {employer: Bosch Group, page_size: 100, max_pages: 3}
+  - source_id: local-job-alerts
+    name: Authorised job-alert imports
+    category: indexed
+    sector: general
+    collection_method: scoped mailbox or local EML
+    access_policy: manual
+    notes: Uploaded locally or pulled from an explicitly selected job-alert label or folder.
+

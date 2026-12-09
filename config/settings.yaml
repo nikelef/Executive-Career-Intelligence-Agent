@@ -1,0 +1,6 @@
+collection:
+  max_pages: 100
+  employer_auto_activation: false
+discovery:
+  validated_greek_shipping_target: 700
+

@@ -1,0 +1,123 @@
+import re
+import unicodedata
+from datetime import timedelta
+
+from sqlalchemy.orm import Session
+
+from app.config import CONFIG, SourceSpec, load_yaml
+from app.db import utcnow
+from app.models import Employer, EmployerAlias, RecruiterPlatform, Source, SourcePolicy
+
+
+def normalize(value: str) -> str:
+    decomposed = unicodedata.normalize("NFKD", value.casefold())
+    plain = "".join(char for char in decomposed if not unicodedata.combining(char))
+    return " ".join(re.findall(r"[^\W_]+", plain))
+
+
+def slug(value: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", normalize(value)).strip("-")
+
+
+def registry_specs() -> tuple[list[SourceSpec], dict[str, set[str]]]:
+    groups = load_yaml(CONFIG / "seeds.yaml")
+    aliases = load_yaml(CONFIG / "employers.yaml")["aliases"]
+    categories: dict[str, set[str]] = {}
+    names: dict[str, str] = {}
+    for category, seeds in groups.items():
+        for name in (entry.strip() for entry in seeds.split(",")):
+            name = aliases.get(name, name)
+            key = slug(name)
+            if not key:
+                raise ValueError(f"Unusable source identifier for {name}")
+            categories.setdefault(key, set()).add(category)
+            names.setdefault(key, name)
+    specs = []
+    for key, name in names.items():
+        memberships = sorted(categories[key])
+        category = next((item for item in memberships if item.endswith("_employer")), memberships[0])
+        sector = category.partition("_")[0]
+        specs.append(SourceSpec(
+            source_id=f"seed-{key}", name=name, category=category, sector=sector,
+            sub_category=", ".join(memberships),
+            notes="Discovery seed. Verify the organisation, URL and access terms before enabling.",
+        ))
+    specs.extend(SourceSpec.model_validate(row) for row in load_yaml(CONFIG / "sources.yaml")["sources"])
+    if len({spec.source_id for spec in specs}) != len(specs):
+        raise ValueError("Duplicate source IDs")
+    return specs, categories
+
+
+def save_source(session: Session, spec: SourceSpec, *, replace: bool = True) -> Source:
+    source = session.get(Source, spec.source_id)
+    if source and not replace:
+        return source
+    if spec.enabled and spec.access_policy == "approved_public" and (
+        not spec.career_url or not spec.allowed_hosts
+    ):
+        raise ValueError("An authorised destination and explicit host list are required")
+    if source is None:
+        source = Source(id=spec.source_id)
+        session.add(source)
+    for attribute in ("name", "category", "sector", "adapter", "priority", "enabled"):
+        setattr(source, attribute, getattr(spec, attribute))
+    settings = spec.model_dump(mode="json")
+    if source.settings != settings:
+        source.operational_at = None
+        source.verification_status = spec.verification_status
+        source.next_due = None
+        source.consecutive_failures = 0
+        source.circuit_until = None
+    source.settings = settings
+    policy = session.get(SourcePolicy, spec.source_id)
+    if policy is None:
+        policy = SourcePolicy(source_id=spec.source_id)
+        session.add(policy)
+    policy.allowed_hosts = spec.allowed_hosts
+    policy.access = spec.access_policy
+    policy.notes = spec.notes
+    policy.reviewed_at = utcnow() if spec.access_policy.startswith("approved_") else None
+    return source
+
+
+def employer_for(session: Session, name: str, sector: str | None = None) -> Employer:
+    name = name[:300]
+    key = normalize(name)
+    alias = session.get(EmployerAlias, key)
+    if alias:
+        employer = session.get(Employer, alias.employer_id)
+        if employer:
+            return employer
+    employer = session.query(Employer).filter_by(normalized_name=key).one_or_none()
+    if employer is None:
+        employer = Employer(name=name, normalized_name=key, sector=sector)
+        session.add(employer)
+        session.flush()
+    return employer
+
+
+def import_registry(session: Session) -> int:
+    specs, categories = registry_specs()
+    for spec in specs:
+        save_source(session, spec, replace=False)
+        if any(group.endswith("_employer") for group in categories.get(slug(spec.name), set())):
+            employer_for(session, spec.name, spec.sector)
+    employer_config = load_yaml(CONFIG / "employers.yaml")
+    for alias, canonical in employer_config["aliases"].items():
+        employer = employer_for(session, canonical)
+        if session.get(EmployerAlias, normalize(alias)) is None:
+            session.add(EmployerAlias(alias=normalize(alias), employer_id=employer.id))
+    for child, parent in employer_config["relationships"].items():
+        employer_for(session, child).parent_id = employer_for(session, parent).id
+    session.flush()
+    for key, memberships in categories.items():
+        if "ai_recruiter" in memberships and session.get(RecruiterPlatform, f"seed-{key}") is None:
+            session.add(RecruiterPlatform(source_id=f"seed-{key}"))
+    return len(specs)
+
+
+def interval(group: str) -> timedelta:
+    schedules = load_yaml(CONFIG / "schedules.yaml")["schedules"]
+    settings = schedules.get(group, schedules["international_remote"])
+    return timedelta(hours=settings.get("interval_hours", 0), days=settings.get("interval_days", 0))
+

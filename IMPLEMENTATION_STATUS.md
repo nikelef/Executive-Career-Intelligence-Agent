@@ -8,6 +8,16 @@ The HELMEPA corporate member directory yielded zero vacancies. Its 45 membership
 
 ## Profile relevance and source audit
 
+### Expanded website research on 9 December 2026
+
+The follow-up checked all 1,087 outstanding seed names against the public Wrenfield Entity Index compiled from Wikidata, public association directories, and targeted searches. The reviewed website registry gained 921 links and now covers 1,057 of 1,223 seed records. It includes 116 published careers pages. Website evidence comprises 666 first-party entries, 265 public-index entries, 115 directory entries and 11 entries from configured employer sources. These counts describe seed records and include organisations whose branches share a site.
+
+The research audit tracks the 166 remaining records by outcome. 105 have unconfirmed candidates, 41 lack a reliable match, 16 have ambiguous identities and four describe groups of sources. The public link research is separate from automated job collection. The database continues to show 20 enabled and 18 operational collection sources. The **Needs website research** filter in Source Coverage shows the open records. The full source register and research audit are in `data/exports/source-websites.csv` and `data/exports/source-website-research-audit.csv`.
+
+The regression suite passed 109 tests. Ruff and mypy passed. The test runner reported a Starlette TestClient deprecation warning.
+
+Research sources include [Wrenfield Entity Index](https://wrenfielddata.com/company-data/), [Hellenic Defence Industries Catalogue](https://www.gdaee.mil.gr/wp-content/uploads/HELDIC.pdf), [AmCham Greece members](https://www.amcham.gr/members/), and [SEKPY member companies](https://sekpy.gr/en/member-companies/).
+
 ### Website research and live checks on 9 December 2026
 
 The register now has website links for 136 of the 1,223 imported seed records. The remaining 1,087 seeds still require website research. Of the 136 links, 51 have first-party evidence, 74 are published by directories, and 11 come from already configured employer sources. The research identified 44 published careers pages. Website links, evidence links and collection statuses are available in Source Coverage and `data/exports/source-websites.csv`. The reviewed snapshot is part of the repository and imports on a fresh setup. Directory names are matched to existing seeds using exact normalised names and reviewed aliases.

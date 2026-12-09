@@ -89,3 +89,24 @@ def test_html_listing_retains_the_advertised_company_and_ignores_general_applica
     assert result.postings[0].company == "Example Subsidiary"
     assert result.postings[0].location == "Athens, Greece"
     assert result.postings[0].url == "https://example.com/job/1"
+
+
+def test_corrected_website_replaces_the_prior_research_url(session):
+    source = save_source(session, SourceSpec(source_id="seed-example", name="Example"))
+    assert apply_website(
+        source,
+        WebsiteLead(
+            "Example",
+            "https://old.example/",
+            "https://old.example/",
+            "Example",
+            "first_party",
+            "https://old.example/careers",
+        ),
+    )
+    assert apply_website(
+        source,
+        WebsiteLead("Example", "https://new.example/", "https://new.example/", "Example", "first_party"),
+    )
+    assert source.settings["base_url"] == "https://new.example/"
+    assert source.settings["options"]["website_research"]["careers_page"] is None

@@ -270,6 +270,7 @@ def source_coverage():
             "Due",
             "Operational",
             "Website identified",
+            "Needs website research",
             "Careers page identified",
             "Needs careers URL",
             "Separately configured feed",
@@ -284,6 +285,8 @@ def source_coverage():
         rows = [row for row in rows if row["operational"]]
     elif filter_type == "Website identified":
         rows = [row for row in rows if row.get("website_url")]
+    elif filter_type == "Needs website research":
+        rows = [row for row in rows if row["id"].startswith("seed-") and not row.get("website_url")]
     elif filter_type == "Careers page identified":
         rows = [row for row in rows if row.get("published_careers_page")]
     elif filter_type == "Needs careers URL":

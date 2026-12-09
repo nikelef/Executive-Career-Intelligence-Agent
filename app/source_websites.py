@@ -125,13 +125,15 @@ def apply_website(source: Source, lead: WebsiteLead) -> bool:
     previous = options.get("website_research") or {}
     if previous.get("kind") == "first_party" and lead.kind != "first_party":
         return False
+    previous_website = previous.get("website_url")
+    same_website = previous_website and website_host(previous_website) == website_host(lead.website)
     evidence = {
         "kind": lead.kind,
         "publisher": lead.publisher,
         "published_name": lead.name,
         "evidence_url": lead.evidence_url,
         "website_url": lead.website,
-        "careers_page": lead.careers_page or previous.get("careers_page"),
+        "careers_page": lead.careers_page or (previous.get("careers_page") if same_website else None),
     }
     if all(previous.get(field) == value for field, value in evidence.items()) and source.settings.get(
         "base_url"
@@ -139,9 +141,14 @@ def apply_website(source: Source, lead: WebsiteLead) -> bool:
         return False
     evidence["recorded_utc"] = lead.recorded_utc or utcnow().isoformat()
     options["website_research"] = evidence
+    configured_website = source.settings.get("base_url")
     source.settings = {
         **source.settings,
-        "base_url": source.settings.get("base_url") or lead.website,
+        "base_url": (
+            configured_website
+            if configured_website and configured_website != previous_website
+            else lead.website
+        ),
         "options": options,
     }
     return True

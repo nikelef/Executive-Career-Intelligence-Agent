@@ -1,0 +1,424 @@
+import json
+import os
+
+import httpx
+import pandas as pd
+import streamlit as st
+import yaml
+
+from app.config import CONFIG, Settings, load_yaml
+from app.operations import STATUSES
+
+SETTINGS = Settings()
+API_URL = os.environ.get("ECIA_DASHBOARD_API_URL", "http://127.0.0.1:8000").rstrip("/")
+PAGES = (
+    "Executive Overview",
+    "Vacancy Explorer",
+    "Source Coverage",
+    "Employer Registry",
+    "Maritime Intelligence",
+    "Aerospace and Defence Intelligence",
+    "Energy and Environmental Intelligence",
+    "AI Recruitment Agents",
+    "Corporate Intelligence",
+    "Candidate Profile",
+    "Application Tracker",
+    "Settings",
+)
+
+st.set_page_config(page_title="ECIA Executive Intelligence", page_icon="📊", layout="wide")
+st.markdown(
+    """<style>
+    [data-testid="stAppViewContainer"]{background:#f2f5f8}
+    [data-testid="stSidebar"]{background:#e5edf6}
+    [data-testid="stMetric"]{background:white;border:1px solid #dce5ed;border-radius:12px;padding:1rem}
+    h1,h2,h3{color:#102d4c}
+    </style>""",
+    unsafe_allow_html=True,
+)
+
+
+def request(method: str, path: str, **kwargs):
+    token = SETTINGS.auth_token.get_secret_value()
+    with httpx.Client(
+        timeout=30, auth=("ecia", token) if token else None, trust_env=False, follow_redirects=False
+    ) as client:
+        response = client.request(method, f"{API_URL}/api{path}", **kwargs)
+    if response.is_error:
+        try:
+            reason = response.json().get("detail", response.reason_phrase)
+        except ValueError:
+            reason = response.reason_phrase
+        st.error(f"Request failed ({response.status_code}). {reason}")
+        st.stop()
+    if "application/json" in response.headers.get("content-type", ""):
+        return response.json()
+    return response.content
+
+
+def get(path, **kwargs):
+    return request("GET", path, **kwargs)
+
+
+def table(rows, *, key=None):
+    if not rows:
+        st.info("No records match this view.")
+        return
+    frame = pd.DataFrame(rows)
+    for column in frame.columns:
+        if column.endswith("_utc") or column in {"published_at", "publication_date", "last_interaction"}:
+            values = pd.to_datetime(frame[column], format="mixed", utc=True, errors="coerce")
+            if values.notna().any():
+                frame[column] = values.dt.tz_convert(SETTINGS.timezone).dt.strftime("%Y-%m-%d %H:%M %Z")
+        elif any(isinstance(value, (dict, list)) for value in frame[column]):
+            frame[column] = frame[column].map(
+                lambda value: (
+                    json.dumps(value, ensure_ascii=False) if isinstance(value, (dict, list)) else value
+                )
+            )
+    columns = {
+        name: st.column_config.LinkColumn(name.replace("_", " ").title())
+        for name in ("application_url", "source_url", "career_url", "website")
+        if name in frame
+    }
+    st.dataframe(frame, hide_index=True, width="stretch", column_config=columns, key=key)
+
+
+def downloads(table_name):
+    columns = st.columns(2)
+    for button, extension in zip(columns, ("csv", "xlsx")):
+        if button.button(f"Prepare {extension.upper()}", key=f"{table_name}-{extension}"):
+            data = get(f"/exports/{table_name}/{extension}")
+            button.download_button(
+                f"Download {extension.upper()}", data, file_name=f"{table_name}.{extension}"
+            )
+
+
+def executive_overview():
+    data = get("/overview")
+    fields = {
+        "discovered": "Registered sources",
+        "operational": "Operational sources",
+        "due_now": "Sources due now",
+        "attempted": "Attempted today",
+        "successful": "Successful today",
+        "coverage_due_pct": "Due-source coverage",
+        "new_vacancies": "New vacancies",
+        "verified_active": "Verified active",
+        "priority": "Priority opportunities",
+        "published_base_salary_with_eur_minimum": "Published base in EUR",
+        "new_directory_records": "New directory records",
+        "intelligence_signals": "Recruitment signals",
+        "ai_calls": "AI calls today",
+        "ai_cost_recorded_eur": "Recorded AI costs (EUR)",
+    }
+    for index, (field, label) in enumerate(fields.items()):
+        if index % 4 == 0:
+            columns = st.columns(4)
+        value = data[field]
+        columns[index % 4].metric(
+            label,
+            f"{value}%"
+            if field.endswith("_pct") and value is not None
+            else "Unavailable"
+            if value is None
+            else value,
+        )
+    st.caption(data["denominator_due"])
+    if data["overdue_sources"]:
+        st.warning("Due for collection · " + ", ".join(data["overdue_sources"][:20]))
+    if st.button("Generate executive report"):
+        st.success(f"Report generated for {request('POST', '/report')['date']}")
+        st.download_button("Download Markdown", get("/report/md"), "executive.md")
+        st.download_button("Download HTML", get("/report/html"), "executive.html")
+
+
+def vacancy_explorer(sector=None):
+    params = {}
+    if sector:
+        params["sector"] = sector
+    left, middle, right = st.columns(3)
+    params["query"] = left.text_input("Company or position")
+    params["minimum"] = middle.slider("Minimum provisional score", 0, 100, 0)
+    if eligibility := right.selectbox(
+        "Eligibility",
+        [
+            "All",
+            "greece_confirmed",
+            "eu_eea_confirmed",
+            "europe_remote_ambiguous",
+            "greece_needs_verification",
+            "relocation_required",
+            "greece_excluded",
+        ],
+    ):
+        if eligibility != "All":
+            params["eligibility"] = eligibility
+    status = st.selectbox(
+        "Verification",
+        [
+            "All",
+            "verified_active",
+            "employer_listed",
+            "recruiter_listed",
+            "indexed_only",
+            "requires_authentication",
+            "temporarily_inaccessible",
+            "expired",
+            "withdrawn",
+            "verification_pending",
+        ],
+    )
+    if status != "All":
+        params["verification"] = status
+    page = st.number_input("Result page", min_value=1, value=1, step=1)
+    params["offset"] = (page - 1) * 500
+    rows = get("/vacancies", params=params)
+    table(rows)
+    downloads("vacancies")
+    if rows:
+        choices = {row["id"]: f"{row['company']} · {row['position']}" for row in rows}
+        selected = st.selectbox(
+            "Vacancy evidence", list(choices), format_func=lambda item: choices[item], index=None
+        )
+        if selected:
+            record = get(f"/vacancies/{selected}")
+            st.text(record["description"])
+            table(record["evidence"])
+            with st.form("vacancy-application"):
+                state = st.selectbox("Application status", STATUSES)
+                notes = st.text_area("Private notes", max_chars=4000)
+                if st.form_submit_button("Save application status"):
+                    request("PUT", f"/applications/{selected}", json={"status": state, "notes": notes})
+                    st.success("Application history updated.")
+
+
+def source_coverage():
+    window = st.radio("Coverage period", ("daily", "weekly", "monthly"), horizontal=True)
+    stats = get("/coverage", params={"window": window})
+    a, b, c = st.columns(3)
+    a.metric(
+        "Due-source coverage",
+        f"{stats['coverage_due_pct']}%" if stats["coverage_due_pct"] is not None else "—",
+    )
+    b.metric(
+        "Enabled-register coverage",
+        f"{stats['coverage_enabled_pct']}%" if stats["coverage_enabled_pct"] is not None else "—",
+    )
+    c.metric("Sources unattempted", stats["not_attempted_total"])
+    st.caption(f"{stats['denominator_due']}. {stats['denominator_enabled']}.")
+    term = st.text_input("Find a source").casefold()
+    filter_type = st.selectbox(
+        "Source state", ["All", "Due", "Operational", "Not attempted", "Failed or partial"]
+    )
+    rows = [source for source in get("/sources") if term in source["name"].casefold()]
+    if filter_type == "Due":
+        rows = [row for row in rows if row["due"]]
+    elif filter_type == "Operational":
+        rows = [row for row in rows if row["operational"]]
+    elif filter_type == "Not attempted":
+        rows = [row for row in rows if row["outcome"] == "not_attempted"]
+    elif filter_type == "Failed or partial":
+        rows = [
+            row
+            for row in rows
+            if not row["outcome"].startswith("successful") and row["outcome"] != "not_attempted"
+        ]
+    table(rows)
+    downloads("sources")
+    names = {row["id"]: row["name"] for row in rows}
+    name = st.selectbox("Source detail", list(names), format_func=lambda item: names[item], index=None)
+    if name:
+        detail = get(f"/sources/{name}")
+        table(detail["executions"])
+        if st.button("Queue source collection"):
+            st.success(request("POST", "/runs", json={"source_id": name}))
+        with st.form("source-edit"):
+            editable = st.text_area(
+                "Source settings (YAML)",
+                yaml.safe_dump(detail["configuration"], sort_keys=False),
+                height=340,
+                key=f"settings-{name}",
+            )
+            if st.form_submit_button("Save reviewed source"):
+                request("PUT", f"/sources/{name}", json=yaml.safe_load(editable))
+                st.success("Saved.")
+
+
+def employer_registry():
+    overview = get("/overview")
+    st.metric("Validated Greek shipping employers", f"{overview['validated_greek_shipping']} / 700")
+    query = st.text_input("Find employers")
+    page = st.number_input("Result page", min_value=1, value=1, step=1)
+    rows = get("/employers", params={"query": query, "offset": (page - 1) * 500})
+    table(rows)
+    names = {row["id"]: row for row in rows}
+    selection = st.selectbox(
+        "Review employer", list(names), format_func=lambda value: names[value]["company"], index=None
+    )
+    if selection:
+        record = names[selection]
+        table(get(f"/employers/{selection}/discoveries"))
+        with st.form("employer-review"):
+            website = st.text_input("Reviewed official website", record["website"] or "")
+            careers = st.text_input("Reviewed careers page", record["career_url"] or "")
+            country = st.text_input("Confirmed country code", record["country"] or "")
+            sector = st.text_input("Sector", record["sector"] or "")
+            confirm = st.checkbox("I verified the organisation and official website")
+            if st.form_submit_button("Record employer validation") and confirm:
+                request(
+                    "PUT",
+                    f"/employers/{selection}",
+                    json={
+                        "website": website,
+                        "career_url": careers or None,
+                        "country": country or None,
+                        "sector": sector or None,
+                    },
+                )
+                st.success("Employer validation recorded.")
+
+
+def candidate_profile():
+    data = get("/profile")
+    with st.form("profile"):
+        value = st.text_area(
+            "Candidate profile YAML", yaml.safe_dump(data["profile"], sort_keys=False), height=460
+        )
+        if st.form_submit_button("Save profile and rescore vacancies"):
+            st.success(request("PUT", "/profile", json=yaml.safe_load(value)))
+    kind = st.radio("Document purpose", ("cv", "portfolio"), horizontal=True)
+    file = st.file_uploader("Upload DOCX, PDF or TXT", type=("docx", "pdf", "txt"))
+    if file and st.button("Store document"):
+        request("POST", f"/profile/documents/{kind}", files={"file": (file.name, file.getvalue())})
+        st.rerun()
+    if data["documents"]:
+        table(data["documents"])
+    with st.expander("Delete profile and application data"):
+        confirm = st.checkbox(
+            "Permanently remove stored profile, documents, matching output and application notes"
+        )
+        if confirm and st.button("Delete stored candidate data"):
+            request("DELETE", "/profile")
+            st.success("Deleted from the application database.")
+            st.caption("The private YAML file, exports and backups are separate local files.")
+
+
+def ai_platforms():
+    rows = get("/platforms")
+    table(rows)
+    names = {row["id"]: row for row in rows}
+    key = st.selectbox(
+        "Recruitment platform", list(names), format_func=lambda row: names[row]["platform"], index=None
+    )
+    if key:
+        fields = (
+            "registration",
+            "profile_completeness",
+            "integration",
+            "latest_opportunities",
+            "introductions",
+            "greece_eligibility",
+            "compensation_model",
+            "engagement",
+            "approval_required",
+        )
+        with st.form(f"platform-{key}"):
+            values = {
+                label: st.text_input(label.replace("_", " ").capitalize(), names[key].get(label, ""))
+                for label in fields
+            }
+            if st.form_submit_button("Save platform record"):
+                request("PUT", f"/platforms/{key}", json=values)
+                st.success("Saved.")
+
+
+def applications():
+    rows = get("/applications")
+    table(rows)
+    if rows:
+        ids = {row["application_id"]: row for row in rows}
+        chosen = st.selectbox(
+            "Application history", list(ids), format_func=lambda item: ids[item]["position"], index=None
+        )
+        if chosen:
+            table(get(f"/applications/{chosen}/history"))
+
+
+def settings_page():
+    st.subheader("Collection worker")
+    sector = st.selectbox(
+        "Manual search scope", ["All", "maritime", "aerospace", "energy", "technology", "executive"]
+    )
+    due_only = st.checkbox("Only sources due for collection")
+    if st.button("Queue collection"):
+        values: dict[str, bool | str] = {"due_only": due_only}
+        if sector != "All":
+            values["sector"] = sector
+        st.success(request("POST", "/runs", json=values))
+    runs = get("/runs")
+    table(runs)
+    if runs:
+        selected = st.selectbox("Collection run", [row["id"] for row in runs], index=None)
+        if selected:
+            a, b = st.columns(2)
+            if a.button("Cancel selected run"):
+                st.success(request("POST", f"/runs/{selected}/cancel"))
+            if b.button("Retry incomplete sources"):
+                st.success(request("POST", "/runs", json={"retry_run": selected}))
+    st.subheader("Job-alert email")
+    file = st.file_uploader("Import a local EML", type="eml")
+    if file and st.button("Import job alert"):
+        st.success(request("POST", "/mail/eml", files={"file": (file.name, file.getvalue())}))
+    st.subheader("Operator configuration")
+    st.json(
+        {
+            "timezone": SETTINGS.timezone,
+            "global_http_concurrency": SETTINGS.http_concurrency,
+            "domain_http_concurrency": SETTINGS.domain_concurrency,
+            "routes_configured": list(SETTINGS.ai_routes),
+            "cloud_candidate_processing_enabled": SETTINGS.allow_cloud_profile,
+            "notifications_enabled": SETTINGS.notification_enabled,
+        }
+    )
+    st.caption(
+        "Schedules and scoring are loaded from the project configuration. Store credentials in the environment or Render secrets."
+    )
+    with st.expander("Schedules and scoring"):
+        st.json(load_yaml(CONFIG / "schedules.yaml"))
+        st.json(load_yaml(CONFIG / "scoring.yaml"))
+
+
+with st.sidebar:
+    st.title("ECIA")
+    page = st.radio("Executive intelligence", PAGES, label_visibility="collapsed")
+st.title(page)
+try:
+    if page == "Executive Overview":
+        executive_overview()
+    elif page == "Vacancy Explorer":
+        vacancy_explorer()
+    elif page == "Source Coverage":
+        source_coverage()
+    elif page == "Employer Registry":
+        employer_registry()
+    elif page == "Maritime Intelligence":
+        vacancy_explorer("maritime")
+    elif page == "Aerospace and Defence Intelligence":
+        vacancy_explorer("aerospace")
+    elif page == "Energy and Environmental Intelligence":
+        vacancy_explorer("energy")
+    elif page == "AI Recruitment Agents":
+        ai_platforms()
+    elif page == "Corporate Intelligence":
+        table(get("/intelligence"))
+    elif page == "Candidate Profile":
+        candidate_profile()
+    elif page == "Application Tracker":
+        applications()
+    else:
+        settings_page()
+except httpx.RequestError:
+    st.error("The ECIA API is unavailable. Start the local API on port 8000.")
+except yaml.YAMLError:
+    st.error("The YAML could not be parsed.")

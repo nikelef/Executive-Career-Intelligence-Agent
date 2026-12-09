@@ -1,0 +1,163 @@
+from urllib.parse import urljoin, urlsplit
+
+import feedparser
+import httpx
+from bs4 import BeautifulSoup
+from lxml import etree
+from pydantic import ValidationError
+
+from app.config import SourceSpec
+from collectors.ats import personio_postings
+from collectors.base_collector import Collected, Posting
+from collectors.http import CollectionError, PublicHTTP
+from collectors.parsing import clean, structured
+
+
+class WebCollector:
+    async def validate(self, client: PublicHTTP, source: SourceSpec) -> Collected:
+        return await self.collect(client, source)
+
+    async def collect(self, client: PublicHTTP, source: SourceSpec) -> Collected:
+        if not source.career_url:
+            raise CollectionError("configuration_missing", "Source requires a collection URL")
+        result = Collected()
+        url: str | None = source.career_url
+        opts = source.options
+        page_limit = min(100, max(1, int(opts.get("max_pages", 10))))
+        seen: set[str] = set()
+        for count in range(page_limit):
+            if not url:
+                return result
+            if url in seen:
+                result.partial_reason = "Repeated pagination URL"
+                return result
+            seen.add(url)
+            try:
+                response = await client.get(url, source)
+                result.response_status = response.status_code
+                result.pages += 1
+                url = self.parse(response, source, result, count)
+            except (CollectionError, ValueError, TypeError, etree.XMLSyntaxError) as exc:
+                if result.pages <= 1 and not (result.postings or result.items):
+                    if isinstance(exc, CollectionError):
+                        raise
+                    raise CollectionError("parser_failure", str(exc), result.response_status) from exc
+                result.partial_reason = str(exc)
+                return result
+        if url:
+            result.partial_reason = "Configured page cap reached"
+        return result
+
+    def parse(
+        self, response: httpx.Response, source: SourceSpec, result: Collected, count: int
+    ) -> str | None:
+        base = str(response.url)
+        opts = source.options
+        adapter = source.adapter
+        if adapter == "personio":
+            postings, rejected = personio_postings(response.content, source)
+            result.postings.extend(postings)
+            result.rejected += rejected
+            return None
+        if adapter in {"rss", "news_rss", "teamtailor"}:
+            feed = feedparser.parse(response.content, resolve_relative_uris=False)
+            if not feed.version or (feed.bozo and not feed.entries):
+                raise ValueError("Unrecognised feed or invalid XML")
+            for row in feed.entries:
+                try:
+                    if adapter == "news_rss":
+                        if urlsplit(row.link).scheme not in {"http", "https"}:
+                            raise ValueError("Invalid feed link")
+                        result.items.append(
+                            {
+                                "title": row.title,
+                                "description": clean(row.get("summary")),
+                                "url": row.link,
+                                "published_at": row.get("published"),
+                                "company": opts.get("employer"),
+                            }
+                        )
+                    else:
+                        result.postings.append(
+                            Posting(
+                                title=row.title,
+                                company=row.get("company") or opts["employer"],
+                                url=urljoin(base, row.link),
+                                description=clean(row.get("summary")),
+                                requisition=row.get("id"),
+                                location=row.get("location"),
+                                arrangement=row.get("remote"),
+                                evidence=dict(row),
+                            )
+                        )
+                except (AttributeError, KeyError, ValueError, ValidationError):
+                    result.rejected += 1
+            if adapter == "teamtailor" and len(feed.entries) >= int(opts.get("page_size", 100)):
+                size = int(opts.get("page_size", 100))
+                return str(
+                    httpx.URL(base).copy_merge_params({"offset": (count + 1) * size, "per_page": size})
+                )
+            next_links = [
+                entry.href for entry in feed.feed.get("links", []) if entry.get("rel") == "next"
+            ]
+            return urljoin(base, next_links[0]) if next_links else None
+        soup = BeautifulSoup(response.text, "lxml")
+        if adapter == "directory":
+            if not opts.get("entry_selector"):
+                raise ValueError("Directory requires a reviewed entry selector")
+            for entry in soup.select(opts["entry_selector"]):
+                name_tag = (
+                    entry.select_one(opts["name_selector"]) if opts.get("name_selector") else entry
+                )
+                link = entry.select_one(opts.get("link_selector", "a[href]"))
+                name = name_tag.get_text(" ", strip=True) if name_tag else ""
+                if name:
+                    result.items.append(
+                        {
+                            "name": name,
+                            "listed_url": urljoin(base, str(link.get("href"))) if link else None,
+                            "url": base,
+                            "country": source.country,
+                            "sector": source.sector,
+                            "evidence": entry.get_text(" ", strip=True)[:2000],
+                        }
+                    )
+            if not result.items and not (
+                opts.get("empty_selector") and soup.select_one(opts["empty_selector"])
+            ):
+                raise ValueError("Directory entry selector matched no companies")
+        else:
+            postings, rejected = structured(response.text, base, opts.get("employer"))
+            result.postings.extend(postings)
+            result.rejected += rejected
+            if not postings and opts.get("entry_selector"):
+                for entry in soup.select(opts["entry_selector"]):
+                    try:
+                        title = entry.get_text(" ", strip=True)
+                        result.postings.append(
+                            Posting(
+                                company=opts["employer"],
+                                title=title,
+                                url=urljoin(base, str(entry["href"])),
+                                evidence={"text": title, "listing_url": base},
+                            )
+                        )
+                    except (KeyError, ValidationError):
+                        result.rejected += 1
+            if (
+                not postings
+                and not result.postings
+                and not (opts.get("empty_selector") and soup.select_one(opts["empty_selector"]))
+            ):
+                raise ValueError("No structured postings or explicit empty-state evidence")
+        next_link = soup.select_one(opts.get("next_selector", "a[rel~=next][href]"))
+        return (
+            urljoin(base, str(next_link["href"])) if next_link and next_link.has_attr("href") else None
+        )
+
+    async def detail(self, client: PublicHTTP, source: SourceSpec, url: str) -> Posting | None:
+        response = await client.get(url, source)
+        items, _ = structured(response.text, str(response.url), source.options.get("employer"))
+        if len(items) == 1:
+            return items[0]
+        return None

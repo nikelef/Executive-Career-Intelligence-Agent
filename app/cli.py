@@ -1,0 +1,191 @@
+import argparse
+import asyncio
+import json
+import logging
+import sqlite3
+from contextlib import closing
+from pathlib import Path
+
+from alembic import command
+from alembic.config import Config
+from sqlalchemy import Engine, func, select
+from sqlalchemy.orm import Session
+
+from agents.service import TASKS, analyse
+from app.config import ROOT, Settings
+from app.db import engine_for
+from app.mail import MAX_MESSAGE, authorized_mail
+from app.models import Employer, Execution, SearchRun, Source, Vacancy
+from app.operations import scheduler, store_alerts
+from app.orchestration import enqueue, reverify, run_collection
+from app.profile import get_profile, import_profile
+from app.registry import import_registry
+from app.reporting import generate, summary
+from app.vacancies import rescore
+
+
+def migrate(engine: Engine) -> None:
+    config = Config(str(ROOT / "alembic.ini"))
+    config.attributes["engine"] = engine
+    command.upgrade(config, "head")
+
+
+def initialize(engine: Engine) -> tuple[int, bool]:
+    migrate(engine)
+    with Session(engine) as session, session.begin():
+        return import_registry(session), import_profile(session)
+
+
+def sqlite_backup(engine: Engine, destination: Path) -> None:
+    database = engine.url.database
+    if engine.dialect.name != "sqlite" or not database or database == ":memory:":
+        raise ValueError("For PostgreSQL use pg_dump with the documented database role")
+    if destination.exists() or destination.resolve() == Path(database).resolve():
+        raise ValueError("Choose a new backup file")
+    destination.parent.mkdir(exist_ok=True, parents=True)
+    with closing(sqlite3.connect(database)) as source, closing(sqlite3.connect(destination)) as backup:
+        source.backup(backup)
+        if backup.execute("PRAGMA quick_check").fetchone()[0] != "ok":
+            raise ValueError("Backup integrity check failed")
+
+
+def parser() -> argparse.ArgumentParser:
+    root = argparse.ArgumentParser(prog="ecia")
+    commands = root.add_subparsers(dest="command", required=True)
+    for name in ("init", "migrate", "import-sources", "status", "rescore"):
+        commands.add_parser(name)
+    for name in ("collect", "validate"):
+        collect = commands.add_parser(name)
+        collect.add_argument("--source")
+        collect.add_argument("--sector")
+        collect.add_argument("--due", action="store_true")
+        collect.add_argument("--retry-run", type=int)
+        collect.add_argument("--resume-run", type=int)
+        collect.add_argument("--queue", action="store_true")
+    scheduling = commands.add_parser("scheduler")
+    scheduling.add_argument("--once", action="store_true")
+    verify = commands.add_parser("verify")
+    verify.add_argument("--limit", type=int, default=20)
+    cancellation = commands.add_parser("cancel")
+    cancellation.add_argument("run", type=int)
+    report = commands.add_parser("report")
+    report.add_argument("--output", type=Path, default=ROOT / "data" / "reports")
+    backup = commands.add_parser("backup")
+    backup.add_argument("destination", type=Path)
+    email = commands.add_parser("import-eml")
+    email.add_argument("paths", nargs="+", type=Path)
+    ingress = commands.add_parser("mail")
+    ingress.add_argument("provider", choices=("gmail", "graph", "imap"))
+    ingress.add_argument("--folder", required=True)
+    ingress.add_argument("--limit", type=int, default=25)
+    ai = commands.add_parser("analyse")
+    ai.add_argument("vacancy", type=int)
+    ai.add_argument("--task", choices=TASKS, default="career")
+    return root
+
+
+def collection_command(args, settings: Settings, engine: Engine) -> None:
+    if args.resume_run:
+        with Session(engine) as session:
+            run = session.get(SearchRun, args.resume_run)
+            if not run or run.status not in {"running", "queued"}:
+                raise ValueError("The specified run is neither running nor queued")
+        run_id = args.resume_run
+    else:
+        with Session(engine) as session, session.begin():
+            run_id = enqueue(
+                session,
+                source_id=args.source,
+                sector=args.sector,
+                due_only=args.due,
+                retry_run=args.retry_run,
+                mode=args.command,
+            ).id
+    print(f"Run {run_id} queued")
+    if args.queue or asyncio.run(run_collection(engine, settings, run_id)) is None:
+        return
+    with Session(engine) as session:
+        for record in session.scalars(select(Execution).where(Execution.run_id == run_id)):
+            print(
+                f"{record.source_id} | {record.outcome} | found {record.discovered} | "
+                f"new {record.inserted} | HTTP {record.response_status} | {record.error or ''}"
+            )
+
+
+def main() -> None:
+    args = parser().parse_args()
+    settings = Settings()
+    engine = engine_for(settings)
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    if args.command == "init":
+        count, loaded = initialize(engine)
+        print(
+            f"Registry contains {count} configured entries. Private candidate profile imported: {loaded}"
+        )
+    elif args.command == "migrate":
+        migrate(engine)
+    elif args.command in {"collect", "validate"}:
+        collection_command(args, settings, engine)
+    elif args.command == "scheduler":
+        asyncio.run(scheduler(engine, settings, args.once))
+    elif args.command == "verify":
+        print(
+            f"Verification attempts: {asyncio.run(reverify(engine, settings, min(200, max(1, args.limit))))}"
+        )
+    elif args.command == "backup":
+        sqlite_backup(engine, args.destination)
+        print(args.destination)
+    elif args.command == "import-eml":
+        messages = []
+        for path in args.paths:
+            with path.open("rb") as stream:
+                messages.append(stream.read(MAX_MESSAGE + 1))
+        print("Parsed, new:", store_alerts(engine, messages))
+    elif args.command == "mail":
+        mail = authorized_mail(settings, args.provider, args.folder, args.limit)
+        print("Parsed, new:", store_alerts(engine, mail))
+    else:
+        with Session(engine) as session, session.begin():
+            if args.command == "import-sources":
+                print(import_registry(session))
+            elif args.command == "status":
+                counts = summary(session, settings.timezone)
+                counts["total_vacancies"] = session.scalar(select(func.count()).select_from(Vacancy))
+                counts["validated_employers"] = session.scalar(
+                    select(func.count()).select_from(Employer).where(Employer.validated_at.is_not(None))
+                )
+                counts["operational_adapter_types"] = len(
+                    set(
+                        session.scalars(
+                            select(Source.adapter).where(
+                                Source.enabled.is_(True), Source.operational_at.is_not(None)
+                            )
+                        )
+                    )
+                )
+                print(json.dumps(counts, indent=2))
+            elif args.command == "rescore":
+                print(f"Rescored vacancies: {rescore(session, get_profile(session))}")
+            elif args.command == "cancel":
+                run = session.get(SearchRun, args.run)
+                if run and run.status in {"queued", "running"}:
+                    run.cancel_requested = True
+                    print(f"Cancellation requested for run {run.id}")
+            elif args.command == "report":
+                report = generate(session, settings.timezone)
+                args.output.mkdir(parents=True, exist_ok=True)
+                for extension, content in (("md", report.markdown), ("html", report.html)):
+                    path = args.output / f"executive-{report.day}.{extension}"
+                    path.write_text(content, encoding="utf-8")
+                    print(path)
+            elif args.command == "analyse":
+                vacancy = session.get(Vacancy, args.vacancy)
+                if not vacancy:
+                    raise ValueError("Vacancy was not found")
+                result = asyncio.run(analyse(session, settings, vacancy, args.task))
+                print(result.model_dump_json(indent=2) if result else "AI route is disabled")
+
+
+if __name__ == "__main__":
+    main()

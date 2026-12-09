@@ -23,6 +23,7 @@ def engine_for(settings: Settings | None = None) -> Engine:
         url = url.set(database=str(path))
     engine = create_engine(url, pool_pre_ping=True, hide_parameters=True)
     if url.get_backend_name() == "sqlite":
+
         @event.listens_for(engine, "connect")
         def sqlite_options(connection, _record):
             cursor = connection.cursor()
@@ -30,5 +31,5 @@ def engine_for(settings: Settings | None = None) -> Engine:
             cursor.execute("PRAGMA busy_timeout=10000")
             cursor.execute("PRAGMA journal_mode=WAL")
             cursor.close()
-    return engine
 
+    return engine

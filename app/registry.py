@@ -37,11 +37,16 @@ def registry_specs() -> tuple[list[SourceSpec], dict[str, set[str]]]:
         memberships = sorted(categories[key])
         category = next((item for item in memberships if item.endswith("_employer")), memberships[0])
         sector = category.partition("_")[0]
-        specs.append(SourceSpec(
-            source_id=f"seed-{key}", name=name, category=category, sector=sector,
-            sub_category=", ".join(memberships),
-            notes="Discovery seed. Verify the organisation, URL and access terms before enabling.",
-        ))
+        specs.append(
+            SourceSpec(
+                source_id=f"seed-{key}",
+                name=name,
+                category=category,
+                sector=sector,
+                sub_category=", ".join(memberships),
+                notes="Discovery seed. Verify the organisation, URL and access terms before enabling.",
+            )
+        )
     specs.extend(SourceSpec.model_validate(row) for row in load_yaml(CONFIG / "sources.yaml")["sources"])
     if len({spec.source_id for spec in specs}) != len(specs):
         raise ValueError("Duplicate source IDs")
@@ -52,8 +57,10 @@ def save_source(session: Session, spec: SourceSpec, *, replace: bool = True) -> 
     source = session.get(Source, spec.source_id)
     if source and not replace:
         return source
-    if spec.enabled and spec.access_policy == "approved_public" and (
-        not spec.career_url or not spec.allowed_hosts
+    if (
+        spec.enabled
+        and spec.access_policy == "approved_public"
+        and (not spec.career_url or not spec.allowed_hosts)
     ):
         raise ValueError("An authorised destination and explicit host list are required")
     if source is None:
@@ -120,4 +127,3 @@ def interval(group: str) -> timedelta:
     schedules = load_yaml(CONFIG / "schedules.yaml")["schedules"]
     settings = schedules.get(group, schedules["international_remote"])
     return timedelta(hours=settings.get("interval_hours", 0), days=settings.get("interval_days", 0))
-

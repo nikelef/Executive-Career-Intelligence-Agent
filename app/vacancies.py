@@ -1,0 +1,279 @@
+import hashlib
+import json
+from datetime import datetime
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+
+from rapidfuzz import fuzz
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.config import SourceSpec
+from app.db import utcnow
+from app.models import Match, Observation, Source, Vacancy, VacancyHistory
+from app.ranking import geography, normalize_salary, rank, title_key
+from app.registry import employer_for, normalize
+from collectors.base_collector import Posting
+
+
+def digest(value: str) -> str:
+    return hashlib.sha256(value.encode()).hexdigest()
+
+
+def json_digest(value) -> str:
+    return digest(json.dumps(value, ensure_ascii=False, sort_keys=True, default=str))
+
+
+def canonical(url: str) -> str:
+    parts = urlsplit(url)
+    query = [
+        (key, value)
+        for key, value in parse_qsl(parts.query, keep_blank_values=True)
+        if not key.lower().startswith("utm_")
+        and key.lower() not in {"gh_src", "fbclid", "gclid", "lever-source", "source", "ref"}
+    ]
+    return urlunsplit(
+        (
+            parts.scheme.lower(),
+            parts.netloc.lower(),
+            parts.path.rstrip("/") or "/",
+            urlencode(sorted(query)),
+            "",
+        )
+    )
+
+
+def authority(category: str) -> int:
+    if category == "employer" or category.endswith("_employer"):
+        return 3
+    if category in {"recruiter", "executive_search"} or "recruitment" in category:
+        return 2
+    return 1
+
+
+def find_duplicate(
+    session: Session, employer_id: int, posting: Posting, source: SourceSpec, description_hash: str
+) -> Vacancy | None:
+    title = title_key(posting.title)
+    aliases = {canonical(posting.url), canonical(posting.application_url or posting.url)}
+    candidates = session.scalars(select(Vacancy).where(Vacancy.employer_id == employer_id)).all()
+    fuzzy = []
+    for existing in candidates:
+        same_source = existing.source_id == source.source_id
+        existing_source = session.get(Source, existing.source_id)
+        shared_ats = bool(
+            existing_source
+            and existing_source.adapter == source.adapter
+            and source.adapter not in {"manual", "rss", "html"}
+        )
+        both_ids = bool(existing.requisition_id and posting.requisition)
+        same_id = both_ids and existing.requisition_id == posting.requisition
+        if both_ids and not same_id and (same_source or shared_ats):
+            continue
+        if (same_source or shared_ats) and same_id:
+            return existing
+        urls = {existing.canonical_url, canonical(existing.application_url or existing.source_url)}
+        if aliases & urls:
+            return existing
+        existing_location = normalize(existing.location or "")
+        location = normalize(posting.location or "")
+        existing_type = normalize(existing.employment_type or "")
+        employment = normalize(posting.employment_type or "")
+        if (
+            existing_location != location
+            or not location
+            or (existing_type and employment and existing_type != employment)
+        ):
+            continue
+        if not existing.description or not posting.description or len(posting.description) < 160:
+            continue
+        similar_title = fuzz.ratio(existing.normalized_title, title)
+        if similar_title < 94:
+            continue
+        similarity = (
+            100
+            if existing.description_hash == description_hash
+            else fuzz.ratio(
+                normalize(existing.description), normalize(posting.description), score_cutoff=97
+            )
+        )
+        if similarity >= 97 and not (
+            both_ids
+            and (
+                same_source
+                or shared_ats
+                or (
+                    existing_source
+                    and authority(existing_source.category) == authority(source.category) == 3
+                )
+            )
+        ):
+            fuzzy.append(existing)
+    return fuzzy[0] if len(fuzzy) == 1 else None
+
+
+def ingest(session: Session, posting: Posting, spec: SourceSpec, profile: dict) -> tuple[Vacancy, str]:
+    now = utcnow()
+    employer = employer_for(session, posting.company, spec.sector)
+    description = normalize(posting.description)
+    description_hash = digest(description)
+    vacancy = find_duplicate(session, employer.id, posting, spec, description_hash)
+    is_new = vacancy is None
+    if vacancy is None:
+        vacancy = Vacancy(
+            employer_id=employer.id,
+            source_id=spec.source_id,
+            title=posting.title,
+            company_name=posting.company,
+            description_hash=description_hash,
+            normalized_title=title_key(posting.title),
+        )
+    identity = digest(posting.requisition or canonical(posting.url))
+    payload = posting.model_dump(mode="json")
+    payload_hash = json_digest(payload)
+    previous = session.scalar(
+        select(Observation).filter_by(
+            source_id=spec.source_id, identity=identity, payload_hash=payload_hash
+        )
+    )
+    if previous:
+        previous.last_seen = now
+        vacancy.last_seen = now
+        if vacancy.status == "active" or authority(spec.category) < 3:
+            return vacancy, "unchanged"
+    existing_source = session.get(Source, vacancy.source_id) if not is_new else None
+    replace = (
+        is_new
+        or existing_source is None
+        or vacancy.source_id == spec.source_id
+        or (authority(spec.category) > authority(existing_source.category))
+    )
+    changes: dict = {}
+    if replace:
+        eligibility, arrangement = geography(posting)
+        salary = normalize_salary(posting, profile.get("fx_rates"))
+        result = rank(posting, eligibility, salary, profile)
+        attributes = {
+            "source_id": spec.source_id,
+            "company_name": posting.company,
+            "title": posting.title,
+            "normalized_title": title_key(posting.title),
+            "description": posting.description,
+            "description_hash": description_hash,
+            "location": posting.location,
+            "country": posting.country,
+            "working_arrangement": arrangement,
+            "industry": spec.sector,
+            "eligibility": eligibility,
+            "employment_type": posting.employment_type,
+            "seniority": result.seniority,
+            "source_url": posting.url,
+            "canonical_url": canonical(posting.url),
+            "application_url": posting.application_url,
+            "requisition_id": posting.requisition,
+            "published_at": posting.published_at,
+            "closing_at": posting.closing_at,
+            "salary": salary,
+            "mandatory_qualifications": posting.mandatory,
+            "preferred_qualifications": posting.preferred,
+            "qualification_gaps": result.gaps,
+            "match_score": result.score,
+        }
+        for field, value in attributes.items():
+            previous_value = getattr(vacancy, field)
+            if previous_value != value:
+                changes[field] = {
+                    "before": previous_value.isoformat()
+                    if isinstance(previous_value, datetime)
+                    else previous_value,
+                    "after": value.isoformat() if isinstance(value, datetime) else value,
+                }
+            setattr(vacancy, field, value)
+        if is_new or changes or (authority(spec.category) == 3 and vacancy.status != "active"):
+            was_closed = vacancy.status in {"expired", "withdrawn"}
+            vacancy.verification_status = {
+                3: "employer_listed",
+                2: "recruiter_listed",
+                1: "indexed_only",
+            }[authority(spec.category)]
+            vacancy.status = "active"
+            event = "new" if is_new else "reopened" if was_closed else "updated"
+            published = changes.get("published_at", {})
+            if (
+                event == "updated"
+                and published.get("before")
+                and published.get("after")
+                and (published["after"] > published["before"])
+            ):
+                event = "reposted"
+            vacancy.updated_at = now
+        else:
+            event = "unchanged"
+        if is_new:
+            session.add(vacancy)
+        session.flush()
+        session.merge(
+            Match(
+                vacancy_id=vacancy.id,
+                profile_version=json_digest(profile),
+                criteria=result.criteria,
+                lower=result.lower,
+                upper=result.upper,
+                tier=result.tier,
+                gate=result.gate,
+                evaluated_at=now,
+            )
+        )
+    else:
+        event = "duplicate_advertisement"
+    vacancy.last_seen = now
+    if not previous:
+        session.add(
+            Observation(
+                vacancy_id=vacancy.id,
+                source_id=spec.source_id,
+                identity=identity,
+                payload_hash=payload_hash,
+                evidence=payload,
+                retrieved_at=now,
+                last_seen=now,
+            )
+        )
+    if event != "unchanged":
+        session.add(VacancyHistory(vacancy_id=vacancy.id, event=event, changes=changes, at=now))
+    return vacancy, event
+
+
+def rescore(session: Session, profile: dict) -> int:
+    count = 0
+    for vacancy in session.scalars(select(Vacancy).order_by(Vacancy.id)):
+        posting = Posting(
+            company=vacancy.company_name,
+            title=vacancy.title,
+            url=vacancy.source_url,
+            description=vacancy.description,
+            location=vacancy.location,
+            country=vacancy.country,
+            arrangement=vacancy.working_arrangement,
+            employment_type=vacancy.employment_type,
+            mandatory=vacancy.mandatory_qualifications,
+            salary=vacancy.salary,
+        )
+        salary = normalize_salary(posting, profile.get("fx_rates"))
+        result = rank(posting, vacancy.eligibility, salary, profile)
+        vacancy.match_score = result.score
+        vacancy.salary = salary
+        vacancy.qualification_gaps = result.gaps
+        session.merge(
+            Match(
+                vacancy_id=vacancy.id,
+                profile_version=json_digest(profile),
+                criteria=result.criteria,
+                lower=result.lower,
+                upper=result.upper,
+                tier=result.tier,
+                gate=result.gate,
+                evaluated_at=utcnow(),
+            )
+        )
+        count += 1
+    return count

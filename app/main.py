@@ -1,0 +1,636 @@
+import secrets
+from datetime import timedelta
+from html import escape
+from typing import Annotated, Literal
+
+from fastapi import Depends, FastAPI, File, HTTPException, Request, UploadFile
+from fastapi.responses import HTMLResponse, Response
+from fastapi.security import HTTPBasic, HTTPBasicCredentials
+from pydantic import BaseModel, Field
+from sqlalchemy import select, text
+from sqlalchemy.orm import Session
+
+from app.config import Settings, SourceSpec
+from app.db import engine_for
+from app.intelligence import validate_employer
+from app.mail import MAX_MESSAGE
+from app.models import (
+    Application,
+    ApplicationHistory,
+    CandidateDocument,
+    Discovery,
+    Employer,
+    Execution,
+    ExecutiveReport,
+    Intelligence,
+    Match,
+    RecruiterPlatform,
+    SearchRun,
+    Source,
+    Vacancy,
+    Verification,
+)
+from app.operations import record_application, store_alerts
+from app.orchestration import enqueue
+from app.profile import (
+    MAX_DOCUMENT,
+    Profile,
+    delete_candidate,
+    get_profile,
+    save_profile,
+    store_document,
+)
+from app.registry import save_source
+from app.reporting import (
+    coverage,
+    export_table,
+    generate,
+    local_day,
+    serialized_vacancy,
+    source_rows,
+    summary,
+)
+
+settings = Settings()
+engine = engine_for(settings)
+if settings.environment != "local" and len(settings.auth_token.get_secret_value()) < 32:
+    raise RuntimeError("Set a 32-character or longer ECIA_AUTH_TOKEN for public deployment")
+api = FastAPI(
+    title="Executive Career Intelligence Agent", docs_url=None, redoc_url=None, openapi_url=None
+)
+security = HTTPBasic(auto_error=False)
+
+
+def session_scope():
+    with Session(engine) as session:
+        yield session
+
+
+DB = Annotated[Session, Depends(session_scope)]
+
+
+def authorize(
+    request: Request, credentials: Annotated[HTTPBasicCredentials | None, Depends(security)]
+) -> None:
+    token = settings.auth_token.get_secret_value()
+    if not token:
+        host = request.client.host if request.client else ""
+        if settings.environment == "local" and host in {"127.0.0.1", "::1"}:
+            return
+    if (
+        credentials
+        and token
+        and credentials.username == "ecia"
+        and secrets.compare_digest(credentials.password.encode(), token.encode())
+    ):
+        return
+    raise HTTPException(
+        401, "Authentication required", headers={"WWW-Authenticate": 'Basic realm="ECIA"'}
+    )
+
+
+def protected_json(request: Request) -> None:
+    if request.method in {"POST", "PUT", "DELETE"}:
+        origin = request.headers.get("origin")
+        if origin or request.headers.get("sec-fetch-site") in {"cross-site", "same-site"}:
+            raise HTTPException(403, "Use the local dashboard or an authorised API client")
+
+
+protected = [Depends(authorize), Depends(protected_json)]
+
+
+@api.middleware("http")
+async def response_headers(request: Request, call_next):
+    if settings.environment == "local" and request.url.hostname not in {"localhost", "127.0.0.1", "::1"}:
+        return Response("Invalid local Host header", status_code=400)
+    response = await call_next(request)
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Content-Security-Policy"] = (
+        "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'"
+    )
+    return response
+
+
+@api.get("/health")
+def health() -> dict:
+    return {"status": "ok"}
+
+
+@api.get("/ready")
+def ready(session: DB):
+    try:
+        session.execute(text("SELECT 1 FROM sources LIMIT 1"))
+    except Exception as exc:
+        raise HTTPException(503, "Database not ready") from exc
+    return {"status": "ready"}
+
+
+@api.get("/api/overview", dependencies=protected)
+def overview(session: DB):
+    return summary(session, settings.timezone)
+
+
+@api.get("/api/coverage", dependencies=protected)
+def audit(session: DB, window: Literal["daily", "weekly", "monthly"] = "daily"):
+    start, end, _ = local_day(settings.timezone)
+    return coverage(
+        session, start - timedelta(days={"daily": 0, "weekly": 6, "monthly": 29}[window]), end
+    )
+
+
+@api.get("/api/sources", dependencies=protected)
+def sources(session: DB):
+    return source_rows(session)
+
+
+@api.get("/api/sources/{source_id}", dependencies=protected)
+def source_detail(session: DB, source_id: str):
+    source = session.get(Source, source_id)
+    if not source:
+        raise HTTPException(404, "Source does not exist")
+    return {
+        "configuration": source.settings,
+        "executions": [
+            {
+                "run_id": row.run_id,
+                "outcome": row.outcome,
+                "at_utc": row.started_at,
+                "status_code": row.response_status,
+                "error": row.error,
+                "vacancies": row.discovered,
+                "stats": row.stats,
+            }
+            for row in session.scalars(
+                select(Execution)
+                .where(Execution.source_id == source_id)
+                .order_by(Execution.started_at.desc())
+                .limit(100)
+            )
+        ],
+    }
+
+
+@api.put("/api/sources/{source_id}", dependencies=protected)
+def edit_source(session: DB, source_id: str, spec: SourceSpec):
+    if source_id != spec.source_id:
+        raise HTTPException(400, "Source IDs differ")
+    try:
+        save_source(session, spec)
+        session.commit()
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return {"saved": source_id}
+
+
+def vacancy_query(
+    sector=None, query="", minimum=0, eligibility=None, verification=None, include_excluded=False
+):
+    statement = (
+        select(Vacancy, Match)
+        .outerjoin(Match)
+        .order_by(Vacancy.match_score.desc().nulls_last(), Vacancy.first_seen.desc())
+    )
+    if not include_excluded:
+        from sqlalchemy import or_
+
+        statement = statement.where(or_(Match.gate.is_(None), Match.gate != "excluded_title"))
+    if sector:
+        statement = statement.where(Vacancy.industry == sector)
+    if query:
+        from sqlalchemy import or_
+
+        statement = statement.where(
+            or_(
+                Vacancy.title.icontains(query, autoescape=True),
+                Vacancy.company_name.icontains(query, autoescape=True),
+            )
+        )
+    if minimum:
+        statement = statement.where(Vacancy.match_score >= minimum)
+    if eligibility:
+        statement = statement.where(Vacancy.eligibility == eligibility)
+    if verification:
+        statement = statement.where(Vacancy.verification_status == verification)
+    return statement
+
+
+@api.get("/api/vacancies", dependencies=protected)
+def vacancies(
+    session: DB,
+    sector: str | None = None,
+    query: str = "",
+    minimum: float = 0,
+    eligibility: str | None = None,
+    verification: str | None = None,
+    offset: int = 0,
+):
+    return [
+        serialized_vacancy(job, match)
+        for job, match in session.execute(
+            vacancy_query(sector, query[:200], minimum, eligibility, verification)
+            .offset(max(0, offset))
+            .limit(500)
+        )
+    ]
+
+
+@api.get("/api/vacancies/{vacancy_id}", dependencies=protected)
+def vacancy_detail(session: DB, vacancy_id: int):
+    vacancy = session.get(Vacancy, vacancy_id)
+    if vacancy is None:
+        raise HTTPException(404)
+    return {
+        **serialized_vacancy(vacancy, session.get(Match, vacancy_id)),
+        "description": vacancy.description,
+        "mandatory": vacancy.mandatory_qualifications,
+        "gaps": vacancy.qualification_gaps,
+        "evidence": [
+            {"status": record.status, "url": record.url, "at_utc": record.at, **record.evidence}
+            for record in session.scalars(
+                select(Verification)
+                .filter_by(vacancy_id=vacancy_id)
+                .order_by(Verification.at.desc())
+                .limit(20)
+            )
+        ],
+    }
+
+
+@api.get("/api/employers", dependencies=protected)
+def employers(session: DB, query: str = "", offset: int = 0):
+    return [
+        {
+            "id": e.id,
+            "company": e.name,
+            "sector": e.sector,
+            "country": e.country,
+            "website": e.website,
+            "career_url": e.career_url,
+            "parent_id": e.parent_id,
+            "validated": e.validated_at,
+        }
+        for e in session.scalars(
+            select(Employer)
+            .where(Employer.name.icontains(query[:200], autoescape=True))
+            .order_by(Employer.name)
+            .offset(max(0, offset))
+            .limit(500)
+        )
+    ]
+
+
+@api.get("/api/employers/{employer_id}/discoveries", dependencies=protected)
+def employer_discoveries(session: DB, employer_id: int):
+    return [
+        {**record.evidence, "status": record.status, "retrieved_utc": record.created_at}
+        for record in session.scalars(select(Discovery).filter_by(employer_id=employer_id))
+    ]
+
+
+class EmployerReview(BaseModel):
+    website: str
+    career_url: str | None = None
+    country: str | None = None
+    sector: str | None = None
+
+
+@api.put("/api/employers/{employer_id}", dependencies=protected)
+def approve_employer(session: DB, employer_id: int, review: EmployerReview):
+    try:
+        company = validate_employer(session, employer_id, **review.model_dump())
+        session.commit()
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return {"validated": company.id}
+
+
+@api.get("/api/intelligence", dependencies=protected)
+def signals(session: DB):
+    return [
+        {
+            "event_type": row.event_type,
+            "source_url": row.source_url,
+            "published_at": row.published_at,
+            **row.facts,
+            **row.inference,
+        }
+        for row in session.scalars(
+            select(Intelligence).order_by(Intelligence.created_at.desc()).limit(300)
+        )
+    ]
+
+
+@api.get("/api/platforms", dependencies=protected)
+def platforms(session: DB):
+    return [
+        {
+            "id": source.id,
+            "platform": source.name,
+            "registration": entry.registration,
+            "last_interaction": entry.last_interaction,
+            **entry.details,
+        }
+        for entry, source in session.execute(
+            select(RecruiterPlatform, Source).join(Source).order_by(Source.name)
+        )
+    ]
+
+
+class PlatformEdit(BaseModel):
+    registration: str = Field(max_length=60)
+    profile_completeness: str = Field("", max_length=100)
+    integration: str = Field("", max_length=200)
+    latest_opportunities: str = Field("", max_length=2000)
+    introductions: str = Field("", max_length=2000)
+    greece_eligibility: str = Field("", max_length=200)
+    compensation_model: str = Field("", max_length=200)
+    engagement: str = Field("", max_length=200)
+    approval_required: str = Field("", max_length=500)
+
+
+@api.put("/api/platforms/{source_id}", dependencies=protected)
+def edit_platform(session: DB, source_id: str, edit: PlatformEdit):
+    from app.db import utcnow
+
+    platform = session.get(RecruiterPlatform, source_id)
+    if platform is None:
+        raise HTTPException(404)
+    platform.registration = edit.registration
+    platform.details = edit.model_dump(exclude={"registration"})
+    platform.last_interaction = utcnow()
+    session.commit()
+    return {"saved": platform.source_id}
+
+
+@api.get("/api/profile", dependencies=protected)
+def read_profile(session: DB):
+    return {
+        "profile": get_profile(session),
+        "documents": [
+            {"id": document.id, "filename": document.filename, "kind": document.kind}
+            for document in session.scalars(select(CandidateDocument))
+        ],
+    }
+
+
+@api.put("/api/profile", dependencies=protected)
+def update_profile(session: DB, profile: Profile):
+    from app.vacancies import rescore
+
+    save_profile(session, profile)
+    total = rescore(session, get_profile(session))
+    session.commit()
+    return {"saved": True, "vacancies_rescored": total}
+
+
+@api.delete("/api/profile", dependencies=protected)
+def remove_profile(session: DB):
+    delete_candidate(session)
+    session.commit()
+    return {"deleted": True}
+
+
+@api.post("/api/profile/documents/{kind}", dependencies=protected)
+async def upload_document(
+    session: DB, kind: Literal["cv", "portfolio"], file: Annotated[UploadFile, File()]
+):
+    try:
+        doc = store_document(session, file.filename or "", await file.read(MAX_DOCUMENT + 1), kind)
+        session.commit()
+    except (ValueError, UnicodeError) as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return {"id": doc.id, "filename": doc.filename}
+
+
+@api.get("/api/profile/documents/{document_id}", dependencies=protected)
+def download_document(session: DB, document_id: int):
+    from urllib.parse import quote
+
+    doc = session.get(CandidateDocument, document_id)
+    if not doc:
+        raise HTTPException(404)
+    return Response(
+        doc.content,
+        media_type="application/octet-stream",
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(doc.filename)}"},
+    )
+
+
+@api.post("/api/mail/eml", dependencies=protected)
+async def import_message(file: Annotated[UploadFile, File()]):
+    try:
+        parsed, inserted = store_alerts(engine, [await file.read(MAX_MESSAGE + 1)])
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return {"parsed": parsed, "new": inserted}
+
+
+class ApplicationUpdate(BaseModel):
+    status: str
+    notes: str = Field("", max_length=4000)
+
+
+@api.get("/api/applications", dependencies=protected)
+def applications(session: DB):
+    return [
+        {
+            "application_id": record.id,
+            "vacancy_id": vacancy.id,
+            "company": vacancy.company_name,
+            "position": vacancy.title,
+            "status": record.status,
+            "notes": record.notes,
+            "updated_utc": record.updated_at,
+        }
+        for record, vacancy in session.execute(
+            select(Application, Vacancy).join(Vacancy).order_by(Application.updated_at.desc())
+        )
+    ]
+
+
+@api.put("/api/applications/{vacancy_id}", dependencies=protected)
+def track(session: DB, vacancy_id: int, item: ApplicationUpdate):
+    try:
+        record = record_application(session, vacancy_id, item.status, item.notes)
+        session.commit()
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return {"id": record.id, "state": record.status}
+
+
+@api.get("/api/applications/{application_id}/history", dependencies=protected)
+def application_history(session: DB, application_id: int):
+    return [
+        {"status": entry.status, "notes": entry.notes, "at_utc": entry.at}
+        for entry in session.scalars(
+            select(ApplicationHistory)
+            .filter_by(application_id=application_id)
+            .order_by(ApplicationHistory.at)
+        )
+    ]
+
+
+class RunRequest(BaseModel):
+    source_id: str | None = None
+    sector: str | None = None
+    due_only: bool = False
+    retry_run: int | None = None
+
+
+@api.post("/api/runs", dependencies=protected, status_code=202)
+def queue_run(session: DB, request: RunRequest):
+    run = enqueue(session, **request.model_dump())
+    session.commit()
+    return {"run_id": run.id, "selected": len(run.selected), "status": run.status}
+
+
+@api.get("/api/runs", dependencies=protected)
+def runs(session: DB):
+    return [
+        {
+            "id": run.id,
+            "status": run.status,
+            "sources": len(run.selected),
+            "created_utc": run.created_at,
+            "cancel_requested": run.cancel_requested,
+            **run.scope,
+        }
+        for run in session.scalars(select(SearchRun).order_by(SearchRun.id.desc()).limit(80))
+    ]
+
+
+@api.post("/api/runs/{run_id}/cancel", dependencies=protected)
+def cancel_run(session: DB, run_id: int):
+    run = session.get(SearchRun, run_id)
+    if not run:
+        raise HTTPException(404)
+    if run.status in {"queued", "running"}:
+        run.cancel_requested = True
+        session.commit()
+    return {"run_id": run_id, "cancel_requested": run.cancel_requested}
+
+
+@api.get("/api/exports/{table}/{kind}", dependencies=protected)
+def export(session: DB, table: Literal["vacancies", "sources"], kind: Literal["csv", "xlsx"]):
+    rows = (
+        source_rows(session)
+        if table == "sources"
+        else [
+            serialized_vacancy(job, match)
+            for job, match in session.execute(vacancy_query().limit(50000))
+        ]
+    )
+    content = export_table(rows, kind)
+    mime = (
+        "text/csv"
+        if kind == "csv"
+        else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    )
+    return Response(
+        content,
+        media_type=mime,
+        headers={"Content-Disposition": f'attachment; filename="{table}.{kind}"'},
+    )
+
+
+@api.post("/api/report", dependencies=protected)
+def produce_report(session: DB):
+    report = generate(session, settings.timezone)
+    session.commit()
+    return {"date": report.day}
+
+
+@api.get("/api/report/{kind}", dependencies=protected)
+def read_report(session: DB, kind: Literal["md", "html"]):
+    report = session.scalars(select(ExecutiveReport).order_by(ExecutiveReport.day.desc())).first()
+    if not report:
+        raise HTTPException(404, "Generate a report first")
+    return Response(
+        report.html if kind == "html" else report.markdown,
+        media_type="text/html" if kind == "html" else "text/markdown",
+    )
+
+
+STYLE = """
+*{box-sizing:border-box}body{background:#f2f5f8;color:#14263a;font:16px/1.5 system-ui;margin:0}
+header{background:#0e2440;color:#fff;padding:1.75rem max(1.25rem,calc((100vw - 1200px)/2))}
+header a{color:#c3e4ff;margin-right:1rem}main{max-width:1200px;margin:2rem auto;padding:0 1.25rem}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:1rem}
+article,section{background:white;border:1px solid #dfe7ef;border-radius:12px;padding:1.15rem}
+article strong{display:block;font-size:1.85rem;color:#087e83}section{overflow:auto}
+table{width:100%;border-collapse:collapse;font-size:.95rem}th,td{text-align:left;padding:.75rem;
+border-bottom:1px solid #e1eaf2}th{background:#e8f0f7}h1{margin-top:0;font-size:1.8rem}
+"""
+
+
+@api.get("/", response_class=HTMLResponse, dependencies=protected)
+def home(
+    session: DB, view: Literal["overview", "vacancies", "sources", "employers", "signals"] = "overview"
+):
+    nav = "".join(
+        f'<a href="/?view={route}">{label}</a>'
+        for route, label in (
+            ("overview", "Overview"),
+            ("vacancies", "Vacancies"),
+            ("sources", "Source coverage"),
+            ("employers", "Employers"),
+            ("signals", "Corporate intelligence"),
+        )
+    )
+    if view == "overview":
+        data = summary(session, settings.timezone)
+        fields = {
+            "discovered": "Registered sources",
+            "operational": "Operational",
+            "due_now": "Due now",
+            "attempted": "Attempted today",
+            "successful": "Successful today",
+            "new_vacancies": "New vacancies",
+            "verified_active": "Verified active",
+            "priority": "Priority opportunities",
+            "new_directory_records": "New directory records",
+            "intelligence_signals": "Recruitment signals",
+        }
+        content = (
+            '<div class="grid">'
+            + "".join(
+                f"<article><strong>{data[field]}</strong>{label}</article>"
+                for field, label in fields.items()
+            )
+            + "</div>"
+        )
+    else:
+        columns: tuple[str, ...]
+        if view == "vacancies":
+            rows = vacancies(session)[:100]
+            columns = ("company", "position", "location", "remote_eligibility", "score", "verification")
+        elif view == "sources":
+            rows = source_rows(session)
+            columns = ("name", "adapter", "operational", "outcome", "last_attempt_utc", "error")
+        elif view == "employers":
+            rows, columns = employers(session), ("company", "sector", "country", "validated")
+        else:
+            rows, columns = signals(session), ("headline", "event_type", "confidence", "source_url")
+        content = (
+            "<section><table><thead><tr>"
+            + "".join(f"<th>{escape(key.replace('_', ' ').title())}</th>" for key in columns)
+            + "</tr></thead><tbody>"
+            + "".join(
+                "<tr>"
+                + "".join(
+                    f"<td>{escape(str(row.get(key) if row.get(key) is not None else '—'))}</td>"
+                    for key in columns
+                )
+                + "</tr>"
+                for row in rows
+            )
+            + "</tbody></table></section>"
+        )
+    return (
+        f"<!doctype html><meta charset=utf-8><title>ECIA</title><style>{STYLE}</style>"
+        f"<header><h1>Executive Career Intelligence Agent</h1>{nav}"
+        f'<a href="/api/report/html">Latest report</a></header><main>{content}</main>'
+    )

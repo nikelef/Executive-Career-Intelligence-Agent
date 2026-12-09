@@ -33,7 +33,9 @@ class Source(Base):
 
 class SourcePolicy(Base):
     __tablename__ = "source_policies"
-    source_id: Mapped[str] = mapped_column(ForeignKey("sources.id", ondelete="CASCADE"), primary_key=True)
+    source_id: Mapped[str] = mapped_column(
+        ForeignKey("sources.id", ondelete="CASCADE"), primary_key=True
+    )
     access: Mapped[str] = mapped_column(String(40))
     allowed_hosts: Mapped[list[str]] = mapped_column(JSON)
     reviewed_at: Mapped[datetime | None]
@@ -96,7 +98,9 @@ class Vacancy(Base):
     preferred_qualifications: Mapped[list[str]] = mapped_column(JSON, default=list)
     qualification_gaps: Mapped[list[str]] = mapped_column(JSON, default=list)
     match_score: Mapped[float | None]
-    verification_status: Mapped[str] = mapped_column(String(40), default="verification_pending", index=True)
+    verification_status: Mapped[str] = mapped_column(
+        String(40), default="verification_pending", index=True
+    )
     status: Mapped[str] = mapped_column(String(40), default="active", index=True)
     previously_reported: Mapped[bool] = mapped_column(default=False)
     application_status: Mapped[str | None] = mapped_column(String(40))
@@ -325,4 +329,3 @@ class ExecutiveReport(Base):
     markdown: Mapped[str] = mapped_column(Text)
     html: Mapped[str] = mapped_column(Text)
     generated_at: Mapped[datetime] = mapped_column(default=utcnow)
-

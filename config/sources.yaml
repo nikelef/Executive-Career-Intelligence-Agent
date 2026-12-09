@@ -31,12 +31,12 @@ sources:
     allowed_hosts: [api.ashbyhq.com, jobs.ashbyhq.com, openai.com]
     notes: https://developers.ashbyhq.com/docs/public-job-posting-api
     options: {employer: OpenAI}
-  - source_id: plaid-board
-    name: Plaid careers via Lever
+  - source_id: palantir-board
+    name: Palantir careers via Lever
     category: employer
     sector: technology
-    base_url: https://plaid.com/
-    career_url: https://api.lever.co/v0/postings/plaid?mode=json
+    base_url: https://palantir.com/
+    career_url: https://api.lever.co/v0/postings/palantir?mode=json
     collection_method: public ATS
     adapter: lever
     priority: 60
@@ -44,9 +44,9 @@ sources:
     language: en
     schedule: ai_technology
     access_policy: approved_public
-    allowed_hosts: [api.lever.co, jobs.lever.co, plaid.com]
+    allowed_hosts: [api.lever.co, jobs.lever.co, palantir.com]
     notes: https://github.com/lever/postings-api
-    options: {employer: Plaid}
+    options: {employer: Palantir}
   - source_id: bosch-board
     name: Bosch careers via SmartRecruiters
     category: employer
@@ -62,7 +62,7 @@ sources:
     access_policy: approved_public
     allowed_hosts: [api.smartrecruiters.com, jobs.smartrecruiters.com, www.bosch.com]
     notes: https://developers.smartrecruiters.com/reference/posting-api
-    options: {employer: Bosch Group, page_size: 100, max_pages: 3}
+    options: {employer: Bosch Group, page_size: 100, max_pages: 5}
   - source_id: local-job-alerts
     name: Authorised job-alert imports
     category: indexed
@@ -71,3 +71,71 @@ sources:
     access_policy: manual
     notes: Uploaded locally or pulled from an explicitly selected job-alert label or folder.
 
+  - source_id: helmepa-corporate-directory
+    name: HELMEPA corporate member directory
+    category: directory
+    sector: maritime
+    base_url: https://www.helmepa.gr/
+    career_url: https://www.helmepa.gr/corporate-members
+    collection_method: public member directory
+    adapter: directory
+    priority: 80
+    enabled: true
+    language: en
+    schedule: employer_discovery
+    access_policy: approved_public
+    allowed_hosts: [www.helmepa.gr]
+    notes: Member listing includes international organisations. Jurisdiction and operator status require review.
+    options:
+      entry_selector: .comp-mcvyyj36-container
+      name_selector: .wixui-rich-text p
+      link_selector: .wixui-image a[href]
+  - source_id: technomar-board
+    name: Technomar Shipping careers via Recruitee
+    category: employer
+    sector: maritime
+    base_url: https://technomar.recruitee.com/
+    career_url: https://technomar.recruitee.com/api/offers
+    collection_method: published ATS feed
+    adapter: recruitee
+    priority: 100
+    enabled: true
+    country: GR
+    language: en
+    schedule: priority_sources
+    access_policy: approved_public
+    allowed_hosts: [technomar.recruitee.com]
+    notes: https://support.recruitee.com/en/articles/8213076-faq-api
+    options: {employer: Technomar, official_career_url: 'https://technomar.recruitee.com/'}
+  - source_id: aegir-marine-board
+    name: AEGIR-Marine careers via Recruitee
+    category: employer
+    sector: maritime
+    base_url: https://aegirmarine.com/
+    career_url: https://aegirmarine.recruitee.com/api/offers
+    collection_method: published ATS feed
+    adapter: recruitee
+    priority: 75
+    enabled: true
+    language: en
+    schedule: maritime_direct_employers
+    access_policy: approved_public
+    allowed_hosts: [aegirmarine.recruitee.com, aegirmarine.com]
+    notes: https://support.recruitee.com/en/articles/8213076-faq-api
+    options: {employer: AEGIR-Marine, official_career_url: 'https://aegirmarine.recruitee.com/'}
+  - source_id: kpler-board
+    name: Kpler careers via Lever
+    category: employer
+    sector: maritime
+    base_url: https://www.kpler.com/
+    career_url: https://api.lever.co/v0/postings/kpler?mode=json
+    collection_method: public ATS
+    adapter: lever
+    priority: 80
+    enabled: true
+    language: en
+    schedule: maritime_direct_employers
+    access_policy: approved_public
+    allowed_hosts: [api.lever.co, jobs.lever.co, www.kpler.com]
+    notes: https://github.com/lever/postings-api
+    options: {employer: Kpler, official_career_url: 'https://jobs.lever.co/kpler/'}

@@ -91,4 +91,3 @@ class SourceSpec(BaseModel):
 def load_yaml(path: Path) -> Any:
     with path.open(encoding="utf-8") as handle:
         return yaml.safe_load(handle)
-

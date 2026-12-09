@@ -1,0 +1,41 @@
+x-ecia: &ecia
+  build: .
+  environment:
+    ECIA_DATABASE_URL: postgresql+psycopg://ecia:${POSTGRES_PASSWORD:?Set a local database password}@db:5432/ecia
+    ECIA_AUTH_TOKEN: ${ECIA_AUTH_TOKEN:?Set a private token of at least 32 characters}
+    ECIA_ENVIRONMENT: compose
+  depends_on:
+    db:
+      condition: service_healthy
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: ecia
+      POSTGRES_USER: ecia
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set a local database password}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ecia -d ecia"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+  init:
+    <<: *ecia
+    command: ["sh", "scripts/docker-entrypoint.sh", "init"]
+  api:
+    <<: *ecia
+    depends_on:
+      init:
+        condition: service_completed_successfully
+    ports:
+      - "127.0.0.1:8000:8000"
+  worker:
+    <<: *ecia
+    depends_on:
+      init:
+        condition: service_completed_successfully
+    command: ["sh", "scripts/docker-entrypoint.sh", "worker"]
+volumes:
+  pgdata:

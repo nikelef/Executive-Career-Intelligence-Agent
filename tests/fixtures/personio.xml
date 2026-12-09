@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<workzag-jobs>
+  <position><id>49</id><name>Technical Manager</name><office>Athens</office><employmentType>permanent</employmentType><createdAt>2026-12-01T10:00:00+02:00</createdAt><jobDescriptions><jobDescription><name>Responsibilities</name><value>Engineering management</value></jobDescription></jobDescriptions></position>
+  <position><id>broken</id></position>
+</workzag-jobs>

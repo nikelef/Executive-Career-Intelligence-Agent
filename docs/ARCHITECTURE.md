@@ -1,0 +1,37 @@
+# Technical architecture
+
+```mermaid
+flowchart TD
+    Registry[Source registry and collection policies] --> Worker[Collection worker and database leases]
+    Worker --> Transport[Bounded HTTP transport]
+    Transport --> Adapters[ATS, RSS, HTML and directory adapters]
+    Adapters --> Normalise[Validated postings and source evidence]
+    Normalise --> DB[(SQLite or PostgreSQL)]
+    DB --> Verification[Evidence-based verification]
+    DB --> Matching[Deterministic matching and eligibility]
+    DB --> Discovery[Employer review and recruitment signals]
+    DB --> AI[Optional advisory AI assessments]
+    DB --> API[FastAPI and Streamlit]
+    DB --> Reports[Executive reports and exports]
+```
+
+- `app/models.py` and versioned Alembic migrations define the persistence model. Foreign keys preserve source provenance; unique constraints prevent repeated evidence and notification records. Employer aliases and parent IDs represent organisational identity and relationships.
+- `collectors/http.py` resolves and pins public addresses, validates every redirect and blocks collection without a reviewed source policy. It applies robots rules, throttling, retry classification, conditional response caching and response limits.
+- `collectors/ats.py` and `collectors/web.py` distinguish collection completion from partial page retrieval or invalid rows. The engine persists execution outcomes separately from deduplicated vacancies.
+- `app/vacancies.py` evaluates employer identity, scoped ATS requisitions, tracking-free URLs and conservative title and description similarity. Multiple source observations follow one canonical record. Distinct known requisitions from the same ATS remain separate. Higher-authority employer observations take precedence over recruiter and indexed records.
+- `app/ranking.py` applies geography and mandatory-qualification gates separately from the six weighted criteria. Missing salary produces a score interval. The deterministic stage uses professional and independent project evidence independently.
+- `app/verification.py` tests identity and application mechanism at the job page. Obvious closed signals and closing dates can change vacancy lifecycle. Transient errors record a failed verification without closing the vacancy.
+- `app/intelligence.py` stores corporate events and directory records separately. It extracts candidates from reviewed directory selectors. Organisational details and entity jurisdiction require confirmation. Corporate RSS classification records an event signal and a source excerpt.
+- `agents/` implements configurable provider routing. Assessment prompts separate instructions from untrusted source data, and validated outputs are advisory. Cache identity combines vacancy content, candidate version, task and model route.
+- `app/orchestration.py` and `app/operations.py` persist queues, cancellation flags, completed source runs and renewable leases. Source HTTP is asynchronous. Synchronous database writes are short transactions per source, with one collection run writing at a time.
+- `app/reporting.py` computes coverage from execution outcomes and source selection snapshots. Weekly and monthly views query rolling 7-day and 30-day windows. It uses current enabled inventory for the enabled denominator. Reports store an Athens date and label UTC evidence times.
+
+## Coverage definitions
+
+A due source counts as covered only when a collection in the window completed successfully. The due denominator is the union of due-only run selections in the window, or current due inventory if no run made a due selection. The enabled denominator is the current enabled inventory, including sources lacking a recorded attempt. Partial successes and historical failed attempts are retained separately. Historical enabled coverage can change when a source is enabled or disabled.
+
+## Design limits
+
+The initial source registry holds names as discovery seeds. A separately registered ATS board is an alternate access method. Public-source validation progressively enriches that register. Reconciliation refreshes all enabled sources and records observations. Observed absence alone does not close vacancies, since publication can be tenant-specific and a collection may be partial.
+
+SQLite is intended for a single-machine deployment. Synchronisation between the public collection and manual mail import uses a database lease. Reports, data exports and verification share the same application database.

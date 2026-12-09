@@ -1,0 +1,225 @@
+import gzip
+from pathlib import Path
+
+import httpx
+import pytest
+
+from app.config import Settings, SourceSpec
+from collectors import http as safe_http
+from collectors.ats import parse_posting, personio_postings
+from collectors.http import CollectionError, PublicHTTP, retry_delay
+from collectors.parsing import structured
+from collectors.registry import ADAPTERS
+
+
+@pytest.fixture
+def policy():
+    return SourceSpec(
+        source_id="fixture",
+        name="Fixture",
+        adapter="lever",
+        access_policy="approved_public",
+        career_url="https://jobs.example.com/v0/postings/fixture",
+        allowed_hosts=["jobs.example.com"],
+        rate_limit=10,
+        options={"employer": "Fixture employer", "page_size": 1},
+    )
+
+
+@pytest.fixture
+def no_dns(monkeypatch):
+    async def address(host, port):
+        return "93.184.215.14"
+
+    monkeypatch.setattr(safe_http, "public_address", address)
+
+
+@pytest.mark.parametrize(
+    ("adapter", "payload"),
+    [
+        (
+            "greenhouse",
+            {
+                "id": 123,
+                "title": "Technical Director",
+                "absolute_url": "https://example.com/1",
+                "content": "<p>Example shipyards</p>",
+                "location": {"name": "Athens"},
+            },
+        ),
+        (
+            "lever",
+            {
+                "id": "123",
+                "text": "Technical Director",
+                "hostedUrl": "https://example.com/1",
+                "applyUrl": "https://example.com/1/apply",
+                "categories": {"location": "Athens"},
+                "descriptionPlain": "Example shipyards",
+            },
+        ),
+        (
+            "ashby",
+            {
+                "id": "123",
+                "title": "Technical Director",
+                "jobUrl": "https://example.com/1",
+                "descriptionHtml": "<p>Example shipyards</p>",
+                "workplaceType": "Remote",
+            },
+        ),
+        (
+            "smartrecruiters",
+            {
+                "id": "123",
+                "name": "Technical Director",
+                "postingUrl": "https://example.com/1",
+                "location": {"city": "Athens", "country": "GR"},
+            },
+        ),
+        (
+            "recruitee",
+            {
+                "id": 123,
+                "title": "Technical Director",
+                "careers_url": "https://example.com/1",
+                "description": "<p>Example shipyards</p>",
+            },
+        ),
+        (
+            "workable",
+            {
+                "shortcode": "123",
+                "title": "Technical Director",
+                "url": "https://example.com/1",
+                "location": {"city": "Athens", "country": "GR"},
+            },
+        ),
+    ],
+)
+def test_ats_schema(adapter, payload):
+    item = parse_posting(adapter, payload, "Example employer")
+    assert item.title == "Technical Director"
+    assert item.requisition == "123"
+    assert item.evidence == payload
+
+
+async def test_lever_pagination_and_gzip(policy, no_dns):
+    requests = []
+
+    def handler(request):
+        assert request.headers["Host"] == "jobs.example.com"
+        assert request.url.host == "93.184.215.14"
+        if request.url.path == "/robots.txt":
+            return httpx.Response(404)
+        requests.append(request.url.params["skip"])
+        if request.url.params["skip"] == "0":
+            return httpx.Response(
+                200,
+                headers={"Content-Encoding": "gzip"},
+                content=gzip.compress(
+                    b'[{"id":"12","text":"Director","hostedUrl":"https://jobs.example.com/jobs/12"}]'
+                ),
+            )
+        return httpx.Response(200, json=[])
+
+    async with PublicHTTP(Settings(http_retries=1), transport=httpx.MockTransport(handler)) as client:
+        records = await ADAPTERS["lever"].collect(client, policy)
+    assert requests == ["0", "1"]
+    assert len(records.postings) == 1
+    assert records.pages == 2
+
+
+async def test_retry_after_and_invalid_rows(policy, no_dns):
+    hits = 0
+
+    def handler(request):
+        nonlocal hits
+        if request.url.path == "/robots.txt":
+            return httpx.Response(404)
+        hits += 1
+        if hits == 1:
+            return httpx.Response(429, headers={"Retry-After": "0"})
+        if hits == 2:
+            return httpx.Response(200, json=[{"id": "missing-fields"}])
+        return httpx.Response(200, json=[])
+
+    async with PublicHTTP(Settings(http_retries=3), transport=httpx.MockTransport(handler)) as client:
+        result = await ADAPTERS["lever"].collect(client, policy)
+    assert hits == 3 and result.rejected == 1 and not result.postings
+    assert retry_delay("4", 1) == 4
+    assert retry_delay("nonsense", 1) >= 2
+
+
+async def test_robots_and_redirect_restrictions(policy, no_dns):
+    def prohibited(request):
+        return httpx.Response(200, text="User-agent: *\nDisallow: /v0")
+
+    async with PublicHTTP(Settings(http_retries=1), transport=httpx.MockTransport(prohibited)) as client:
+        with pytest.raises(CollectionError, match="robots.txt"):
+            await client.get(policy.career_url, policy)
+
+    def redirect(request):
+        if request.url.path == "/robots.txt":
+            return httpx.Response(404)
+        return httpx.Response(302, headers={"location": "http://169.254.169.254/latest/meta-data/"})
+
+    async with PublicHTTP(Settings(http_retries=1), transport=httpx.MockTransport(redirect)) as client:
+        with pytest.raises(CollectionError, match="outside source policy"):
+            await client.get(policy.career_url, policy)
+
+
+async def test_http_cache(policy, no_dns, engine):
+    hits = 0
+
+    def handler(request):
+        nonlocal hits
+        if request.url.path == "/robots.txt":
+            return httpx.Response(404)
+        hits += 1
+        if hits == 1:
+            return httpx.Response(200, headers={"ETag": '"v1"'}, json=[])
+        assert request.headers["If-None-Match"] == '"v1"'
+        return httpx.Response(304)
+
+    async with PublicHTTP(Settings(http_retries=1), engine, httpx.MockTransport(handler)) as client:
+        assert (await client.get(policy.career_url, policy)).status_code == 200
+        cached = await client.get(policy.career_url, policy)
+    assert cached.headers["X-ECIA-Cache"] == "revalidated"
+    assert cached.json() == []
+
+
+async def test_malformed_html_and_missing_fields(policy, no_dns):
+    async with PublicHTTP(
+        Settings(http_retries=1),
+        transport=httpx.MockTransport(
+            lambda req: httpx.Response(404 if req.url.path == "/robots.txt" else 200, text="<garbage>")
+        ),
+    ) as client:
+        with pytest.raises(CollectionError, match="No structured postings"):
+            await ADAPTERS["html"].collect(client, policy.model_copy(update={"adapter": "html"}))
+    decoded, rejected = structured(
+        '<script type="application/ld+json">{"@type":"JobPosting"}</script>', "https://example.com/"
+    )
+    assert decoded == [] and rejected == 1
+
+
+def test_personio_and_teamtailor(policy):
+    xml = Path("tests/fixtures/personio.xml").read_bytes()
+    options = {"employer": "Fixture", "job_url_template": "https://example.jobs.personio.de/job/{id}"}
+    jobs, rejected = personio_postings(xml, policy.model_copy(update={"options": options}))
+    assert jobs[0].requisition == "49"
+    assert jobs[0].location == "Athens"
+    assert rejected == 1
+    assert "teamtailor" in ADAPTERS
+
+
+async def test_non_public_dns_destination(monkeypatch):
+    import asyncio
+
+    async def resolve(*args, **kwargs):
+        return [(None, None, None, None, ("127.0.0.1", 443))]
+
+    monkeypatch.setattr(asyncio.get_running_loop(), "getaddrinfo", resolve)
+    with pytest.raises(CollectionError, match="non-public"):
+        await safe_http.public_address("fixture.com", 443)

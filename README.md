@@ -1,0 +1,54 @@
+# Executive Career Intelligence Agent
+
+ECIA monitors recruitment sources, stores vacancy histories and source evidence, ranks executive opportunities for a Greece-based engineering leader, and generates a daily report with a source coverage audit. SQLite and deterministic matching work with no paid credentials.
+
+## Start on Windows
+
+Run these commands from the project directory in PowerShell.
+
+```powershell
+.\scripts\install.ps1
+.\scripts\run.ps1 API
+```
+
+Open a second PowerShell window in the same directory.
+
+```powershell
+.\scripts\run.ps1 Dashboard
+```
+
+Visit [the local dashboard](http://127.0.0.1:8501). The API also serves an authenticated-ready read-only overview at [port 8000](http://127.0.0.1:8000). Run the scheduler in a third terminal to process dashboard requests and due sources.
+
+```powershell
+.\scripts\run.ps1 Scheduler
+```
+
+The installer uses a project-local virtual environment and may download packages from PyPI. It imports the private local profile when present. For a fresh clone, copy `config/candidate_profile.example.yaml` to `config/candidate_profile.yaml` and edit it before initialisation, or use Candidate Profile after startup.
+
+## Command line
+
+```powershell
+$python = '.\.venv\Scripts\python.exe'
+& $python -m app.cli init
+& $python -m app.cli import-sources
+& $python -m app.cli validate --source anthropic-board
+& $python -m app.cli collect
+& $python -m app.cli collect --sector maritime
+& $python -m app.cli collect --due
+& $python -m app.cli verify --limit 20
+& $python -m app.cli status
+& $python -m app.cli report
+& $python -m app.cli backup data\ecia-backup.db
+.\scripts\run.ps1 Test
+.\scripts\run.ps1 Smoke
+```
+
+Smoke uses a separate database under `data/smoke/` and contacts approved public sources. The regular tests use local fixtures and mocked HTTP. See [the implementation report](IMPLEMENTATION_STATUS.md) for measured coverage and live results.
+
+## Guides
+
+- [Operation and source onboarding](docs/USER_GUIDE.md)
+- [Technical architecture and data model](docs/ARCHITECTURE.md)
+- [Security and privacy](docs/SECURITY.md)
+- [Windows and Render deployment](docs/DEPLOYMENT.md)
+- [Upstream interfaces and validation status](docs/INTEGRATIONS.md)

@@ -1,6 +1,62 @@
-# Implementation status
+# ECIA implementation status
 
-- Phase 1 in progress. Target directory was absent. Windows Python 3.12.7 and Git were present, and a local repository was initialised.
-- Ollama responds and lists a cloud-routed model. ECIA leaves inference disabled by default.
-- Source names in the supplied universe are discovery seeds. A live test with the ECIA collector is required before a source counts as operational.
+## Local release
 
+ECIA is a working Windows and SQLite MVP. It was implemented in a local Git repository with an isolated Python 3.12.7 environment. The default database contains public recruitment evidence and a private structured candidate profile. The private YAML, database, backups and generated reports are Git-ignored.
+
+| Phase | Implemented and checked |
+|---|---|
+| 1. Foundation | Relational models, Alembic migration, candidate YAML, source import and aliases. The migration and repeat import passed on SQLite. |
+| 2. Collection | Asynchronous collection, destination policy, public DNS pinning, robots rules, throttling, conditional revalidation, retries, pagination and execution auditing. Five employer boards and one directory completed live collection. |
+| 3. Matching and verification | Source-specific identities, observation histories, eligibility gates, six weighted criteria, EUR valuation evidence, conservative closure rules and direct page verification. Live verification recorded 14 active vacancies. |
+| 4. Optional AI | Task routing, structured assessments, privacy filtering, content/profile/route caching and token counts. Five provider request and response shapes passed mocked tests. The local Ollama installation listed a cloud-routed model. Inference remained disabled. Budget work was deferred as requested. |
+| 5. Discovery and intelligence | Directory extraction, employer validation queue, parent relationships, event classification and private platform tracking. HELMEPA produced 45 pending discovery records. Corporate event classification was tested with fixtures. |
+| 6. Operations | FastAPI, 12-page local Streamlit interface, manual and scheduled queues, cancellation and resumption, daily reports, CSV/XLSX exports, private application history, EML import and notification configuration. Both processes started and all dashboard pages rendered in a Windows smoke check. |
+| 7. Deployment preparation | Docker, Compose, Render Blueprint, Windows scripts, CI, backup and deployment documentation. Render's published JSON schema accepted the Blueprint. SQLite backup passed an integrity check. Container build and PostgreSQL runtime verification remain pending. |
+
+## Live source collection on 9 December 2026
+
+| Live source | Adapter | Vacancy records stored | Outcome |
+|---|---|---:|---|
+| Anthropic careers | Greenhouse | 681 | Complete |
+| Palantir careers | Lever | 308 | Complete |
+| Kpler careers | Lever | 98 | Complete |
+| AEGIR-Marine careers | Recruitee | 38 | Complete |
+| Technomar Shipping careers | Recruitee | 5 | Complete |
+| HELMEPA corporate member directory | Directory HTML | 0 | Complete, 45 discovery records |
+| OpenAI careers | Ashby | 0 | robots.txt returned HTTP 401, so collection stopped |
+| Bosch careers | SmartRecruiters | 0 | robots.txt disallowed the configured path |
+| **Total** | **4 live adapter types** | **1,130** | **6 operational source records** |
+
+- Registry size is **1,232**. **8** sources were enabled and attempted. **1,224** registry records were unattempted and **1,226** lacked successful live source validation.
+- Due-source coverage was **75%** across eight selected due sources, and enabled-register coverage was **75%** across eight enabled sources. The directory contributed successful source coverage and zero vacancies.
+- **1,130** distinct vacancies were stored and scored. **14** were verified active in a targeted pass. The report found **0** opportunities meeting the configured eligible priority threshold and **0** with an annual EUR minimum classified as published base salary.
+- **5** employer identities were validated by successful employer-feed evidence, including **1** confirmed Greek maritime employer. **45** HELMEPA discovery records remain in the review queue. A HELMEPA record does not establish company domicile or shipping-operator status.
+- The smoke database and its original outputs are under `data/smoke/1f52d41a87f0/`. The current default SQLite database and executive reports are under `data/`. The `data/exports/` directory contains CSV and XLSX snapshots of all 1,232 sources and the 1,083 vacancies visible with the explorer’s default title exclusions.
+
+## Verification
+
+- **77 automated tests passed** on Windows. The six deterministic business modules measured **92% statement coverage** together. The full application, collectors and AI adapters measured **73%**. The suite exercised SQLite migrations, ATS parsing and pagination, robots and retry behavior, missing fields, eligibility, compensation, exchange rates, duplicate and requisition handling, verification, AI schema and prompt isolation, coverage, locks, reports and email parsing.
+- Ruff, mypy, pip dependency checks and the Alembic schema check passed. The PowerShell installer also completed through its requirements-file mode. The FastAPI/Starlette test client emitted an upstream deprecation warning about its httpx test transport.
+- Live checks covered distinct reachable sources, persistence, scoring, individual vacancy verification, report generation and SQLite backup. Technomar was collected twice, and the second pass added zero duplicate records. The isolated scheduler check created an Athens-dated report and a verification checkpoint. The ATS parser tests and mocked provider requests do not establish production access for further sources or production AI accounts.
+- Git history preserves the foundation, application implementation, and validation milestones.
+
+## Known limitations and remaining work
+
+- The discovery register still needs individual canonical URL, terms and feed validation for 1,226 entries. This release has one reviewed Greek shipping directory and one validated Greek maritime employer. The 700-employer target is open.
+- Several ATS and generic adapters have fixture evidence only. Workable workspace credential routing, Workday and SuccessFactors, reviewed browser automation and web-search connectors remain pending. No live LinkedIn or Indeed feed was enabled.
+- Mailbox retrieval requires externally obtained OAuth tokens or IMAP credentials. Interactive OAuth consent and refresh grant handling, provider-specific HTML alert coverage and live mailbox validation remain pending.
+- AI operates through an explicit advisory CLI request. Automatic AI shortlisting, embeddings, public AI-recruiter monitoring, corporate-signal AI assessment and salary benchmarking remain pending. Cloud AI responses require credentials and explicit data consent.
+- FX conversion takes an operator-supplied rate and source. An automatic exchange-rate feed is pending.
+- The worker schedules a bounded daily verification pass and prioritises previously reported, high-scoring records. A wider reconciliation policy and additional direct collection sources are the next options for increasing verified coverage.
+- Production Docker/PostgreSQL runtime, mailbox connections, notification delivery and cloud deployment remain unverified. Render schema validation checked configuration structure. The hosted web dashboard gives read-only views. The local Streamlit dashboard supports the editing workflows and can connect to an authenticated hosted API.
+- No blocking local bug remained in the tested workflow. Scoring and verification rules are conservative heuristics and still need validation on a broader set of real posts and salary formats.
+
+## External configuration
+
+- Local deterministic mode requires no external credentials.
+- OpenAI, Anthropic, Gemini and compatible providers require their respective API keys and configured model. Run an already installed local Ollama model for keyless inference.
+- Gmail and Graph require authorised access tokens and dedicated mailbox labels or folders. IMAP requires a permitted account and TLS credential. Notifications require explicitly configured recipient and SMTP or Telegram credentials.
+- Render requires authorising a Git connection, an authentication token, a PostgreSQL connection and approval to provision the paid resources.
+
+The next development milestone is validation of additional Greek maritime, aerospace and energy sources. In parallel, exercise PostgreSQL in CI and obtain a dedicated job-alert mailbox for real alert-format validation.

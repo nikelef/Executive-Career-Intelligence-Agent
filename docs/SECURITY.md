@@ -1,0 +1,25 @@
+# Security and privacy
+
+## Credentials and data handling
+
+ECIA is a single-user application. Run it on localhost for personal use. A public API bind requires an authentication token of at least 32 characters. Render uses TLS, generated credentials, an independent worker and private PostgreSQL networking. The Streamlit process is for localhost. Keep its port private because it holds the API credential on the server side.
+
+Use a deployment secret manager or local environment variables. Keep private candidate YAML, CVs, OAuth tokens, API keys, data exports, backups and logs outside Git. Before connecting a Git remote run `git status --ignored` and inspect the staged diff. Never use `git add -f` for personal files. Repository examples contain generic data.
+
+Candidate documents are stored as bytes in the application database. The application checks type, size, archive structure and filename. Document retrieval forces a download. Disk and database encryption depend on the host. For encrypted local storage use the host's data protection, and encrypt portable backups.
+
+## External processing
+
+Provider inference starts disabled. Optional provider requests send the vacancy and a restricted skills summary. Cloud processing of that summary requires `ECIA_ALLOW_CLOUD_PROFILE=true`; CV and portfolio bytes are outside all provider requests. Model responses have no tools and are advisory. Explicitly selected local Ollama models can be used without API credentials. Cloud-routed models and external Ollama endpoints require opt-in. Confirm a model's actual runtime location before processing personal data.
+
+Gmail and Graph adapters take authorised OAuth access tokens. The app selects only the supplied dedicated label or folder, but provider consent scopes can be broader than that application-level filter. Use a dedicated job-alert account where a narrowly scoped token is unavailable. IMAP requires an authorised TLS account or application password supplied through the environment. The database keeps parsed vacancy evidence and does not store raw imported EML as a mailbox archive.
+
+## Public collection and evidence
+
+The network boundary restricts collection to HTTP(S), standard ports, reviewed hosts and public IPs, with DNS pinning and redirect validation. Scraping is conditional on access terms, robots restrictions and rate limits. Evidence from sites and email is untrusted. Keep public-page evidence separate from candidate data and validate any source before enabling new hosts.
+
+## Retention and deletion
+
+The API can export the current profile and individual documents. The dashboard can delete profile, original documents, scores, AI assessments and private applications from the active database. Manually remove local YAML copies, candidate-containing reports, database backups and previously exported files to complete removal. Plan the retention period for source evidence and reports according to your intended operational use. Access logs omit request bodies and collection errors record bounded reasons. Application deletion cannot recall data already sent through an explicitly configured communication channel.
+
+ECIA provides privacy controls for a personal deployment. The operator is responsible for a lawful basis, retention and deletion policies, provider processing terms and any obligations that apply when handling other people's personal data.

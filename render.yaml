@@ -1,0 +1,44 @@
+projects:
+  - name: executive-career-intelligence-agent
+    environments:
+      - name: production
+        databases:
+          - name: ecia-postgres
+            databaseName: ecia
+            user: ecia
+            plan: basic-256mb
+            region: frankfurt
+            ipAllowList: []
+        services:
+          - name: ecia-dashboard
+            type: web
+            runtime: docker
+            region: frankfurt
+            plan: starter
+            autoDeployTrigger: "off"
+            preDeployCommand: python -m app.cli init
+            healthCheckPath: /ready
+            envVars:
+              - key: ECIA_DATABASE_URL
+                fromDatabase:
+                  name: ecia-postgres
+                  property: connectionString
+              - key: ECIA_ENVIRONMENT
+                value: production
+              - key: ECIA_AUTH_TOKEN
+                generateValue: true
+          - name: ecia-collection-worker
+            type: worker
+            runtime: docker
+            region: frankfurt
+            plan: starter
+            autoDeployTrigger: "off"
+            dockerCommand: sh scripts/docker-entrypoint.sh worker
+            maxShutdownDelaySeconds: 120
+            envVars:
+              - key: ECIA_DATABASE_URL
+                fromDatabase:
+                  name: ecia-postgres
+                  property: connectionString
+              - key: ECIA_ENVIRONMENT
+                value: production

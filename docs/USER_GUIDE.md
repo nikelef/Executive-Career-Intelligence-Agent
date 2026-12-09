@@ -1,0 +1,33 @@
+# User guide
+
+## Collections and evidence
+
+Use Executive Overview for daily activity and Source Coverage for the enabled register, a due-only cohort and all unattempted discovery seeds. A successful response from an authorised directory counts as source collection even when its vacancy count is zero. Its extracted companies appear in Employer Registry with evidence awaiting review.
+
+Use Vacancy Explorer to filter sector, title, eligibility and verification. The provisional score is the midpoint of the displayed interval. A salary with an advertised upper bound alone, an unclassified rate or unpublished base salary leaves compensation uncertain. Review the eligibility gate independently. Use Application Tracker for private notes and status history.
+
+The local Streamlit settings page can queue a full, sector or single-source search. The worker must be running to process queued requests. The CLI can also run inline. Cancelling stops the next batch from starting and allows active requests to finish. A stopped worker can resume a running collection after its database lease expires. Use `collect --resume-run ID` to resume an interrupted run and `collect --retry-run ID` to retry its incomplete sources. A full run checks the current enabled set. A due-only run follows persisted next-due dates.
+
+## Profile and documents
+
+Candidate Profile edits structured YAML and recalculates deterministic scores. Separate candidate-supplied employment, education and independent projects. Record a qualification as confirmed only if you have supporting evidence. The application stores original DOCX, PDF and TXT documents locally with their purpose. Add confirmed evidence to the structured profile manually. CV uploads remain outside all AI requests.
+
+Edit `config/scoring.yaml` for weights and thresholds and restart the API and worker before rescoring. Edit `config/schedules.yaml` for collection intervals and report time. A local profile file is imported only if the database has no profile when you run `init`. Remove that file separately if you want to prevent reimport after deletion. Scoring uses the profile's `fx_rates` map when supplied, with `eur_per_unit`, ISO date and source. Enter an independently authorised valuation. Hourly, daily and contractor rates remain rates.
+
+## Onboard a source
+
+1. Find the organisation and exact public careers URL or documented feed. For an ATS, confirm the board identifier from the employer's website.
+2. Check terms, robots.txt and rate limits. Record the evidence in source notes and set exact allowed hosts. Confirm any redirect destination separately.
+3. Edit the existing source in Source Coverage or add a curated entry to `config/sources.yaml`. Set `access_policy: approved_public` only after review. Distinguish employer, recruiter, directory, intelligence and indexed sources. Choose an adapter and its configuration from the integration guide.
+4. Save the source and run `validate --source SOURCE_ID`. A full successful collection makes it operational. A partial response, inaccessible page or discovery seed is reported separately.
+5. For employer discovery, review candidates and their directory evidence before confirming employer identity, country and official website. A reviewed employer still needs a separately configured recruitment source.
+
+## Reports, alerts and exports
+
+Generate a Markdown and HTML report via the dashboard or `app.cli report`. Source Coverage and Vacancy Explorer export CSV and XLSX. The scheduled report runs at the first worker cycle on or after 08:00 Athens time. Set the notification enable flag and a designated SMTP recipient or Telegram chat to deliver it. The application does not send recruiter communications. Shared exports and reports may include candidate-specific scoring and notes about qualification gaps.
+
+## Optional processing
+
+Run `ollama list` to see models already installed. Use a locally installed, locally executed model if you want local inference. Set `ECIA_AI_ROUTES` to JSON keyed by task and configure the provider and model. For example, use the actual locally installed name in `{"career":{"provider":"ollama","model":"INSTALLED_MODEL"}}`. Request an assessment with `python -m app.cli analyse VACANCY_ID --task career`. It is stored as advisory JSON. API billing is separate from signed-in Codex usage. [OpenAI billing documentation](https://help.openai.com/en/articles/9039756-managing-billing-for-chatgpt-and-the-api-platform)
+
+Import a dedicated alert through Settings or `app.cli import-eml PATH`. For an authorised mailbox use `app.cli mail gmail --folder Label_ID`, `app.cli mail graph --folder FOLDER_ID` or `app.cli mail imap --folder JobAlerts`. Start with local EML to verify extraction against its format. A parsed alert is indexed evidence until directly verified.

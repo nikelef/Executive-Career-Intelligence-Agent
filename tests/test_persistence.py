@@ -295,7 +295,7 @@ def test_profile_application_and_email(engine, session, source):
     assert session.get(Candidate, 1) is None
     assert session.scalar(select(CandidateDocument)) is None
     assert session.get(Match, job.id) is None
-    raw = Path("tests/fixtures/job-alert.eml").read_bytes()
+    raw = Path("tests/fixtures/job-alert.eml.fixture").read_bytes()
     assert store_alerts(engine, [raw]) == (1, 1)
     assert store_alerts(engine, [raw]) == (1, 0)
     assert session.scalar(select(SearchRun)) is None

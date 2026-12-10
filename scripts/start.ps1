@@ -49,6 +49,10 @@ try {
     $null = New-Item -ItemType Directory -Force -Path $logDirectory
     $stamp = '{0}-{1}' -f (Get-Date -Format 'yyyyMMdd-HHmmss'), $PID
     $running = @(Get-RunningServices)
+    if ('API' -notin $running) {
+        & $python -m app.cli migrate
+        if ($LASTEXITCODE -ne 0) { throw 'The local database migration failed.' }
+    }
     $started = @{}
     foreach ($mode in $patterns.Keys) {
         if ($mode -in $running) {

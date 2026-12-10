@@ -25,7 +25,7 @@ from app.models import (
     Source,
     Vacancy,
 )
-from app.orchestration import SUCCESS, validated_shipping_count
+from app.orchestration import SUCCESS, validated_shipping_count, whole_registry_filter
 from app.ranking import GREECE_BASED
 from app.registry import slug
 from app.vacancies import profile_match_filter
@@ -381,6 +381,13 @@ def generate(
     start = end - timedelta(days=RECENT_VACANCY_DAYS)
     metrics = summary(session, timezone)
     audit = coverage(session, start, end)
+    latest_search = session.scalar(
+        select(SearchRun)
+        .where(whole_registry_filter(), SearchRun.status == "completed", SearchRun.finished_at >= start)
+        .order_by(SearchRun.finished_at.desc(), SearchRun.id.desc())
+        .limit(1)
+    )
+    onboarding = latest_search.scope.get("onboarding") if latest_search else None
     candidates = session.execute(
         select(Vacancy, Match)
         .join(Match)
@@ -520,6 +527,15 @@ def generate(
                     f"{audit['partial']} partial and {audit['inaccessible']} inaccessible in the past 72 hours.",
                     f"{audit['not_attempted_total']} registered sources went without a collection attempt in the window.",
                     f"Successful collections covered {audit['coverage_registry_pct']}% of the full registry.",
+                    *(
+                        [
+                            f"The latest full search reviewed {onboarding['registry_reviewed']} registry entries, "
+                            f"attempted {onboarding['homepages_checked']} approved websites and validated "
+                            f"{onboarding['feeds_validated']} of {onboarding['feeds_checked']} reviewed feeds."
+                        ]
+                        if onboarding
+                        else []
+                    ),
                 ],
             ),
             (

@@ -166,6 +166,9 @@ def test_api_health_auth_and_csrf(engine, monkeypatch, session, source):
         queued = client.post("/api/search", auth=auth).json()
         assert queued["selected"] == 1
         assert client.post("/api/search", auth=auth).json()["run_id"] == queued["run_id"]
+        unscoped = client.post("/api/runs", auth=auth, json={}).json()
+        by_id = {run["id"]: run for run in client.get("/api/runs", auth=auth).json()}
+        assert by_id[unscoped["run_id"]]["full_registry"]
         assert client.post("/api/report", auth=auth).status_code == 200
         assert "Detailed source coverage audit" in client.get("/api/report/html", auth=auth).text
 

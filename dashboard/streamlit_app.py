@@ -17,6 +17,7 @@ PAGES = (
     "Executive Overview",
     "Vacancy Explorer",
     "Source Coverage",
+    "Source Onboarding",
     "Employer Registry",
     "Maritime Intelligence",
     "Aerospace and Defence Intelligence",
@@ -78,11 +79,17 @@ def table(rows, *, key=None):
         primary = [
             "name",
             "website_url",
+            "candidate_careers_url",
             "published_careers_page",
             "audit_status",
             "website_evidence_url",
         ]
-        frame = frame[[*primary, *(column for column in frame if column not in primary)]]
+        frame = frame[
+            [
+                *(column for column in primary if column in frame),
+                *(column for column in frame if column not in primary),
+            ]
+        ]
     for column in frame.columns:
         if column.endswith("_utc") or column in {"published_at", "publication_date", "last_interaction"}:
             values = pd.to_datetime(frame[column], format="mixed", utc=True, errors="coerce")
@@ -136,13 +143,29 @@ def executive_overview():
 
 @st.fragment(run_every=timedelta(seconds=30))
 def search_summary():
-    last_search = next((row for row in get("/runs") if row.get("full_registry")), None)
+    last_search = next(
+        (
+            row
+            for row in get("/runs")
+            if row.get("full_registry")
+            and not (
+                row.get("source_id") or row.get("sector") or row.get("due_only") or row.get("retry_run")
+            )
+        ),
+        None,
+    )
     if last_search:
         st.caption(
             f"Search {last_search['id']} · {last_search['status'].capitalize()} · "
             f"{last_search['completed']} successful · {last_search['failed_or_partial']} failed or partial · "
             f"{last_search['not_searched']} not searched."
         )
+        if onboarding := last_search.get("onboarding"):
+            st.caption(
+                f"Onboarding reviewed {onboarding['registry_reviewed']:,} registry entries, "
+                f"attempted {onboarding['homepages_checked']} approved websites and "
+                f"validated {onboarding['feeds_validated']} of {onboarding['feeds_checked']} feeds."
+            )
     data = get("/overview")
     fields = {
         "discovered": "Registered sources",
@@ -350,6 +373,93 @@ def source_coverage():
                 st.success("Saved.")
 
 
+def source_onboarding():
+    rows = get("/onboarding")
+    enabled_states = ("daily_operational", "daily_configured", "daily_partial", "access_restricted")
+    a, b, c = st.columns(3)
+    a.metric("Registry entries reviewed", sum(bool(row["reviewed_utc"]) for row in rows))
+    b.metric("Configured for daily collection", sum(row["status"] in enabled_states for row in rows))
+    c.metric(
+        "Feeds ready for validation",
+        sum(row["status"] in ("validation_ready", "validation_retry") for row in rows),
+    )
+    st.caption(
+        "A full search reviews the register and checks approved websites and feeds before collecting vacancies."
+    )
+    st.caption("Status and check history show progress for each organisation.")
+    if st.button("Search now", type="primary"):
+        run = request("POST", "/search")
+        st.success(f"Search {run['run_id']} requested.")
+    left, right = st.columns(2)
+    term = left.text_input("Find a registry entry").casefold()
+    state = right.selectbox(
+        "Onboarding state",
+        ["all", *sorted({row["status"] for row in rows})],
+        format_func=lambda value: value.replace("_", " ").capitalize(),
+    )
+    rows = [
+        row
+        for row in rows
+        if term in row["name"].casefold() and (state == "all" or row["status"] == state)
+    ]
+    table(rows, key="onboarding-table")
+    choices = {row["id"]: row for row in rows}
+    source_id = st.selectbox(
+        "Review registry entry", list(choices), format_func=lambda key: choices[key]["name"], index=None
+    )
+    if not source_id:
+        return
+    selected = choices[source_id]
+    st.caption(selected["next_action"])
+    details = get(f"/onboarding/{source_id}")
+    table(details["history"], key="onboarding-history")
+    if selected["status"] in enabled_states:
+        return
+    phase = st.radio(
+        "Approve a route",
+        ("homepage", "feed"),
+        format_func=lambda x: {"homepage": "Official website", "feed": "Public ATS board"}[x],
+        horizontal=True,
+    )
+    default_url = selected["website_url"] if phase == "homepage" else selected["candidate_careers_url"]
+    with st.form(f"onboarding-approval-{source_id}-{phase}"):
+        url = st.text_input("Reviewed URL", default_url or "")
+        evidence = st.text_input("Evidence URL", default_url or "")
+        confirmed = st.checkbox("I verified the organisation, URL and public access terms.")
+        if st.form_submit_button("Queue for the next search"):
+            if not confirmed:
+                st.error("Confirm the access review before queuing the source.")
+            else:
+                request(
+                    "PUT",
+                    f"/onboarding/{source_id}/{phase}",
+                    json={"url": url, "evidence_url": evidence, "confirmed": confirmed},
+                )
+                st.success("Approval saved. The next full search will advance this entry.")
+    with st.expander("Record a review decision"):
+        with st.form(f"onboarding-decision-{source_id}"):
+            decision = st.selectbox(
+                "Decision",
+                ["manual_alert", "no_public_listings", "shared_feed", "excluded"],
+                format_func=lambda value: value.replace("_", " ").capitalize(),
+            )
+            reason = st.text_input("Reason")
+            evidence_link = st.text_input("Decision evidence URL", selected["website_url"] or "")
+            other = st.text_input("Operational source ID for a shared feed")
+            if st.form_submit_button("Save decision"):
+                request(
+                    "POST",
+                    f"/onboarding/{source_id}/decision",
+                    json={
+                        "status": decision,
+                        "reason": reason,
+                        "evidence_url": evidence_link,
+                        "shared_source_id": other or None,
+                    },
+                )
+                st.success("Review decision saved.")
+
+
 def employer_registry():
     overview = get("/overview")
     st.metric("Validated Greek shipping employers", f"{overview['validated_greek_shipping']} / 700")
@@ -508,6 +618,8 @@ try:
         vacancy_explorer()
     elif page == "Source Coverage":
         source_coverage()
+    elif page == "Source Onboarding":
+        source_onboarding()
     elif page == "Employer Registry":
         employer_registry()
     elif page == "Maritime Intelligence":

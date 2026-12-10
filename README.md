@@ -6,7 +6,7 @@ ECIA monitors recruitment sources, stores vacancy histories and source evidence,
 
 Double-click **ECIA** on the Desktop to start the API, dashboard and scheduler in the background. The launcher reuses running services and opens the dashboard once it is ready. To launch from the project folder, run `.\scripts\start.ps1`. Service logs are saved under `logs\`.
 
-Click **Search now** in Executive Overview for an immediate search. Automatic searches run every 24 hours while ECIA is running and the computer is awake. Source Coverage shows which registry entries could be searched. Vacancy Explorer and the executive report show active Greece-based profile matches posted in the past 72 hours.
+Click **Search now** in Executive Overview for an immediate search. Automatic searches run every 24 hours while ECIA is running and the computer is awake. Source Onboarding tracks every entry and tests approved destinations before collection. Source Coverage shows completed searches. Vacancy Explorer and the executive report show active Greece-based profile matches posted in the past 72 hours.
 
 Run these commands from the project directory in PowerShell.
 

@@ -5,7 +5,7 @@ from datetime import timedelta
 from typing import cast
 from uuid import uuid4
 
-from sqlalchemy import Engine, or_, select, update
+from sqlalchemy import Engine, and_, or_, select, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -13,7 +13,17 @@ from sqlalchemy.orm import Session
 from app.config import RECENT_VACANCY_DAYS, Settings, SourceSpec
 from app.db import utcnow
 from app.intelligence import ingest_item
-from app.models import Employer, Execution, Lease, Match, SearchRun, Source, SourcePolicy, Vacancy
+from app.models import (
+    Employer,
+    Execution,
+    Lease,
+    Match,
+    SearchRun,
+    Source,
+    SourceOnboarding,
+    SourcePolicy,
+    Vacancy,
+)
 from app.profile import get_profile
 from app.ranking import GREECE_BASED
 from app.registry import employer_for, interval
@@ -25,6 +35,17 @@ from collectors.registry import ADAPTERS
 LOG = logging.getLogger(__name__)
 SUCCESS = {"successful_with_vacancies", "successful_with_no_vacancies"}
 LEASE_MINUTES = 5
+
+
+def whole_registry_filter():
+    scope = SearchRun.scope
+    return and_(
+        scope["full_registry"].as_boolean().is_(True),
+        scope["source_id"].as_string().is_(None),
+        scope["sector"].as_string().is_(None),
+        scope["due_only"].as_boolean().is_(False),
+        scope["retry_run"].as_integer().is_(None),
+    )
 
 
 def source_spec(session: Session, source: Source) -> SourceSpec:
@@ -130,10 +151,12 @@ def enqueue(
     return run
 
 
-def registry_skip(run_id: int, source: Source) -> Execution:
+def registry_skip(run_id: int, source: Source, onboarding: SourceOnboarding | None = None) -> Execution:
     options = source.settings.get("options", {})
     research = options.get("website_research") or {}
-    if options.get("ignore_discoveries"):
+    if onboarding:
+        reason = onboarding.reason
+    elif options.get("ignore_discoveries"):
         reason = "Directory intentionally disabled"
     elif source.settings.get("access_policy") == "manual" or source.id == "local-job-alerts":
         reason = "Manual import source"
@@ -153,7 +176,10 @@ def registry_skip(run_id: int, source: Source) -> Execution:
         outcome="not_attempted",
         error=reason,
         finished_at=utcnow(),
-        stats={"registry_review": True},
+        stats={
+            "registry_review": True,
+            **({"onboarding_status": onboarding.status} if onboarding else {}),
+        },
     )
 
 
@@ -320,6 +346,7 @@ async def run_collection(
                 return None
             active_id = run.id
             sources = list(run.selected)
+            full_registry = bool(run.scope.get("full_registry"))
             run.status = "running"
             run.started_at = run.started_at or utcnow()
             completed = set(
@@ -337,18 +364,26 @@ async def run_collection(
                 old.outcome = "interrupted"
                 old.finished_at = utcnow()
                 old.error = "Worker stopped during collection; retrying source"
-            if run.scope.get("full_registry") and not run.cancel_requested:
-                since_start = set(sources) - completed
-                skipped = [
-                    source
-                    for source in session.scalars(select(Source).where(Source.enabled.is_(False)))
-                    if source.id in since_start
-                ]
-                session.add_all(registry_skip(run.id, source) for source in skipped)
-                completed.update(source.id for source in skipped)
-        remaining = [source for source in sources if source not in completed]
-        source_queue = iter(remaining)
         async with client_factory(settings, engine) as client:
+            if full_registry:
+                from app.onboarding import advance_registry
+
+                await advance_registry(engine, client, active_id)
+                with Session(engine) as session, session.begin():
+                    run = session.get(SearchRun, active_id)
+                    if run and not run.cancel_requested:
+                        skipped = set(sources) - completed
+                        for source, entry in session.execute(
+                            select(Source, SourceOnboarding)
+                            .outerjoin(SourceOnboarding, SourceOnboarding.source_id == Source.id)
+                            .where(Source.enabled.is_(False))
+                        ):
+                            if source.id in skipped:
+                                session.add(registry_skip(active_id, source, entry))
+                                completed.add(source.id)
+
+            remaining = [source for source in sources if source not in completed]
+            source_queue = iter(remaining)
 
             async def collect_next_sources(current_run_id: int) -> None:
                 for source_id in source_queue:
@@ -361,6 +396,10 @@ async def run_collection(
         with Session(engine) as session, session.begin():
             run = session.get(SearchRun, active_id)
             if run:
+                if full_registry:
+                    from app.onboarding import sync_registry
+
+                    sync_registry(session, set(sources))
                 run.status = "cancelled" if run.cancel_requested else "completed"
                 run.finished_at = utcnow()
         return active_id

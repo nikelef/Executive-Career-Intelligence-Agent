@@ -54,6 +54,7 @@ def test_migration_and_registry(tmp_path):
     instance = engine_for(Settings(database_url=f"sqlite:///{(tmp_path / 'migration.db').as_posix()}"))
     migrate(instance)
     assert "vacancy_observations" in inspect(instance).get_table_names()
+    assert "source_onboarding_attempts" in inspect(instance).get_table_names()
     specs, membership = registry_specs()
     assert len(specs) > 1200
     assert "ai_recruiter" in membership["mercor"]

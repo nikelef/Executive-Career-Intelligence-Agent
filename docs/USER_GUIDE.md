@@ -2,7 +2,7 @@
 
 ## Collections and evidence
 
-Click **Search now** on Executive Overview to run a full-register search. The scheduler also starts a full-register search every 24 hours while ECIA is running. Each run searches configured sources and logs why other registered entries were skipped. Source Coverage reports completed searches against the entire register.
+Click **Search now** on Executive Overview or Source Onboarding to run a full-register search. The scheduler also starts one every 24 hours while ECIA is running. Each run reviews every registry entry, checks approved homepages with unresolved careers links and tests approved public feeds. A feed that passes validation joins daily vacancy collection in the same run. Source Coverage shows completed collections against the complete register.
 
 Use Vacancy Explorer to filter Greece-based roles by sector, title, score and verification. The explorer, exports and executive report show active profile matches with a published date in the past 72 hours and recent direct verification or a current listing. Undated postings and historical records remain in the database. Remote roles qualify when the posting specifies Greece as the work base. The provisional score is the midpoint of the displayed interval. Use Application Tracker for private notes and status history.
 
@@ -12,7 +12,7 @@ Vacancy Explorer and reports also apply the profile relevance rules in `config/j
 
 In Source Coverage, choose **Website identified** or **Careers page identified** to open the links and their evidence. **Needs website research** shows the seed records still missing a website. The evidence column distinguishes first-party pages, company links from public indexes and directories, and links from configured employer sources. Directory and index links can still need a live check before collection. Source coverage metrics depend on successful vacancy collection runs.
 
-Every 24 hours the worker checks up to 30 reviewed employer websites for careers links. It looks at the oldest eligible entries in `config/career_discovery.yaml`, with priority set by file order for first checks. In **Source Coverage → Careers leads**, open a candidate link and review the recorded homepage and check date in the source settings. A vacancy collection happens after the source is reviewed, configured and enabled. Use `python -m app.cli discover-careers` to run the next batch from the project directory.
+**Source Onboarding** shows the next action for every source and the evidence from previous checks. Search by organisation or filter by status. A website inspection records any careers links it finds. The identified careers destination still needs review. A transient failure gets a retry time. The queue retains access restrictions, shared feeds and manual alert decisions. Use `python -m app.cli onboarding-status` for a summary from the project directory.
 
 The local installation imports the recorded links from `config/resolved_websites.yaml`. Run `python -m app.cli source-websites` to refresh the named public directories and write `data/exports/source-websites.csv`. The refresh matches exact organisation names and reviewed aliases from `config/website_research.yaml`. The December research audit in `data/exports/source-website-research-audit.csv` records the results for each remaining seed checked in that pass, including ambiguous names, candidates awaiting confirmation and entries that describe a group of sources.
 
@@ -28,9 +28,9 @@ Edit `config/scoring.yaml` for weights and thresholds and restart the API and wo
 
 ## Onboard a source
 
-1. Find the organisation and exact public careers URL or documented feed. For an ATS, confirm the board identifier from the employer's website.
-2. Check terms, robots.txt and rate limits. Record the evidence in source notes and set exact allowed hosts. Confirm any redirect destination separately.
-3. Edit the existing source in Source Coverage or add a curated entry to `config/sources.yaml`. Reuse the seed identifier when the feed replaces the source's discovery entry. Set `access_policy: approved_public` only after review. Distinguish employer, recruiter, directory, intelligence and indexed sources. Choose an adapter and its configuration from the integration guide.
+1. Find the organisation and exact public careers URL or documented feed. In **Source Onboarding**, choose the existing entry and use **Approve a route**. Save the official homepage to discover careers links or a reviewed public Workable, Lever, Greenhouse, Ashby or Recruitee board to test collection.
+2. Verify the destination belongs to the organisation, check its published access conditions and save the evidence link. Run **Search now** to process newly approved destinations, or let the daily search process them.
+3. Configure other reviewed collection methods in Source Coverage or `config/sources.yaml`. Reuse the seed identifier when a feed replaces a discovery entry. Record its published terms, rate limits and exact approved destination and redirect hosts. Choose the appropriate adapter from the integration guide.
 
    For a reviewed Workable board, enter the existing seed ID and confirmed tenant under `reviewed_workable_boards` in `config/sources.yaml`. The app uses the board's public published feed with job descriptions.
 4. Save the source and run `validate --source SOURCE_ID`. A full successful collection makes it operational. A partial response, inaccessible page or discovery seed is reported separately.

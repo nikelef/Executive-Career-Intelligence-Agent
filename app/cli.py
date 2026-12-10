@@ -18,6 +18,7 @@ from app.config import ROOT, Settings
 from app.db import engine_for
 from app.mail import MAX_MESSAGE, authorized_mail
 from app.models import Employer, Execution, Match, SearchRun, Source, Vacancy
+from app.onboarding import sync_registry
 from app.operations import review_shortlist, scheduler, store_alerts
 from app.orchestration import acquire, enqueue, release, reverify, run_collection
 from app.profile import get_profile, import_profile
@@ -39,6 +40,7 @@ def initialize(engine: Engine) -> tuple[int, bool]:
     with Session(engine) as session, session.begin():
         sources = import_registry(session)
         import_website_snapshot(session)
+        sync_registry(session)
         profile_imported = import_profile(session)
         from sqlalchemy import or_
 
@@ -83,6 +85,7 @@ def parser() -> argparse.ArgumentParser:
     )
     websites.add_argument("--save-snapshot", action="store_true")
     commands.add_parser("discover-careers")
+    commands.add_parser("onboarding-status")
     commands.add_parser("review-shortlist")
     commands.add_parser("reconcile-careernet")
     for name in ("collect", "validate"):
@@ -132,7 +135,11 @@ def collection_command(args, settings: Settings, engine: Engine) -> None:
                 due_only=args.due,
                 retry_run=args.retry_run,
                 mode=args.command,
-                full_registry=args.full_register,
+                full_registry=args.full_register
+                or (
+                    args.command == "collect"
+                    and not (args.source or args.sector or args.due or args.retry_run)
+                ),
             ).id
     print(f"Run {run_id} queued")
     if args.queue or asyncio.run(run_collection(engine, settings, run_id)) is None:
@@ -209,6 +216,20 @@ def main() -> None:
             if args.command == "import-sources":
                 print(import_registry(session))
                 import_website_snapshot(session)
+                sync_registry(session)
+            elif args.command == "onboarding-status":
+                from collections import Counter
+
+                entries = sync_registry(session)
+                print(
+                    json.dumps(
+                        {
+                            "registered": len(entries),
+                            "states": dict(Counter(entry.status for entry in entries)),
+                        },
+                        indent=2,
+                    )
+                )
             elif args.command == "status":
                 counts = summary(session, settings.timezone)
                 counts["total_vacancies"] = session.scalar(

@@ -22,7 +22,7 @@ flowchart TD
 - `app/ranking.py` applies geography and mandatory-qualification gates separately from the six weighted criteria. Missing salary produces a score interval. The deterministic stage uses professional and independent project evidence independently.
 - `app/verification.py` tests identity and application mechanism at the job page. Obvious closed signals and closing dates can change vacancy lifecycle. Transient errors record a failed verification without closing the vacancy.
 - `app/intelligence.py` stores corporate events and directory records separately. It extracts candidates from reviewed directory selectors. Organisational details and entity jurisdiction require confirmation. Corporate RSS classification records an event signal and a source excerpt.
-- `app/career_discovery.py` checks a daily batch of explicitly reviewed official homepages through the public HTTP transport. It records careers links, the check time and access outcomes on existing seed rows. Candidate links wait for review. The portal and ATS destinations have their own collection policies and validation.
+- `app/onboarding.py` assigns every registry entry a durable state and next action. Before each full collection it uses `app/career_discovery.py` to check approved homepages whose careers links are unresolved. It tests reviewed public ATS feeds and enables a feed after successful parsing and a check for date, location and job URL evidence. Check outcomes are recorded separately and can be resumed by run ID. A discovered link awaits review before the worker requests it.
 - `agents/` implements configurable provider routing. Assessment prompts separate instructions from untrusted source data, and validated outputs are advisory. Cache identity combines vacancy content, candidate version, task and model route.
 - `agents/local_evidence.py` optionally lets a locally installed Ollama model compare two excerpts from a shortlisted vacancy. The worker tests both orders to reduce position bias. Only the original source excerpt is retained. The selection is cached against the job content and installed model digest. The review uses public text and has no access to the profile, application records or source scheduling.
 - `app/orchestration.py` and `app/operations.py` persist queues, cancellation flags, completed source runs and renewable leases. Source HTTP is asynchronous. Synchronous database writes are short transactions per source, with one collection run writing at a time.
@@ -30,7 +30,7 @@ flowchart TD
 
 ## Coverage definitions
 
-The scheduler queues one full-register search per 24 hours. Each run takes a registry snapshot and records its outcome for every source. Disabled rows receive a skipped audit entry and retain their prior network-attempt timestamp. Coverage counts successful collections in the selected window. The enabled denominator uses the current enabled inventory. Partial results, failures and skipped sources remain visible in the run history.
+The scheduler queues one full-register search per 24 hours. Each run takes a registry snapshot and records its outcome for every source. Disabled rows receive a collection audit entry with their onboarding reason. Their homepage and feed validation attempts have separate timestamps and history. Coverage counts successful collections in the selected window. The enabled denominator uses the current enabled inventory. Partial results, failures and skipped sources remain visible in the run history.
 
 ## Design limits
 

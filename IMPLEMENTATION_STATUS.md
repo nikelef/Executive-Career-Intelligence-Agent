@@ -1,5 +1,17 @@
 # ECIA implementation status
 
+## Persistent full-register onboarding on 10 December 2026
+
+Every manual or scheduled full search now reviews all 1,254 registered entries. The database persists each entry's next action, scope, approved destinations, retries and evidence. Source Onboarding shows all entries and records review decisions. The worker inspects approved websites awaiting a careers link, validates reviewed public feeds and collects newly enabled sources in the same run. The report counts website checks and feed validations separately from completed vacancy collections.
+
+Live full search 21 attempted 49 approved homepages. Thirty could be read, five yielded careers links, and 19 encountered access restrictions, rate limits or temporary failures. The run validated and searched HumanI, Viva.com and Workable. It attempted vacancy collection on 58 configured sources and completed 55. Jobfind returned partial data from one unavailable detail page. Bosch and OpenAI remained access-restricted. The run recorded 1,831 Greece-based observations, added 41 distinct vacancy records and logged a reason for each of the 1,196 entries outside vacancy collection. It completed 4.39% of the full registry.
+
+A separate live check validated DeepSea's Recruitee feed and found zero published vacancies. ECIA now has 59 configured entries, including 56 with successful collections, one partial and two access-restricted. Across today's runs, 4.47% of the registry completed vacancy collection. The database holds 30 validated employers. The rolling 72-hour report contains 18 active Greece-based profile matches. Its freshness check uses published dates and current listing evidence.
+
+The queue has 1,195 entries outside daily collection. This includes 660 with a website awaiting review, 129 that need website research, 114 with a careers route awaiting review and 24 covered by a shared feed. Other entries include directories, mixed-use platforms, restricted or unresolved websites, manual alerts and exclusions. A reviewed destination still needs a permitted, reliable vacancy route. The separate Archirodon API review encountered a robots restriction. Local public collection and the installed Ollama model use zero paid API credentials. This update includes no external deployment.
+
+Live Windows verification covered the SQLite upgrade, Streamlit onboarding table, manual full search and one new source with an empty feed. The test suite, Ruff, mypy and Alembic schema check passed. A concurrent phased CLI request hit SQLite's writer timeout during bulk collection and succeeded on retry.
+
 ## Local SmolLM evidence review on 10 December 2026
 
 ECIA uses the locally installed `smollm:135m` model through Ollama on loopback. A direct classification trial confused information security with engineering, so the model selects between excerpts already tied to the job description. Dates, availability, Greece eligibility and numeric matching scores still come from the deterministic workflow. A specialist cybersecurity leadership title now requires relevant candidate profile evidence to enter the shortlist. Rescoring 1,835 vacancy records removed the unrelated CISO listing and left 18 current profile matches.

@@ -42,6 +42,41 @@ class SourcePolicy(Base):
     notes: Mapped[str] = mapped_column(Text, default="")
 
 
+class SourceOnboarding(Base):
+    __tablename__ = "source_onboarding"
+    source_id: Mapped[str] = mapped_column(
+        ForeignKey("sources.id", ondelete="CASCADE"), primary_key=True
+    )
+    status: Mapped[str] = mapped_column(String(40), index=True)
+    reason: Mapped[str] = mapped_column(Text)
+    website_url: Mapped[str | None] = mapped_column(Text)
+    candidate_url: Mapped[str | None] = mapped_column(Text)
+    shared_source_id: Mapped[str | None] = mapped_column(ForeignKey("sources.id", ondelete="SET NULL"))
+    homepage_approval: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+    feed_approval: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+    disposition: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+    activated_at: Mapped[datetime | None]
+    next_check_at: Mapped[datetime | None]
+    reviewed_at: Mapped[datetime | None]
+
+
+class OnboardingAttempt(Base):
+    __tablename__ = "source_onboarding_attempts"
+    __table_args__ = (
+        UniqueConstraint("run_id", "source_id", "phase", name="uq_onboarding_run_source_phase"),
+        Index("ix_onboarding_attempt_source_at", "source_id", "checked_at"),
+    )
+    id: Mapped[int] = mapped_column(primary_key=True)
+    source_id: Mapped[str] = mapped_column(ForeignKey("sources.id", ondelete="CASCADE"))
+    run_id: Mapped[int] = mapped_column(ForeignKey("search_runs.id", ondelete="CASCADE"), index=True)
+    phase: Mapped[str] = mapped_column(String(20))
+    outcome: Mapped[str] = mapped_column(String(40))
+    url: Mapped[str] = mapped_column(Text)
+    reason: Mapped[str | None] = mapped_column(Text)
+    details: Mapped[dict[str, Any]] = mapped_column(JSON)
+    checked_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
 class Employer(Base):
     __tablename__ = "employers"
     id: Mapped[int] = mapped_column(primary_key=True)

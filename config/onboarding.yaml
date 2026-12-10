@@ -1,0 +1,15 @@
+# Each entry is an individually reviewed, published jobs board.
+# ECIA validates the board via its supported public feed before enabling it.
+approved_boards:
+  seed-deepsea:
+    board_url: https://deepsea.recruitee.com/
+    evidence_url: https://www.deepsea.ai/careers
+  seed-humani:
+    board_url: https://apply.workable.com/human-intelligence/
+    evidence_url: https://apply.workable.com/human-intelligence/
+  seed-viva-com:
+    board_url: https://apply.workable.com/viva/
+    evidence_url: https://www.viva.com/en-gr/about/careers
+  seed-workable:
+    board_url: https://apply.workable.com/careers/
+    evidence_url: https://apply.workable.com/careers/

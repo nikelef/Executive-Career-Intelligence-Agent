@@ -24,14 +24,17 @@ from app.models import (
     Execution,
     Intelligence,
     Match,
+    OnboardingAttempt,
     RecruiterPlatform,
     SearchRun,
     Source,
+    SourceOnboarding,
     Vacancy,
     Verification,
 )
+from app.onboarding import approve_feed, approve_homepage, get_entry, public_url, sync_registry
 from app.operations import record_application, store_alerts
-from app.orchestration import SUCCESS, enqueue
+from app.orchestration import SUCCESS, enqueue, whole_registry_filter
 from app.profile import (
     MAX_DOCUMENT,
     Profile,
@@ -185,10 +188,116 @@ def edit_source(session: DB, source_id: str, spec: SourceSpec):
         raise HTTPException(400, "Source IDs differ")
     try:
         save_source(session, spec)
+        session.flush()
+        sync_registry(session, {source_id})
         session.commit()
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
     return {"saved": source_id}
+
+
+@api.get("/api/onboarding", dependencies=protected)
+def onboarding_queue(session: DB):
+    return [
+        {
+            "id": entry.source_id,
+            "name": source.name,
+            "sector": source.sector,
+            "status": entry.status,
+            "next_action": entry.reason,
+            "website_url": entry.website_url,
+            "candidate_careers_url": entry.candidate_url,
+            "shared_source": entry.shared_source_id,
+            "retry_utc": entry.next_check_at,
+            "reviewed_utc": entry.reviewed_at,
+        }
+        for entry, source in session.execute(
+            select(SourceOnboarding, Source)
+            .join(Source, Source.id == SourceOnboarding.source_id)
+            .order_by(Source.priority.desc(), Source.name, Source.id)
+        )
+    ]
+
+
+@api.get("/api/onboarding/{source_id}", dependencies=protected)
+def onboarding_details(session: DB, source_id: str):
+    entry = session.get(SourceOnboarding, source_id)
+    if not entry:
+        raise HTTPException(404, "Registry entry has not been reviewed")
+    return {
+        "homepage_approval": entry.homepage_approval,
+        "feed_approval": entry.feed_approval,
+        "disposition": entry.disposition,
+        "history": [
+            {
+                "run_id": attempt.run_id,
+                "phase": attempt.phase,
+                "outcome": attempt.outcome,
+                "source_url": attempt.url,
+                "reason": attempt.reason,
+                "checked_utc": attempt.checked_at,
+                "details": attempt.details,
+            }
+            for attempt in session.scalars(
+                select(OnboardingAttempt)
+                .where(OnboardingAttempt.source_id == source_id)
+                .order_by(OnboardingAttempt.checked_at.desc())
+                .limit(50)
+            )
+        ],
+    }
+
+
+class OnboardingApproval(BaseModel):
+    url: str = Field(min_length=8, max_length=2000)
+    evidence_url: str = Field(min_length=8, max_length=2000)
+    confirmed: Literal[True]
+
+
+@api.put("/api/onboarding/{source_id}/{phase}", dependencies=protected)
+def review_onboarding(
+    session: DB, source_id: str, phase: Literal["homepage", "feed"], approval: OnboardingApproval
+):
+    source = session.get(Source, source_id)
+    if source is None:
+        raise HTTPException(404, "Source does not exist")
+    action = approve_homepage if phase == "homepage" else approve_feed
+    try:
+        result = action(session, source, approval.url, approval.evidence_url)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    session.commit()
+    return {"source_id": source_id, "status": result.status}
+
+
+class OnboardingDecision(BaseModel):
+    status: Literal["manual_alert", "no_public_listings", "excluded", "shared_feed"]
+    reason: str = Field(min_length=5, max_length=1000)
+    evidence_url: str = Field(min_length=8, max_length=2000)
+    shared_source_id: str | None = None
+
+
+@api.post("/api/onboarding/{source_id}/decision", dependencies=protected)
+def onboarding_decision(session: DB, source_id: str, decision: OnboardingDecision):
+    source = session.get(Source, source_id)
+    if source is None or source.enabled:
+        raise HTTPException(400, "Choose an entry outside daily collection")
+    try:
+        public_url(decision.evidence_url)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    if decision.status == "shared_feed":
+        target = session.get(Source, decision.shared_source_id) if decision.shared_source_id else None
+        if not target or not target.enabled or not target.operational_at:
+            raise HTTPException(400, "Choose an operational source for the shared feed")
+    elif decision.shared_source_id:
+        raise HTTPException(400, "A shared source is only valid for a shared feed")
+    entry = get_entry(session, source)
+    entry.disposition = decision.model_dump()
+    session.flush()
+    sync_registry(session, {source_id})
+    session.commit()
+    return {"source_id": source_id, "status": entry.status}
 
 
 def vacancy_query(
@@ -497,7 +606,13 @@ class RunRequest(BaseModel):
 
 @api.post("/api/runs", dependencies=protected, status_code=202)
 def queue_run(session: DB, request: RunRequest):
-    run = enqueue(session, **request.model_dump())
+    run = enqueue(
+        session,
+        **request.model_dump(),
+        full_registry=not (
+            request.source_id or request.sector or request.due_only or request.retry_run is not None
+        ),
+    )
     session.commit()
     return {"run_id": run.id, "selected": len(run.selected), "status": run.status}
 
@@ -509,7 +624,7 @@ def search_now(session: DB):
         .where(
             SearchRun.status.in_(("queued", "running")),
             SearchRun.cancel_requested.is_(False),
-            SearchRun.scope["full_registry"].as_boolean().is_(True),
+            whole_registry_filter(),
         )
         .order_by(SearchRun.id)
     )

@@ -33,25 +33,31 @@ def registry_specs() -> tuple[list[SourceSpec], dict[str, set[str]]]:
                 raise ValueError(f"Unusable source identifier for {name}")
             categories.setdefault(key, set()).add(category)
             names.setdefault(key, name)
-    specs = []
+    specs: dict[str, SourceSpec] = {}
     for key, name in names.items():
         memberships = sorted(categories[key])
         category = next((item for item in memberships if item.endswith("_employer")), memberships[0])
         sector = category.partition("_")[0]
-        specs.append(
-            SourceSpec(
-                source_id=f"seed-{key}",
-                name=name,
-                category=category,
-                sector=sector,
-                sub_category=", ".join(memberships),
-                notes="Discovery seed. Verify the organisation, URL and access terms before enabling.",
-            )
+        source_id = f"seed-{key}"
+        specs[source_id] = SourceSpec(
+            source_id=source_id,
+            name=name,
+            category=category,
+            sector=sector,
+            sub_category=", ".join(memberships),
+            notes="Discovery seed. Verify the organisation, URL and access terms before enabling.",
         )
-    specs.extend(SourceSpec.model_validate(row) for row in load_yaml(CONFIG / "sources.yaml")["sources"])
-    if len({spec.source_id for spec in specs}) != len(specs):
+    configured = [
+        SourceSpec.model_validate(row) for row in load_yaml(CONFIG / "sources.yaml")["sources"]
+    ]
+    if len({spec.source_id for spec in configured}) != len(configured):
         raise ValueError("Duplicate source IDs")
-    return specs, categories
+    for spec in configured:
+        seed = specs.get(spec.source_id)
+        if seed and not spec.sub_category:
+            spec = spec.model_copy(update={"sub_category": seed.sub_category})
+        specs[spec.source_id] = spec
+    return list(specs.values()), categories
 
 
 def save_source(session: Session, spec: SourceSpec, *, replace: bool = True) -> Source:
@@ -108,7 +114,20 @@ def import_registry(session: Session) -> int:
     specs, categories = registry_specs()
     for spec in specs:
         ignore_discoveries = spec.options.get("ignore_discoveries") is True
-        save_source(session, spec, replace=ignore_discoveries)
+        promote_seed = False
+        if spec.source_id.startswith("seed-") and spec.enabled:
+            existing = session.get(Source, spec.source_id)
+            promote_seed = bool(
+                existing
+                and not existing.enabled
+                and existing.adapter == "manual"
+                and existing.settings.get("access_policy") == "pending"
+                and not existing.settings.get("career_url")
+            )
+            if promote_seed and existing:
+                options = existing.settings.get("options", {})
+                spec = spec.model_copy(update={"options": {**options, **spec.options}})
+        save_source(session, spec, replace=ignore_discoveries or promote_seed)
         if ignore_discoveries:
             session.execute(
                 update(Discovery)

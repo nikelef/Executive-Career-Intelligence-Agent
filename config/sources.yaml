@@ -1,4 +1,105 @@
 sources:
+  - source_id: seed-hellenic-cables
+    name: Hellenic Cables
+    category: employer
+    sector: energy
+    base_url: https://www.hellenic-cables.com/
+    career_url: https://globalcareers.jobs.hr.cloud.sap/HellenicCables/go/Hellenic-Cables-Jobs/9704001/
+    collection_method: Public SAP SuccessFactors HTML
+    adapter: html
+    priority: 94
+    enabled: true
+    schedule: energy_environment
+    access_policy: approved_public
+    allowed_hosts: [globalcareers.jobs.hr.cloud.sap]
+    notes: Follow the employer's current openings link. Collect dated job rows and public job descriptions.
+    options:
+      employer: Hellenic Cables
+      official_career_url: https://www.hellenic-cables.com/people-careers/
+      entry_selector: 'tr.data-row'
+      link_selector: 'span.jobTitle.hidden-phone a.jobTitle-link'
+      title_selector: 'span.jobTitle.hidden-phone a.jobTitle-link'
+      company_selector: 'td.colFacility .jobFacility'
+      location_selector: 'td.colLocation .jobLocation'
+      location_country_pattern: '(?:^|,\s*)(GR|US)(?=\s*(?:,|$))'
+      publication_selector: 'td.colDate .jobDate'
+      publication_format: '%b %d, %Y'
+      detail_description_selector: '[itemprop="description"]'
+      detail_application_selector: 'a[href*="/talentcommunity/apply/"]'
+      numbered_page_selector: '.pagination-well a[href*="startrow="]'
+  - source_id: seed-motor-oil
+    name: Motor Oil
+    category: employer
+    sector: energy
+    base_url: https://www.moh.gr/
+    career_url: https://careers.moh.gr/go/All-Careers/8731802/
+    collection_method: Public SAP SuccessFactors job tiles
+    adapter: html
+    priority: 94
+    enabled: true
+    schedule: energy_environment
+    access_policy: approved_public
+    allowed_hosts: [careers.moh.gr]
+    notes: Public English careers category uses its own public job tile continuation endpoint and detail pages.
+    options:
+      employer: Motor Oil
+      official_career_url: https://careers.moh.gr/
+      entry_selector: 'li.job-tile[data-row-index]'
+      link_selector: '.sub-section-desktop a.jobTitle-link'
+      title_selector: '.sub-section-desktop a.jobTitle-link'
+      company_selector: '.sub-section-desktop .section-field.customfield1 > div'
+      location_selector: '.sub-section-desktop .section-field.location > div'
+      location_country_pattern: ',\s*([A-Z]{2})(?=\s*(?:,|$))'
+      publication_selector: '.sub-section-desktop .section-field.date > div'
+      publication_format: '%d %b %Y'
+      detail_description_selector: '[itemprop="description"]'
+      detail_application_selector: 'a[href*="/talentcommunity/apply/"]'
+      sap_tile_endpoint: '/tile-search-results/category/8731802/'
+  - source_id: seed-hellenic-energy-exchange
+    name: Hellenic Energy Exchange
+    category: employer
+    sector: energy
+    base_url: https://career.enexgroup.gr/
+    career_url: https://career.enexgroup.gr/jobs.rss
+    collection_method: Teamtailor employer-published RSS
+    adapter: teamtailor
+    priority: 91
+    enabled: true
+    schedule: energy_environment
+    access_policy: approved_public
+    allowed_hosts: [career.enexgroup.gr]
+    notes: The RSS feed is linked from the public job board. Empty feed is a valid result.
+    options:
+      employer: Hellenic Energy Exchange
+      official_career_url: https://career.enexgroup.gr/jobs
+  - source_id: seed-careernet-gr
+    name: CareerNet.gr
+    category: recruiter
+    sector: general
+    base_url: https://www.careernet.gr/
+    career_url: https://www.careernet.gr/aggelies/all
+    collection_method: Public date-ordered job adverts
+    adapter: html
+    priority: 98
+    enabled: true
+    schedule: priority_sources
+    access_policy: approved_public
+    allowed_hosts: [www.careernet.gr]
+    notes: Searches the recent chronological pages. Resolve Greek relative dates against the publisher HTTP date.
+    options:
+      employer: CareerNet.gr
+      official_career_url: https://www.careernet.gr/aggelies/all
+      entry_selector: 'article.col-xs-12:has(h2.aggelia-title)'
+      link_selector: 'header a[href^="/aggelia/"]'
+      title_selector: h2.aggelia-title
+      company_selector: '.info-list .meta-title'
+      location_selector: '.info-list .meta-location'
+      description_selector: 'section.par-block > p'
+      publication_selector: '.info-list .meta-date'
+      publication_relative_greek: true
+      chronological_lookback_days: 4
+      next_selector: 'ul.pagination a:has(span.glyphicon-forward)'
+      max_pages: 24
   - source_id: anthropic-board
     name: Anthropic careers via Greenhouse
     category: employer

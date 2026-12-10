@@ -1,8 +1,10 @@
 import gzip
+from datetime import datetime
 from pathlib import Path
 
 import httpx
 import pytest
+from bs4 import BeautifulSoup
 
 from app.config import Settings, SourceSpec
 from app.ranking import GREECE_BASED, geography
@@ -11,6 +13,38 @@ from collectors.ats import parse_posting, personio_postings
 from collectors.http import CollectionError, PublicHTTP, retry_delay
 from collectors.parsing import structured
 from collectors.registry import ADAPTERS
+from collectors.web import listing_date, sap_tile_next
+
+
+def test_greek_relative_posting_date_uses_publisher_day():
+    tag = BeautifulSoup('<li class="posted">Δημοσιεύθηκε πριν 2 ημέρες</li>', "lxml")
+    options = {"publication_selector": ".posted", "publication_relative_greek": True}
+    assert listing_date(tag, options) is None
+    assert listing_date(tag, options, "Thu, 10 Dec 2026 22:30:00 GMT") == datetime(2026, 12, 8, 22)
+
+
+def test_public_sap_tile_segments_validate_indices_and_expected_count():
+    base = "https://jobs.example.com"
+    endpoint = "/tile-search-results/category/partner/"
+    response = httpx.Response(
+        200,
+        request=httpx.Request("GET", base + "/go/partner/"),
+        text=(
+            '<span id="tile-search-results-label">Showing 1 to 1 of 2 Jobs</span>'
+            '<li class="job-tile" data-row-index="1"></li>'
+        ),
+    )
+    next_page, offset, total = sap_tile_next(response, endpoint, 0, None)
+    assert next_page is not None
+    assert httpx.URL(next_page).params["startrow"] == "1"
+    with pytest.raises(ValueError, match="expected result rows"):
+        sap_tile_next(response, endpoint, offset, total)
+    next_response = httpx.Response(
+        200,
+        request=httpx.Request("GET", next_page),
+        text='<li class="job-tile" data-row-index="2"></li>',
+    )
+    assert sap_tile_next(next_response, endpoint, offset, total) == (None, 2, 2)
 
 
 @pytest.fixture

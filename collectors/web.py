@@ -1,5 +1,7 @@
 import asyncio
-from datetime import datetime
+import re
+from datetime import UTC, datetime, time, timedelta
+from email.utils import parsedate_to_datetime
 from urllib.parse import urljoin, urlsplit
 from zoneinfo import ZoneInfo
 
@@ -11,17 +13,32 @@ from pydantic import ValidationError
 from soupsieve import SelectorSyntaxError
 
 from app.config import SourceSpec
+from app.db import utcnow
 from collectors.ats import personio_postings
 from collectors.base_collector import Collected, Posting, date_value
 from collectors.http import CollectionError, PublicHTTP
 from collectors.parsing import clean, general_application, structured
 
 
-def listing_date(entry: Tag, options: dict) -> datetime | None:
+def listing_date(entry: Tag, options: dict, response_date: str | None = None) -> datetime | None:
     selector = options.get("publication_selector")
     if not selector or (label := entry.select_one(selector)) is None:
         return None
     value = str(label.get("datetime") or label.get("content") or label.get_text(" ", strip=True))
+    if options.get("publication_relative_greek"):
+        if not response_date:
+            return None
+        athens = ZoneInfo("Europe/Athens")
+        try:
+            page_day = parsedate_to_datetime(response_date).astimezone(athens).date()
+        except (ValueError, TypeError, OverflowError):
+            return None
+        ago = re.fullmatch(r"Δημοσιεύθηκε (?:σήμερα|χθες|πριν ([0-9]{1,4}) ημέρες)", value)
+        if not ago:
+            return None
+        days = int(ago[1]) if ago[1] else int(value.endswith("χθες"))
+        start = datetime.combine(page_day - timedelta(days=days), time.min, athens)
+        return start.astimezone(UTC).replace(tzinfo=None)
     if options.get("publication_day_month"):
         today = datetime.now(ZoneInfo("Europe/Athens")).date()
         try:
@@ -37,6 +54,28 @@ def listing_date(entry: Tag, options: dict) -> datetime | None:
     return date_value(value)
 
 
+def sap_tile_next(
+    response: httpx.Response, endpoint: str, offset: int, total: int | None
+) -> tuple[str | None, int, int]:
+    # The publisher exposes the result count and renders the same tile markup on each page.
+    soup = BeautifulSoup(response.text, "lxml")
+    if total is None:
+        label = soup.select_one("#tile-search-results-label")
+        count = re.search(r"\bof ([0-9]+) Jobs\b", label.get_text(" ", strip=True)) if label else None
+        if not count:
+            raise ValueError("SAP job tile pagination is missing its advertised result count")
+        total = int(count[1])
+    rows = soup.select("li.job-tile[data-row-index]")
+    indices = [int(str(row["data-row-index"])) for row in rows]
+    if indices != list(range(offset + 1, offset + 1 + len(rows))) or (not rows and offset < total):
+        raise ValueError("SAP tile response did not contain the expected result rows")
+    offset += len(rows)
+    if offset >= total:
+        return None, offset, total
+    url = httpx.URL(str(response.url)).join(endpoint)
+    return str(url.copy_merge_params({"q": "", "startrow": offset})), offset, total
+
+
 class WebCollector:
     async def validate(self, client: PublicHTTP, source: SourceSpec) -> Collected:
         return await self.collect(client, source)
@@ -48,6 +87,9 @@ class WebCollector:
         url: str | None = source.career_url
         opts = source.options
         page_limit = min(100, max(1, int(opts.get("max_pages", 10))))
+        lookback = opts.get("chronological_lookback_days")
+        earliest = utcnow() - timedelta(days=lookback) if lookback else None
+        tile_offset, tile_total = 0, None
         seen: set[str] = set()
         for count in range(page_limit):
             if not url:
@@ -62,12 +104,25 @@ class WebCollector:
                 result.pages += 1
                 first_posting = len(result.postings)
                 url = self.parse(response, source, result, count)
-                if opts.get("detail_publication_selector"):
+                if endpoint := opts.get("sap_tile_endpoint"):
+                    url, tile_offset, tile_total = sap_tile_next(
+                        response, endpoint, tile_offset, tile_total
+                    )
+                page_postings = result.postings[first_posting:]
+                if (
+                    earliest
+                    and page_postings
+                    and all(job.published_at and job.published_at < earliest for job in page_postings)
+                ):
+                    result.skipped += len(page_postings)
+                    del result.postings[first_posting:]
+                    return result
+                if any(
+                    opts.get(f"detail_{field}_selector")
+                    for field in ("publication", "location", "description", "application")
+                ):
                     failures = await asyncio.gather(
-                        *(
-                            self.enrich_listing(client, source, job)
-                            for job in result.postings[first_posting:]
-                        )
+                        *(self.enrich_listing(client, source, job) for job in page_postings)
                     )
                     failed = sum(failures)
                     if failed:
@@ -119,6 +174,7 @@ class WebCollector:
                             }
                         )
                     else:
+                        published = row.get("published_parsed")
                         result.postings.append(
                             Posting(
                                 title=row.title,
@@ -126,8 +182,11 @@ class WebCollector:
                                 url=urljoin(base, row.link),
                                 description=clean(row.get("summary")),
                                 requisition=row.get("id"),
-                                location=row.get("location"),
+                                location=row.get("location") or row.get("tt_location"),
                                 arrangement=row.get("remote"),
+                                published_at=datetime(*published[:6])
+                                if published
+                                else date_value(row.get("published")),
                                 evidence=dict(row),
                             )
                         )
@@ -217,6 +276,11 @@ class WebCollector:
                             if opts.get("description_selector")
                             else None
                         )
+                        location_text = location.get_text(" ", strip=True) if location else None
+                        country = None
+                        if location_text and (pattern := opts.get("location_country_pattern")):
+                            if match := re.search(pattern, location_text):
+                                country = match[1]
                         result.postings.append(
                             Posting(
                                 company=employer.get_text(" ", strip=True)
@@ -224,9 +288,10 @@ class WebCollector:
                                 else opts["employer"],
                                 title=title,
                                 url=url,
-                                location=location.get_text(" ", strip=True) if location else None,
+                                location=location_text,
+                                country=country,
                                 description=description.get_text(" ", strip=True) if description else "",
-                                published_at=listing_date(entry, opts),
+                                published_at=listing_date(entry, opts, response.headers.get("date")),
                                 evidence={"text": title, "listing_url": base},
                             )
                         )
@@ -265,9 +330,25 @@ class WebCollector:
             description = soup.select_one(selector)
             if description:
                 posting.description = description.get_text(" ", strip=True)
-        posting.published_at = listing_date(
-            soup, {"publication_selector": opts["detail_publication_selector"]}
-        )
+        if selector := opts.get("detail_application_selector"):
+            link = soup.select_one(selector)
+            if link and link.get("href"):
+                application_url = urljoin(str(response.url), str(link["href"]))
+                try:
+                    client.destination(application_url, source)
+                except CollectionError:
+                    return 1
+                posting.application_url = application_url
+        if selector := opts.get("detail_publication_selector"):
+            published = listing_date(
+                soup,
+                {
+                    "publication_selector": selector,
+                    "publication_format": opts.get("detail_publication_format"),
+                },
+            )
+            if published:
+                posting.published_at = published
         return 0
 
     async def detail(self, client: PublicHTTP, source: SourceSpec, url: str) -> Posting | None:

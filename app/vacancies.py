@@ -1,20 +1,23 @@
 import hashlib
 import json
+import re
+from collections import defaultdict
 from datetime import datetime
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from rapidfuzz import fuzz
-from sqlalchemy import or_, select
+from sqlalchemy import or_, select, update
 from sqlalchemy.orm import Session
 
 from app.config import SourceSpec
 from app.db import utcnow
-from app.models import Match, Observation, Source, Vacancy, VacancyHistory
+from app.models import Application, Match, Observation, Source, Vacancy, VacancyHistory
 from app.ranking import GREECE_BASED, geography, normalize_salary, rank, title_key
 from app.registry import employer_for, normalize
 from collectors.base_collector import Posting
 
 ARCHIVED_VACANCY_STATUSES = ("superseded", "general_application")
+CAREERNET_PATHS = {"www.careernet.gr": "aggelia", "marine.careernet.gr": "job"}
 
 
 def profile_match_filter():
@@ -56,11 +59,20 @@ def authority(category: str) -> int:
     return 1
 
 
+def careernet_ad_id(url: str) -> str | None:
+    parts = urlsplit(url)
+    if prefix := CAREERNET_PATHS.get(parts.hostname or ""):
+        if match := re.match(rf"^/{prefix}/([0-9]+)(?:/|$)", parts.path):
+            return match[1]
+    return None
+
+
 def find_duplicate(
     session: Session, employer_id: int, posting: Posting, source: SourceSpec, description_hash: str
 ) -> Vacancy | None:
     title = title_key(posting.title)
     aliases = {canonical(posting.url), canonical(posting.application_url or posting.url)}
+    publisher_ad = careernet_ad_id(posting.url)
     candidates = session.scalars(
         select(Vacancy).where(
             Vacancy.employer_id == employer_id, Vacancy.status.not_in(ARCHIVED_VACANCY_STATUSES)
@@ -68,6 +80,10 @@ def find_duplicate(
     ).all()
     fuzzy = []
     for existing in candidates:
+        if publisher_ad and (existing_ad := careernet_ad_id(existing.source_url)):
+            if publisher_ad == existing_ad:
+                return existing
+            continue
         same_source = existing.source_id == source.source_id
         existing_source = session.get(Source, existing.source_id)
         shared_ats = bool(
@@ -196,6 +212,12 @@ def ingest(
         or existing_source is None
         or vacancy.source_id == spec.source_id
         or (authority(spec.category) > authority(existing_source.category))
+        or (
+            spec.sector == "maritime"
+            and existing_source.sector == "general"
+            and (publisher_ad := careernet_ad_id(posting.url))
+            and publisher_ad == careernet_ad_id(vacancy.source_url)
+        )
     )
     changes: dict = {}
     if replace:
@@ -292,6 +314,59 @@ def ingest(
     if event != "unchanged":
         session.add(VacancyHistory(vacancy_id=vacancy.id, event=event, changes=changes, at=now))
     return vacancy, event
+
+
+def reconcile_careernet_vacancies(session: Session) -> int:
+    groups: dict[tuple[int, str], list[Vacancy]] = defaultdict(list)
+    for vacancy in session.scalars(
+        select(Vacancy).where(
+            Vacancy.source_id.in_(("seed-careernet-gr", "marine-careernet-jobs")),
+            Vacancy.eligibility == GREECE_BASED,
+            Vacancy.status == "active",
+        )
+    ):
+        if publisher_ad := careernet_ad_id(vacancy.source_url):
+            groups[(vacancy.employer_id, publisher_ad)].append(vacancy)
+    tracked = set(session.scalars(select(Application.vacancy_id)))
+    merged = 0
+    for vacancies in groups.values():
+        if len(vacancies) < 2 or sum(row.id in tracked for row in vacancies) > 1:
+            continue
+        primary = min(
+            vacancies, key=lambda row: (row.id not in tracked, row.industry != "maritime", row.id)
+        )
+        for duplicate in vacancies:
+            if duplicate.id == primary.id:
+                continue
+            now = utcnow()
+            session.execute(
+                update(Observation)
+                .where(Observation.vacancy_id == duplicate.id)
+                .values(vacancy_id=primary.id)
+            )
+            duplicate.status = "superseded"
+            duplicate.updated_at = now
+            primary.previously_reported |= duplicate.previously_reported
+            primary.first_seen = min(primary.first_seen, duplicate.first_seen)
+            primary.last_seen = max(primary.last_seen, duplicate.last_seen)
+            session.add_all(
+                [
+                    VacancyHistory(
+                        vacancy_id=duplicate.id,
+                        event="superseded",
+                        changes={"primary_vacancy_id": primary.id},
+                        at=now,
+                    ),
+                    VacancyHistory(
+                        vacancy_id=primary.id,
+                        event="duplicate_advertisement",
+                        changes={"duplicate_vacancy_id": duplicate.id},
+                        at=now,
+                    ),
+                ]
+            )
+            merged += 1
+    return merged
 
 
 def rescore(session: Session, profile: dict) -> int:

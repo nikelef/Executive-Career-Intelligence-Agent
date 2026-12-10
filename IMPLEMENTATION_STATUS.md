@@ -1,5 +1,24 @@
 # ECIA implementation status
 
+## Careers source onboarding and weekly discovery on 10 December 2026
+
+The first onboarding pass reviewed 30 existing careers links. Four feeds passed live validation and were enabled on their existing registry records. The registry stayed at 1,254 entries. The other reviewed pages include undated listings, general forms, links to external networks, and sources whose access restrictions prevented automated collection.
+
+| Enabled source | Greece-based postings on live validation | Public evidence |
+|---|---:|---|
+| CareerNet Greece | 102 | Ten chronological listing pages and direct job description links. Relative publication dates use the publisher's response date. |
+| Motor Oil | 73 | Six pages of SAP job tiles with published dates, public job descriptions and application links. |
+| Hellenic Cables | 11 | Public SAP listing rows and individual descriptions. Location checks excluded four overseas postings. |
+| Hellenic Energy Exchange | 0 | Employer-published Teamtailor RSS feed responded successfully with no vacancies. |
+
+CareerNet validation covered the recent listing pages. The Motor Oil and Hellenic Cables totals include older postings. The shortlist still requires recent publication evidence, current active evidence and candidate relevance. The ICEYE Ashby endpoint returned an authentication restriction for robots.txt. The METLEN RSS and Archirodon API endpoints were disallowed by robots.txt.
+
+Full dashboard search 18 completed 31 of 33 configured sources. Two remained access-restricted, and 1,221 registry entries were skipped. The new sources initially inserted 186 Greece-based records. A shared CareerNet publisher job ID identified 46 duplicates across the Greek and maritime boards. ECIA consolidated those records and retained both source observations. The rebuilt report contained 11 active Greece-based profile matches in the rolling 72-hour window.
+
+Weekly careers discovery has its own checkpoint and a queue of 46 reviewed homepage URLs. The first batch attempted 20 homepages. Nine produced candidate careers links, ten produced no link and one was inaccessible. Candidate links are visible in **Source Coverage → Weekly careers leads**. They do not count as vacancy collections and remain pending review. The scheduler checks up to 20 eligible homepages every seven days, using the oldest check date first and a 42-day recheck interval. The next batch will prioritise the remaining unchecked reviewed websites.
+
+The test suite passed 120 tests. Ruff and mypy passed. Windows startup, the Streamlit search button and the weekly careers leads filter were checked against the local live database.
+
 ## Daily search and three-day reporting on 10 December 2026
 
 The Windows scheduler starts one full-register search every 24 hours while ECIA is running. Executive Overview has a **Search now** button and displays the most recent full search. The explorer, exports and executive report show Greece-based profile matches with a publisher date in the preceding 72 hours and recent active listing evidence. Older, undated and closed postings remain in the database.

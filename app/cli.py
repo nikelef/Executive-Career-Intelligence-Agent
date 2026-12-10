@@ -5,6 +5,7 @@ import logging
 import sqlite3
 from contextlib import closing
 from pathlib import Path
+from uuid import uuid4
 
 from alembic import command
 from alembic.config import Config
@@ -12,18 +13,19 @@ from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
 
 from agents.service import TASKS, analyse
+from app.career_discovery import discover_career_pages
 from app.config import ROOT, Settings
 from app.db import engine_for
 from app.mail import MAX_MESSAGE, authorized_mail
 from app.models import Employer, Execution, Match, SearchRun, Source, Vacancy
 from app.operations import scheduler, store_alerts
-from app.orchestration import enqueue, reverify, run_collection
+from app.orchestration import acquire, enqueue, release, reverify, run_collection
 from app.profile import get_profile, import_profile
 from app.ranking import GREECE_BASED
 from app.registry import import_registry
 from app.reporting import export_table, generate, source_rows, summary
 from app.source_websites import import_website_snapshot, resolve_websites, save_website_snapshot
-from app.vacancies import ARCHIVED_VACANCY_STATUSES, rescore
+from app.vacancies import ARCHIVED_VACANCY_STATUSES, reconcile_careernet_vacancies, rescore
 
 
 def migrate(engine: Engine) -> None:
@@ -80,6 +82,8 @@ def parser() -> argparse.ArgumentParser:
         "--output", type=Path, default=ROOT / "data" / "exports" / "source-websites.csv"
     )
     websites.add_argument("--save-snapshot", action="store_true")
+    commands.add_parser("discover-careers")
+    commands.add_parser("reconcile-careernet")
     for name in ("collect", "validate"):
         collect = commands.add_parser(name)
         collect.add_argument("--source")
@@ -164,6 +168,21 @@ def main() -> None:
         print(args.output)
     elif args.command in {"collect", "validate"}:
         collection_command(args, settings, engine)
+    elif args.command == "discover-careers":
+        discovery = asyncio.run(discover_career_pages(engine, settings))
+        print(
+            json.dumps(discovery, indent=2) if discovery is not None else "Careers discovery is running."
+        )
+    elif args.command == "reconcile-careernet":
+        owner = uuid4().hex
+        if not acquire(engine, "collection", owner):
+            raise SystemExit("A vacancy collection is running. Try again after it completes.")
+        try:
+            with Session(engine) as session, session.begin():
+                merged = reconcile_careernet_vacancies(session)
+            print(f"CareerNet duplicate records consolidated: {merged}")
+        finally:
+            release(engine, "collection", owner)
     elif args.command == "scheduler":
         asyncio.run(scheduler(engine, settings, args.once))
     elif args.command == "verify":

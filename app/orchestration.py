@@ -141,6 +141,8 @@ def registry_skip(run_id: int, source: Source) -> Execution:
         reason = "Collection disabled in source settings"
     elif research.get("careers_page"):
         reason = "Careers link recorded. Collector and access policy need review"
+    elif (options.get("career_discovery") or {}).get("leads"):
+        reason = "Weekly discovery found a careers lead awaiting review"
     elif source.settings.get("base_url"):
         reason = "Website recorded. Find and review a vacancy listing"
     else:

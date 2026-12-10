@@ -7,6 +7,7 @@ import pytest
 from sqlalchemy import inspect, select
 from sqlalchemy.orm import Session
 
+from app import vacancies
 from app.cli import migrate, sqlite_backup
 from app.config import Settings, SourceSpec
 from app.db import engine_for, utcnow
@@ -101,6 +102,75 @@ def test_dedup_and_distinct_requisitions(session, source):
     )
     assert duplicate.id == first.id and event == "duplicate_advertisement"
     assert len(session.scalars(select(Observation)).all()) == 3
+
+
+def test_careernet_boards_share_publisher_ids_and_keep_distinct_ads(session):
+    general = SourceSpec(source_id="seed-careernet-gr", name="CareerNet", category="recruiter")
+    maritime = SourceSpec(
+        source_id="marine-careernet-jobs",
+        name="Marine CareerNet",
+        category="recruiter",
+        sector="maritime",
+    )
+    save_source(session, general)
+    save_source(session, maritime)
+    first, _ = ingest(
+        session,
+        posting(url="https://www.careernet.gr/aggelia/100/director", requisition=None, location="Αθήνα"),
+        general,
+        {},
+    )
+    second, _ = ingest(
+        session,
+        posting(url="https://marine.careernet.gr/job/100/director", requisition=None),
+        maritime,
+        {},
+    )
+    distinct, event = ingest(
+        session,
+        posting(url="https://marine.careernet.gr/job/101/director", requisition=None),
+        maritime,
+        {},
+    )
+    assert first.id == second.id and second.industry == "maritime"
+    assert distinct.id != first.id and event == "new"
+    assert len(session.scalars(select(Observation).where(Observation.vacancy_id == first.id)).all()) == 2
+
+
+def test_careernet_reconciliation_preserves_the_tracked_vacancy_and_observations(session, monkeypatch):
+    mirror = SourceSpec(source_id="seed-careernet-gr", name="CareerNet", category="recruiter")
+    original = SourceSpec(
+        source_id="marine-careernet-jobs",
+        name="Marine CareerNet",
+        category="recruiter",
+        sector="maritime",
+    )
+    save_source(session, mirror)
+    save_source(session, original)
+    with monkeypatch.context() as legacy:
+        legacy.setattr(vacancies, "careernet_ad_id", lambda _: None)
+        first, _ = ingest(
+            session,
+            posting(url="https://marine.careernet.gr/job/100/director", requisition=None),
+            original,
+            {},
+        )
+        tracked, _ = ingest(
+            session,
+            posting(
+                url="https://www.careernet.gr/aggelia/100/director", requisition=None, location="Αθήνα"
+            ),
+            mirror,
+            {},
+        )
+    record_application(session, tracked.id, "interested", "Kept on the original vacancy")
+
+    assert vacancies.reconcile_careernet_vacancies(session) == 1
+    assert vacancies.reconcile_careernet_vacancies(session) == 0
+    assert first.status == "superseded" and tracked.application_status == "interested"
+    assert (
+        len(session.scalars(select(Observation).where(Observation.vacancy_id == tracked.id)).all()) == 2
+    )
 
 
 def test_same_employer_board_url_tracks_a_corrected_company(session, source):
@@ -354,8 +424,10 @@ async def test_full_registry_run_audits_source_that_cannot_be_searched(
 
 async def test_worker_starts_full_registry_search_every_24_hours(engine, session, source, monkeypatch):
     from app import operations
+    from app.models import ScheduledAction
 
     now = utcnow()
+    discovery_runs = []
     monkeypatch.setattr(operations, "utcnow", lambda: now)
 
     async def finish_queued_run(engine, settings):
@@ -367,8 +439,14 @@ async def test_worker_starts_full_registry_search_every_24_hours(engine, session
     async def mock_verification(engine, settings):
         return 0
 
+    async def record_discovery(engine, settings):
+        discovery_runs.append(now)
+        with Session(engine) as db, db.begin():
+            db.merge(ScheduledAction(name=operations.DISCOVERY_ACTION, last_completed=now))
+
     monkeypatch.setattr(operations, "run_collection", finish_queued_run)
     monkeypatch.setattr(operations, "reverify", mock_verification)
+    monkeypatch.setattr(operations, "discover_career_pages", record_discovery)
     settings = Settings(notification_enabled=False)
     await operations.tick(engine, settings)
     now += timedelta(hours=23)
@@ -379,6 +457,11 @@ async def test_worker_starts_full_registry_search_every_24_hours(engine, session
     runs = session.scalars(select(SearchRun).order_by(SearchRun.id)).all()
     assert len(runs) == 2
     assert all(r.scope["mode"] == "daily_registry" and r.selected == [source.source_id] for r in runs)
+    assert len(discovery_runs) == 1
+    now += timedelta(days=6)
+    await operations.tick(engine, settings)
+    assert len(discovery_runs) == 2
+    assert discovery_runs[1] - discovery_runs[0] == timedelta(days=7)
 
 
 def test_registry_retires_helmepa_membership_queue(session):

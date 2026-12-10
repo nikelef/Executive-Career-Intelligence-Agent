@@ -36,7 +36,9 @@ def inspect_response(vacancy: Vacancy, response: httpx.Response) -> tuple[str, d
     if closed:
         return "expired", {**evidence, "reason": closed.group(0)}
     jobs, _ = structured(response.text, str(response.url), vacancy.company_name)
-    headings = {normalize(tag.get_text(" ", strip=True)) for tag in soup.select("h1, title")}
+    headings = {
+        normalize(tag.get_text(" ", strip=True)) for tag in soup.select("h1, title, [itemprop~=title]")
+    }
     title = normalize(vacancy.title)
     matched = [
         job

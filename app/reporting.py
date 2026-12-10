@@ -193,7 +193,9 @@ def source_rows(session: Session) -> list[dict]:
     for source in sources:
         company = source.settings.get("options", {}).get("employer")
         if company and source.settings.get("career_url"):
-            mapped_seeds.setdefault(f"seed-{slug(company)}", []).append(source.id)
+            seed_id = f"seed-{slug(company)}"
+            if seed_id != source.id:
+                mapped_seeds.setdefault(seed_id, []).append(source.id)
     relevant = dict(
         session.execute(
             select(Vacancy.source_id, func.count())
@@ -213,6 +215,8 @@ def source_rows(session: Session) -> list[dict]:
         links = mapped_seeds.get(source.id, [])
         options = source.settings.get("options", {})
         research = options.get("website_research") or {}
+        discovery = options.get("career_discovery") or {}
+        leads = discovery.get("leads") or []
         website = research.get("website_url") or source.settings.get("base_url")
         careers = research.get("careers_page") or options.get("official_career_url")
         if source.enabled:
@@ -250,6 +254,10 @@ def source_rows(session: Session) -> list[dict]:
                 "related_feed_ids": links,
                 "website_url": website,
                 "published_careers_page": careers,
+                "candidate_careers_url": leads[0]["url"] if leads else None,
+                "career_discovery_outcome": discovery.get("outcome"),
+                "career_discovery_checked_utc": discovery.get("checked_utc"),
+                "career_discovery_error": discovery.get("reason"),
                 "website_evidence_kind": research.get("kind"),
                 "website_evidence_url": research.get("evidence_url"),
                 "website_recorded_utc": research.get("recorded_utc"),

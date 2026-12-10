@@ -7,6 +7,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
+from app.career_discovery import DISCOVERY_ACTION, discover_career_pages
 from app.config import CONFIG, Settings, SourceSpec, load_yaml
 from app.db import utcnow
 from app.mail import parse_email
@@ -139,6 +140,7 @@ async def tick(engine: Engine, settings: Settings) -> None:
         await run_collection(engine, settings)
         with Session(engine) as session:
             previous_verification = last_action(session, "vacancy_reverification")
+            previous_discovery = last_action(session, DISCOVERY_ACTION)
         if (
             not previous_verification
             or previous_verification + interval("vacancy_reverification") <= utcnow()
@@ -146,6 +148,8 @@ async def tick(engine: Engine, settings: Settings) -> None:
             await reverify(engine, settings)
             with Session(engine) as session, session.begin():
                 session.merge(ScheduledAction(name="vacancy_reverification", last_completed=utcnow()))
+        if not previous_discovery or previous_discovery + interval(DISCOVERY_ACTION) <= utcnow():
+            await discover_career_pages(engine, settings)
         await alert_priority(engine, settings)
         zone = ZoneInfo(settings.timezone)
         local_now = datetime.now(zone)

@@ -104,6 +104,7 @@ def table(rows, *, key=None):
             "website": "Website",
             "website_url": "Website",
             "published_careers_page": "Published careers page",
+            "candidate_careers_url": "Careers lead to review",
             "website_evidence_url": "Website evidence",
         }.items()
         if name in frame
@@ -276,6 +277,7 @@ def source_coverage():
             "Website identified",
             "Needs website research",
             "Careers page identified",
+            "Weekly careers leads",
             "Needs careers URL",
             "Separately configured feed",
             "Not attempted",
@@ -291,6 +293,9 @@ def source_coverage():
         rows = [row for row in rows if row["id"].startswith("seed-") and not row.get("website_url")]
     elif filter_type == "Careers page identified":
         rows = [row for row in rows if row.get("published_careers_page")]
+    elif filter_type == "Weekly careers leads":
+        rows = [row for row in rows if row.get("candidate_careers_url") and not row["enabled"]]
+        st.caption("Links found on employer websites. Each needs a live listing check before activation.")
     elif filter_type == "Needs careers URL":
         rows = [
             row

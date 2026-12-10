@@ -1,0 +1,51 @@
+# Review each first-party homepage and its access terms before adding it here.
+# Discovery reads the listed URL and its robots policy and records links for review.
+batch_size: 20
+recheck_after_days: 42
+sites:
+  seed-capital-ship-management: https://www.capitalship.gr/
+  seed-capital-gas: https://www.capitalgas.gr/
+  seed-neda-maritime: https://nedamaritime.gr/
+  seed-centrofin: https://www.centrofin.gr/
+  seed-tsakos: https://www.tsakoshellas.gr/
+  seed-goldenport: https://www.goldenport.gr/
+  seed-chartworld: https://www.chartworld.gr/
+  seed-technava: https://www.technava.gr/
+  seed-marine-trust: https://www.marinetrust.gr/
+  seed-ancora: https://www.ancora.gr/
+  seed-akmon: https://akmonsa.gr/
+  seed-elfon: https://www.elfon.gr/
+  seed-hellenic-space-center: https://hsc.gov.gr/
+  seed-isd: https://www.isd.gr/
+  seed-desfa: https://desfa.gr/
+  seed-gastrade: https://www.gastrade.gr/
+  seed-elpedison-enerwave: https://www.enerwave.gr/
+  seed-aktor: https://aktor.gr/
+  seed-avax: https://avax.gr/
+  seed-skaramangas: https://skaramangas.gr/
+  seed-almi-marine: https://www.almimarine.gr/
+  seed-golden-union: https://www.goldenunion.gr/
+  seed-venergy: https://www.venergy.gr/
+  seed-united-maritime: https://www.unitedmaritime.gr/
+  seed-globus-maritime: https://www.globusmaritime.gr/
+  seed-eurodry: https://www.eurodry.gr/
+  seed-chalkis: https://www.chalkis-shipyards.gr/
+  seed-dalex: https://www.dalex.gr/
+  seed-seamar: https://www.seamar.gr/
+  seed-fast-ferries: https://fastferries.com.gr/
+  seed-demokritos: https://www.demokritos.gr/
+  seed-agroapps: https://www.agroapps.gr/
+  seed-etme: https://etme.gr/
+  seed-b-t-composites: https://btcomposites.gr/
+  seed-inttrust: https://www.inttrust.gr/
+  seed-epsilon-net: https://epsilonnet.gr/en/
+  seed-softone: https://entersoftone.gr/
+  seed-heron: https://www.heron.gr/
+  seed-kiefer: https://www.kiefer.gr/
+  seed-more: https://more-energy.gr/
+  seed-thalis: https://thalis-es.gr/
+  seed-mesogeos: https://mesogeos.gr/
+  seed-enviroplan: https://enviroplan.gr/
+  seed-sidenor: https://sidenor.gr/
+  seed-nrg: https://www.nrg.gr/el
+  seed-zenith: https://zenith.gr/

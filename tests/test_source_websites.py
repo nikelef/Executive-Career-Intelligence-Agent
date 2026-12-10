@@ -1,11 +1,85 @@
+from datetime import timedelta
+
 import httpx
 
+from app.career_discovery import careers_links, targets
 from app.config import SourceSpec
-from app.registry import save_source
+from app.db import utcnow
+from app.models import Source
+from app.registry import import_registry, save_source
 from app.reporting import source_rows
 from app.source_websites import WebsiteLead, apply_website, directory_leads, identity_key
 from collectors.base_collector import Collected
 from collectors.web import WebCollector
+
+
+def test_career_discovery_keeps_first_party_and_known_public_ats_leads():
+    html = """
+       <a href="/anthropino-dynamiko">Θέσεις εργασίας</a>
+       <iframe src="https://apply.workable.com/employer/"></iframe>
+       <a href="https://www.linkedin.com/company/employer/jobs">Careers</a>
+       <a href="http://127.0.0.1/jobs">Careers</a>
+       <a href="/docs/careers.pdf">Careers brochure</a>
+       <a href="#careers">Careers</a>
+    """
+    assert careers_links(html, "https://employer.example/") == [
+        {"url": "https://apply.workable.com/employer/", "label": "", "platform": "Workable"},
+        {
+            "url": "https://employer.example/anthropino-dynamiko",
+            "label": "Θέσεις εργασίας",
+            "platform": "Employer website",
+        },
+    ]
+
+
+def test_career_discovery_rotates_through_reviewed_seeds_without_enabling_them(session):
+    homepage = "https://employer.example/"
+    config = {
+        "batch_size": 1,
+        "recheck_after_days": 42,
+        "sites": {"seed-a": homepage, "seed-b": homepage, "seed-c": "https://different.example/"},
+    }
+    now = utcnow()
+    for source_id in config["sites"]:
+        seed = save_source(session, SourceSpec(source_id=source_id, name=source_id))
+        apply_website(seed, WebsiteLead(source_id, homepage, homepage, source_id, "first_party"))
+    session.flush()
+    first = targets(session, config, now)
+    assert [row.source_id for row in first] == ["seed-a"]
+    first_source = session.get(Source, "seed-a")
+    assert first_source is not None
+    settings = first_source.settings
+    first_source.settings = {
+        **settings,
+        "options": {
+            **settings["options"],
+            "career_discovery": {"checked_utc": now.isoformat(), "outcome": "no_link_found"},
+        },
+    }
+    session.flush()
+    assert [row.source_id for row in targets(session, config, now)] == ["seed-b"]
+    assert [row.source_id for row in targets(session, config, now + timedelta(days=43))] == ["seed-b"]
+    assert not first_source.enabled
+
+
+def test_reviewed_feed_promotes_existing_seed_and_preserves_its_evidence(session):
+    source_id = "seed-hellenic-cables"
+    homepage = "https://www.hellenic-cables.com/"
+    seed = save_source(session, SourceSpec(source_id=source_id, name="Hellenic Cables"))
+    apply_website(seed, WebsiteLead(seed.name, homepage, homepage, seed.name, "first_party"))
+    session.flush()
+    import_registry(session)
+
+    seed = session.get(Source, source_id)
+    assert seed is not None
+    assert seed.enabled and seed.adapter == "html"
+    assert seed.operational_at is None
+    assert seed.settings["options"]["website_research"]["evidence_url"] == homepage
+
+    saved = SourceSpec.model_validate(seed.settings).model_copy(update={"enabled": False})
+    save_source(session, saved)
+    import_registry(session)
+    assert not seed.enabled
 
 
 def test_directory_uses_an_unambiguous_named_website():

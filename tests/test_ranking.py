@@ -185,6 +185,26 @@ def test_profile_scope(title, expected):
     assert rank(posting, "greece_based", {}, {}).criteria["profile_relevant"] is expected
 
 
+@pytest.mark.parametrize(
+    ("title", "description", "expected"),
+    [
+        ("Deputy DPA / CSO", "A shipping company is recruiting for its Athens office.", True),
+        ("Deputy DPA and CSO", "Oversee fleet audits under the ISM Code.", True),
+        ("Deputy Designated Person Ashore", "", True),
+        ("Company Security Officer", "Monitor shipboard security under ISPS.", True),
+        ("Deputy DPA / CSO", "Oversee personal data privacy.", False),
+        ("Company Security Officer", "Oversee office building security.", False),
+        ("CSO", "A shipping company is expanding.", False),
+    ],
+)
+def test_maritime_safety_leadership_matches_with_role_evidence(title, description, expected):
+    posting = advertisement().model_copy(update={"title": title, "description": description})
+    result = rank(posting, "greece_based", {}, {})
+    assert result.criteria["profile_relevant"] is expected
+    if expected:
+        assert result.seniority == "senior"
+
+
 def test_overseas_site_assignment_is_held_even_if_the_office_is_in_greece():
     posting = advertisement(location="Piraeus, Greece", country="GR").model_copy(
         update={"title": "New Buildings Site Supervisor for China NB projects"}

@@ -1,5 +1,9 @@
 # ECIA implementation status
 
+## Maritime safety and compliance matching on 10 December 2026
+
+CareerNet and Marine CareerNet had both collected advertisement 76957 for Deputy DPA / CSO in Athens. The title filter missed the abbreviations. The matching rules now recognise the paired DPA and CSO title and Company Security Officer when the advert supplies maritime evidence. Designated Person Ashore also matches by its full title. Published date and Greece eligibility rules still apply. The live dashboard showed the rescored listing once. All 139 tests passed, along with lint, type, and schema checks.
+
 ## Matching jobs in Source Onboarding on 10 December 2026
 
 Source Onboarding opens with unique active Greece-based profile matches posted in the past 72 hours. The table shows the exact vacancy title and separate description and application links. Full registry retains source review and shows related matches for the selected source or its shared feed. The live Streamlit check confirmed 20 current matches and all 1,254 registry entries in the alternate view. All 132 tests passed, along with lint, type, and schema checks.

@@ -393,6 +393,7 @@ def rescore(session: Session, profile: dict) -> int:
         salary = normalize_salary(posting, profile.get("fx_rates"))
         result = rank(posting, eligibility, salary, profile)
         vacancy.match_score = result.score
+        vacancy.seniority = result.seniority
         vacancy.salary = salary
         vacancy.qualification_gaps = result.gaps
         session.merge(

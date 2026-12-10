@@ -263,6 +263,7 @@ def relevance_reason(
     *,
     priority: bool,
     senior: bool,
+    contextual_leadership: str | None,
     experience: list[str],
     projects: list[str],
     profile: dict,
@@ -282,6 +283,8 @@ def relevance_reason(
             for skill in item.get("skills", [])
         ):
             return None
+    if contextual_leadership:
+        return contextual_leadership
     if any(re.search(rf"\b(?:{pattern})\b", title) for pattern in focus["direct"]):
         return "Role aligns with an engineering or environmental specialism"
     if senior and any(
@@ -298,15 +301,25 @@ def rank(
 ) -> Rank:
     scoring = config or load_yaml(CONFIG / "scoring.yaml")
     title = title_key(posting.title)
-    text = normalize(f"{posting.title} {posting.description}")
-    priority = any(
-        re.search(rf"\b{re.escape(title_key(term))}\b", title) for term in title_config()["priority"]
-    )
-    excluded = any(
-        re.search(rf"\b{re.escape(normalize(term))}\b", title) for term in title_config()["excluded"]
+    description = normalize(posting.description)
+    text = f"{normalize(posting.title)} {description}"
+    focus = title_config()
+    priority = any(re.search(rf"\b{re.escape(title_key(term))}\b", title) for term in focus["priority"])
+    excluded = any(re.search(rf"\b{re.escape(normalize(term))}\b", title) for term in focus["excluded"])
+    job_context = f"{normalize(posting.company)} {description}"
+    contextual_leadership = next(
+        (
+            rule["reason"]
+            for rule in focus["profile_focus"].get("contextual_leadership", [])
+            if re.fullmatch(rule["title"], title) and re.search(rule["evidence"], job_context)
+        ),
+        None,
     )
     executive = bool(re.search(r"\b(?:director|vice president|chief|head of)\b", title))
-    managerial = bool(re.search(r"\b(?:manager|lead|team leader|supervisor|principal|staff)\b", title))
+    managerial = bool(
+        contextual_leadership
+        or re.search(r"\b(?:manager|lead|team leader|supervisor|principal|staff)\b", title)
+    )
     seniority = "executive" if executive else "senior" if managerial or priority else "unclassified"
     experience = skill_hits(profile.get("experience", []), text)
     projects = skill_hits(profile.get("independent_projects", []), text)
@@ -317,6 +330,7 @@ def rank(
             title,
             priority=priority,
             senior=executive or managerial,
+            contextual_leadership=contextual_leadership,
             experience=experience,
             projects=projects,
             profile=profile,

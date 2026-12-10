@@ -28,6 +28,7 @@ priority:
   - Head of Environmental Data Governance
   - Group HSQE Director
   - Group HSQE Manager
+  - Designated Person Ashore
   - HSE Director
   - EHS Director
   - Energy Director
@@ -86,6 +87,10 @@ profile_focus:
     - 'hydro plant supervisor|commissioning engineer|service engineer (?:propulsion|seals)|tactical communications product|μηχανικοσ ενεργειακων συστηματων'
   leadership_domains:
     - 'engineering|technical|programme|project|commissioning|operations|product support|transformation|ai|r d|asset performance'
+  contextual_leadership:
+    - title: '(?:deputy )?(?:dpa (?:and )?cso|cso (?:and )?dpa|company security officer)'
+      evidence: '\b(?:shipping company|ship management|bulk carriers?|container vessels?|ism|isps|maritime safety|shipboard security)\b'
+      reason: Shore-based maritime safety and compliance leadership
   requires_domain_evidence:
     - title: '\b(?:ciso|chief information security officer|head of (?:cybersecurity|cyber security|information security)|(?:cybersecurity|cyber security|information security) (?:director|manager|lead))\b'
       candidate_skill: '\b(?:cybersecurity|cyber security|information security|security operations|penetration testing|iso 27001|cism|cissp)\b'

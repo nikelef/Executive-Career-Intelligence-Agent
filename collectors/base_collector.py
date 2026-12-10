@@ -62,6 +62,7 @@ class Collected:
     pages: int = 0
     response_status: int | None = None
     partial_reason: str | None = None
+    listing_pages: dict[str, int] = field(default_factory=dict)
 
 
 class Collector(Protocol):

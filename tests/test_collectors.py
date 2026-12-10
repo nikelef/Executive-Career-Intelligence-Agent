@@ -9,6 +9,7 @@ from bs4 import BeautifulSoup
 
 from app.config import Settings, SourceSpec
 from app.ranking import GREECE_BASED, geography
+from app.vacancies import canonical
 from collectors import http as safe_http
 from collectors.ats import parse_posting, personio_postings
 from collectors.http import CollectionError, PublicHTTP, retry_delay
@@ -22,6 +23,16 @@ def test_greek_relative_posting_date_uses_publisher_day():
     options = {"publication_selector": ".posted", "publication_relative_greek": True}
     assert listing_date(tag, options) is None
     assert listing_date(tag, options, "Thu, 10 Dec 2026 22:30:00 GMT") == datetime(2026, 12, 8, 22)
+
+
+def test_greek_publisher_date_with_local_time_is_stored_in_utc():
+    tag = BeautifulSoup('<meta property="published" content="2026-07-14 08:15:00">', "lxml")
+    options = {
+        "publication_selector": 'meta[property="published"]',
+        "publication_format": "%Y-%m-%d %H:%M:%S",
+        "publication_timezone": "Europe/Athens",
+    }
+    assert listing_date(tag, options) == datetime(2026, 7, 14, 5, 15)
 
 
 def test_public_sap_tile_segments_validate_indices_and_expected_count():
@@ -130,6 +141,118 @@ async def test_invalid_selector_reports_a_source_parser_failure(policy, no_dns):
         with pytest.raises(CollectionError) as error:
             await ADAPTERS["html"].collect(client, source)
     assert error.value.outcome == "parser_failure"
+
+
+async def test_multiple_public_categories_keep_partial_failures_and_unique_vacancies(policy, no_dns):
+    source = policy.model_copy(
+        update={
+            "adapter": "html",
+            "career_url": "https://jobs.example.com/engineering",
+            "options": {
+                "employer": "Greek job board",
+                "entry_selector": "article",
+                "link_selector": "a",
+                "additional_listing_urls": [
+                    "https://jobs.example.com/maritime",
+                    "https://jobs.example.com/management",
+                ],
+            },
+        }
+    )
+
+    def handler(request):
+        if request.url.path == "/robots.txt":
+            return httpx.Response(404)
+        if request.url.path == "/management":
+            return httpx.Response(403)
+        listing = '<article><a href="/job/1">Fleet Technical Manager</a></article>'
+        if request.url.path == "/maritime":
+            listing += '<article><a href="/job/2">Environmental Director</a></article>'
+        return httpx.Response(200, text=listing)
+
+    async with PublicHTTP(Settings(http_retries=1), transport=httpx.MockTransport(handler)) as client:
+        result = await ADAPTERS["html"].collect(client, source)
+    assert result.pages == 2
+    assert result.partial_reason and "/management" in result.partial_reason
+    assert [job.title for job in result.postings] == [
+        "Fleet Technical Manager",
+        "Environmental Director",
+    ]
+
+
+async def test_teamtailor_follows_public_load_more_link(policy, no_dns):
+    source = policy.model_copy(
+        update={
+            "adapter": "html",
+            "career_url": "https://jobs.example.com/jobs",
+            "options": {
+                "employer": "Recruitment agency",
+                "entry_selector": "li",
+                "link_selector": "a",
+                "next_selector": "a#show_more_button[href]",
+                "teamtailor_pagination": True,
+            },
+        }
+    )
+    next_page = '<a id="show_more_button" href="/jobs/show_more?page=2">Show more</a>'
+
+    def handler(request):
+        if request.url.path == "/robots.txt":
+            return httpx.Response(404)
+        if request.url.path == "/jobs":
+            return httpx.Response(
+                200, text='<li><a href="/jobs/12345">Technical Director</a></li>' + next_page
+            )
+        return httpx.Response(
+            200,
+            text='<turbo-stream action="append" target="jobs_list_container"><template>'
+            '<li><a href="/jobs/23456">Programme Director</a></li></template></turbo-stream>'
+            '<turbo-stream action="update" target="show_more_button"><template></template></turbo-stream>',
+        )
+
+    async with PublicHTTP(Settings(http_retries=1), transport=httpx.MockTransport(handler)) as client:
+        result = await ADAPTERS["html"].collect(client, source)
+    assert result.partial_reason is None
+    assert result.pages == 2
+    assert [posting.title for posting in result.postings] == [
+        "Technical Director",
+        "Programme Director",
+    ]
+
+
+async def test_inline_descriptions_have_distinct_links_and_separate_applications(policy, no_dns):
+    source = policy.model_copy(
+        update={
+            "adapter": "html",
+            "options": {
+                "employer": "Maritime recruitment agency",
+                "entry_selector": "article",
+                "title_selector": "h2",
+                "link_selector": "a",
+                "description_selector": "p",
+                "inline_descriptions": True,
+            },
+        }
+    )
+
+    def handler(request):
+        if request.url.path == "/robots.txt":
+            return httpx.Response(404)
+        return httpx.Response(
+            200,
+            text="<article><h2>Fleet Technical Director</h2><p>Lead a dry fleet.</p>"
+            '<a href="/apply?job=dry">Apply</a></article>'
+            "<article><h2>Engineering Director</h2><p>Lead an engineering team.</p>"
+            '<a href="/apply?job=engineering">Apply</a></article>',
+        )
+
+    async with PublicHTTP(Settings(http_retries=1), transport=httpx.MockTransport(handler)) as client:
+        result = await ADAPTERS["html"].collect(client, source)
+    first, second = result.postings
+    assert first.description == "Lead a dry fleet."
+    assert first.application_url == "https://jobs.example.com/apply?job=dry"
+    assert first.published_at is None
+    assert canonical(first.url) != canonical(second.url)
 
 
 @pytest.mark.parametrize(

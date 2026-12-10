@@ -46,7 +46,7 @@ def canonical(url: str) -> str:
             parts.netloc.lower(),
             parts.path.rstrip("/") or "/",
             urlencode(sorted(query)),
-            "",
+            parts.fragment if parts.fragment.startswith(":~:text=") else "",
         )
     )
 

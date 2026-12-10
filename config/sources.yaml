@@ -191,17 +191,22 @@ sources:
     sector: general
     base_url: https://www.jobfind.gr/
     career_url: https://www.jobfind.gr/JobAds/Mixanikoi_Texnikoi/all/GR/Theseis_Ergasias
-    collection_method: Public engineering listings and job detail pages
+    collection_method: Public engineering, maritime, management and IT listings and job descriptions
     adapter: html
     priority: 94
     enabled: true
     schedule: priority_sources
     access_policy: approved_public
     allowed_hosts: [www.jobfind.gr]
-    notes: Nationwide engineering category. Collect recent dated cards and read their published structured job descriptions.
+    country: GR
+    notes: Nationwide categories published in Jobfind's own directory. Each category is paginated and audited separately within this source run.
     options:
       employer: Jobfind
       official_career_url: https://www.jobfind.gr/JobAds/Mixanikoi_Texnikoi/all/GR/Theseis_Ergasias
+      additional_listing_urls:
+        - https://www.jobfind.gr/JobAds/Nautilia/all/GR/Theseis_Ergasias
+        - https://www.jobfind.gr/JobAds/Stelexi_Epixeiriseon/all/GR/Theseis_Ergasias
+        - https://www.jobfind.gr/JobAds/Pliroforiki_Tilepikoinonies/all/GR/Theseis_Ergasias
       entry_selector: '.jobitem:has(a[href^="/JobAd/View/"])'
       title_selector: h3.title a
       link_selector: 'a[href^="/JobAd/View/"]'
@@ -214,6 +219,242 @@ sources:
       chronological_lookback_days: 4
       next_selector: 'a.gtnext[href]'
       max_pages: 28
+  - source_id: seed-tetrus-recruiting
+    name: Tetrus Recruiting
+    category: recruiter
+    sector: maritime
+    country: GR
+    base_url: https://www.tetrusrecruiting.com/
+    career_url: https://www.tetrusrecruiting.com/vacancies
+    collection_method: Public maritime recruiter vacancy descriptions and application links
+    adapter: html
+    priority: 98
+    enabled: true
+    schedule: priority_sources
+    access_policy: approved_public
+    allowed_hosts: [www.tetrusrecruiting.com]
+    notes: Descriptions share one public page. No advertisement dates were visible. Keep dates unknown.
+    options:
+      employer: Tetrus Recruiting
+      entry_selector: .job-card
+      title_selector: h2.job-title
+      link_selector: 'a.job-btn[href^="/apply?job="]'
+      description_selector: .job-body-content
+      location_selector: .job-meta > span:first-child
+      inline_descriptions: true
+  - source_id: seed-trenkwalder
+    name: Trenkwalder Greece
+    category: recruiter
+    sector: general
+    country: GR
+    base_url: https://gr.trenkwalder.com/
+    career_url: https://gr.trenkwalder.com/jobs
+    collection_method: Public Greek recruitment board with publication dates and job descriptions
+    adapter: html
+    priority: 98
+    enabled: true
+    schedule: priority_sources
+    access_policy: approved_public
+    allowed_hosts: [gr.trenkwalder.com]
+    notes: This is the Greek division's jobs board. The listing renders its complete advertised count with distinct dated job cards.
+    options:
+      employer: Trenkwalder Group Ελλάδα
+      entry_selector: 'div:has(> a.absolute[aria-label]):has(> h3.word_break)'
+      link_selector: 'h3 a[href]'
+      application_selector: 'a[href*="/application?jobId="]'
+      publication_selector: span.block_text_sm
+      publication_format: '%Y.%m.%d'
+      location_selector: 'span:has(path[d^="M14.5 10.016"]) > p'
+      detail_structured: true
+      detail_lookback_days: 4
+      empty_selector: 'h2.block_heading:-soup-contains("Βρήκαμε 0 πιθανές θέσεις")'
+  - source_id: kariera-recruitment-services-greece
+    name: Kariera Recruitment Services Greece
+    category: recruiter
+    sector: general
+    country: GR
+    base_url: https://greece.recruitment-services.karieragroup.com/
+    career_url: https://greece.recruitment-services.karieragroup.com/en-GB/jobs
+    collection_method: Public Kariera staffing board with paginated Teamtailor job listings and dated descriptions
+    adapter: html
+    priority: 99
+    enabled: true
+    schedule: priority_sources
+    access_policy: approved_public
+    allowed_hosts: [greece.recruitment-services.karieragroup.com]
+    notes: This covers the group's own staffing agency. The separate Kariera.gr marketplace retains its own access status.
+    options:
+      employer: Kariera.Recruitment Services Greece
+      entry_selector: li.block-grid-item
+      title_selector: 'a > span[title]'
+      link_selector: 'a[data-turbo="false"][href]'
+      next_selector: 'a[data-turbo-stream="true"][href*="/jobs/show_more?"]'
+      teamtailor_pagination: true
+      detail_structured: true
+      detail_application_selector: 'a[href$="/applications/new"]'
+      max_pages: 20
+  - source_id: seed-wherewework
+    name: WhereWeWork Greece
+    category: job_board
+    sector: general
+    country: GR
+    base_url: https://www.wherewework.gr/
+    career_url: https://www.wherewework.gr/el/theseis-ergasias
+    collection_method: Public Greek job board with dated cards and structured descriptions
+    adapter: html
+    priority: 97
+    enabled: true
+    schedule: priority_sources
+    access_policy: approved_public
+    allowed_hosts: [www.wherewework.gr]
+    notes: Includes syndicated advertisements. The public listing is sorted by relevance. Follow up to 40 pages and record the cap as partial coverage.
+    options:
+      employer: WhereWeWork Greece
+      entry_selector: '.jobs-item[data-job-item]'
+      title_selector: 'h4'
+      link_selector: 'a:has(> h4)'
+      company_selector: 'h5.text-dark'
+      location_selector: '.other-info-label:has(svg[aria-label="Location"]) > span'
+      publication_selector: 'a:has(> h4) > p.text-gray'
+      publication_format: '%d/%m/%Y'
+      detail_structured: true
+      detail_lookback_days: 3
+      max_pages: 40
+  - source_id: g4s-greece
+    name: G4S Greece
+    category: employer
+    sector: general
+    country: GR
+    base_url: https://greeceg4s.recruitee.com/
+    career_url: https://greeceg4s.recruitee.com/api/offers/
+    collection_method: Public Recruitee Careers Site offers API
+    adapter: recruitee
+    priority: 85
+    enabled: true
+    schedule: priority_sources
+    access_policy: approved_public
+    allowed_hosts: [greeceg4s.recruitee.com]
+    notes: Greek employer job feed confirmed against its published Recruitee careers page.
+    options:
+      employer: G4S Greece
+      official_career_url: https://greeceg4s.recruitee.com/
+  - source_id: seed-grs-recruitment
+    name: GRS Recruitment
+    category: recruiter
+    sector: maritime
+    country: GR
+    base_url: https://www.grsrecruitment.com/
+    career_url: https://www.grsrecruitment.com/vacancies/shipping-jobs/
+    collection_method: Public shipping recruitment list with separate job descriptions and application links
+    adapter: html
+    priority: 98
+    enabled: true
+    schedule: maritime_recruiters
+    access_policy: approved_public
+    allowed_hosts: [www.grsrecruitment.com, jobs.grsrecruitment.com]
+    notes: The publisher explicitly links its job-board host. The category also covers other countries. Eligibility comes from each job.
+    options:
+      employer: GRS Recruitment
+      entry_selector: 'div.vacancy:has(> a[title])'
+      link_selector: 'a:has(> h5)'
+      application_selector: '.ctas > a[href$="/apply.aspx"]'
+      publication_selector: '.meta li.date span'
+      publication_format: '%d %B %Y'
+      location_selector: '.meta li:nth-child(3) span'
+      description_selector: '.job-excerpt > div:first-child'
+      detail_structured: true
+      detail_lookback_days: 4
+  - source_id: seed-consortio
+    name: Consortio Recruitment
+    category: recruiter
+    sector: maritime
+    country: GR
+    base_url: https://www.consortiorg.com/
+    career_url: https://www.consortiorg.com/jobs/ship-management/greece/permanent
+    collection_method: Public permanent ship-management vacancies filtered to Greece
+    adapter: html
+    priority: 98
+    enabled: true
+    schedule: maritime_recruiters
+    access_policy: approved_public
+    allowed_hosts: [www.consortiorg.com]
+    notes: Read the public Greece ship-management search and vacancy details. Publication dates remain unknown when the recruiter provides none.
+    options:
+      employer: Consortio Recruitment
+      entry_selector: .vacList
+      link_selector: 'h2 > a[href]'
+      location_selector: '.strapline > span:last-of-type'
+      location_prefix: 'Town/City :'
+      description_selector: '.left > .content'
+      detail_description_selector: '#vac_detailsMainHolder .openSans'
+  - source_id: seed-dice-maritime
+    name: DICE Maritime
+    category: employer
+    sector: maritime
+    country: GR
+    base_url: https://dice-maritime.com/
+    career_url: https://dice-maritime.com/careers/
+    collection_method: Public shore-based vacancies and individual employer job descriptions
+    adapter: html
+    priority: 97
+    enabled: true
+    schedule: maritime_direct_employers
+    access_policy: approved_public
+    allowed_hosts: [dice-maritime.com]
+    notes: Collect only shore jobs. Joining dates and site-wide WordPress timestamps do not establish posting dates.
+    options:
+      employer: DICE Maritime
+      entry_selector: '.shore-posts-grid .news-item'
+      link_selector: 'h3.news-item-title > a[href]'
+      description_selector: .news-item-excerpt
+      detail_description_selector: '.entry-content'
+      detail_location_selector: '.entry-content p:has(> strong:-soup-contains("Location"))'
+  - source_id: seed-antal-international-athens
+    name: Antal International Athens
+    category: executive_search
+    sector: executive
+    country: GR
+    base_url: https://www.antal.com/
+    career_url: https://www.antal.com/recruitment/greece-athens-m
+    collection_method: Public live mandates published by the Marousi office
+    adapter: html
+    priority: 97
+    enabled: true
+    schedule: executive_recruiters
+    access_policy: approved_public
+    allowed_hosts: [www.antal.com]
+    notes: This covers the office's public Live Jobs section. The site's generic structured country and yearless dates cannot establish eligibility or exact publication date.
+    options:
+      employer: Antal International Athens
+      entry_selector: 'div.item:has(.card-location)'
+      title_selector: h5
+      link_selector: 'a[href^="/job-search/"]:not([href*="#"])'
+      location_selector: .card-location
+      description_selector: .card-content
+      detail_description_selector: 'section[class*="NewJobBody"]'
+      detail_application_selector: 'a[href="#job-application"]'
+  - source_id: ergasia-gr
+    name: Ergasia.gr
+    category: job_board
+    sector: general
+    country: GR
+    base_url: https://ergasia.gr/
+    career_url: >-
+      https://ergasia.gr/?feed=job_feed&sh_atts=featured_only:no|job_alerts_top:yes|job_filters:yes|job_filters_loc:yes|job_filters_loc_collapse:yes|job_filters_loc_view:input|job_filters_date:yes|job_filters_date_collapse:yes|job_filters_type:yes|job_filters_type_collapse:yes|job_filters_sector:yes|job_filters_sector_collapse:yes|job_top_search:yes|job_sort_by:yes|job_excerpt:20|job_order:DESC|job_orderby:DATE|job_pagination:yes|job_per_page:20|job_view:view-default|job_title_len:0|job_custom_fields_switch:no|job_deadline_switch:no|quick_apply_job:no|job_loc_listing:country,city
+    collection_method: Publisher-linked RSS feed and published job detail dates
+    adapter: rss
+    priority: 92
+    enabled: true
+    schedule: priority_sources
+    access_policy: approved_public
+    allowed_hosts: [ergasia.gr]
+    notes: This collection covers the rolling latest feed of 20 ads. Many are syndicated. The site's date refers to its own publication.
+    options:
+      employer: Ergasia.gr
+      official_career_url: https://ergasia.gr/aggelies-ergasias
+      detail_publication_selector: 'meta[property="og:article:published_time"][content]'
+      detail_publication_format: '%Y-%m-%d %H:%M:%S'
+      detail_publication_timezone: Europe/Athens
   - source_id: seed-hellenic-cables
     name: Hellenic Cables
     category: employer
@@ -291,6 +532,7 @@ sources:
     name: CareerNet.gr
     category: recruiter
     sector: general
+    country: GR
     base_url: https://www.careernet.gr/
     career_url: https://www.careernet.gr/aggelies/all
     collection_method: Public date-ordered job adverts
@@ -712,6 +954,7 @@ sources:
     name: Marine CareerNet advertised jobs
     category: recruiter
     sector: maritime
+    country: GR
     base_url: https://marine.careernet.gr/
     career_url: https://marine.careernet.gr/jobs
     collection_method: Public job listings
@@ -868,6 +1111,7 @@ sources:
     name: HRPartners public vacancies
     category: recruiter
     sector: executive
+    country: GR
     base_url: https://hrpartners.gr/
     career_url: https://hrpartners.gr/en/jobs/
     collection_method: Public job listing and job descriptions

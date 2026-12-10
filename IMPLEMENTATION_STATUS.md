@@ -1,5 +1,28 @@
 # ECIA implementation status
 
+## Greek job boards and recruiters on 10 December 2026
+
+Manual and scheduled full searches now put Greek career sites and recruiters first in the vacancy queue. Jobfind checked 15 pages across engineering, maritime, management and IT under one registry entry. It collected 261 Greece-based observations and added 61 distinct vacancies. Seven unavailable detail pages made the source partial. Two new Thessaloniki roles passed the profile and 72-hour filters. The dashboard links to their public descriptions.
+
+| Newly searched public route | Greece-based observations | Live outcome |
+|---|---:|---|
+| Kariera Recruitment Services Greece | 111 | Partial. All seven listing pages returned 127 ads. Seven job details could not be read. |
+| WhereWeWork Greece | 288 | Partial. The relevance-sorted listing reached the limit of 40 pages. |
+| Trenkwalder Greece | 14 | Complete |
+| Tetrus Recruiting | 10 | Complete. Individual descriptions are on one page with separate application links and no visible publication dates. |
+| G4S Greece | 28 | Complete |
+| Antal International Athens public mandates | 8 | Complete for the office's public Live Jobs section. The listing dates lack a year. |
+| Consortio Greek ship management | 8 | Complete. Dates remain unknown. |
+| GRS shipping recruitment | 1 | Complete |
+| DICE Maritime shore careers | 6 | Complete. Dates remain unknown. |
+| Ergasia.gr public feed | 20 | Complete for the published rolling feed of 20 ads. |
+
+Search 35 covered 1,264 registry entries. It completed 78 sources, logged three partial and two inaccessible collections, and checked 31 approved homepages separately. Search 36 completed the five additional Greek routes. Together the runs added 554 distinct Greece-based vacancy records. The registry now contains 1,265 entries, of which 88 are configured, 83 completed today and 1,177 remain outside daily vacancy collection. Full-register completion today is 6.56%. The database holds 51 validated employer records and seven operational adapter types.
+
+Streamlit showed 25 active Greece-based profile matches posted in the past 72 hours, including ten directly verified. The API checked the same Greece-only result set, both report formats were generated, and recorded AI cost was €0. The suite passed 160 tests along with Ruff, mypy and the Alembic schema check.
+
+Kariera.gr and Skywalker still need permitted routes. Adecco Greece's published search page is recorded for feed review. Its public HTML response does not carry vacancy results. The site uses a separate interactive search interface.
+
 ## Greece-based employer coverage expansion on 10 December 2026
 
 Fourteen additional employers completed live vacancy collection. Ten published feeds offered dated Greece-based posts. They were AGT Group, ALUMIL, GEP, LAS Solutions, Lavipharm, OB Streem, PRIORITY Quality Consultants, PwC Greece, STARK and Volton. Four official SmartCV boards supplied job titles, locations and vacancy links for AKTOR, AVAX, Kafkas and THEON. Their publication dates remain unknown. Generic CV submissions are excluded and the location is read separately from the department.

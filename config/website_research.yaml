@@ -130,7 +130,8 @@ direct:
     careers: "https://www.randstad.gr/en/jobs/our-current-vacancies/"
   seed-adecco:
     website: "https://www.adecco.com/en-gr/candidates"
-    evidence: "https://www.adecco.com/en-gr/candidates"
+    evidence: "https://www.adecco.com/en-gr/candidates/job"
+    careers: "https://www.adecco.com/en-gr/job-search"
   seed-skywalker:
     website: "https://www.skywalker.gr/en"
     evidence: "https://www.skywalker.gr/en"

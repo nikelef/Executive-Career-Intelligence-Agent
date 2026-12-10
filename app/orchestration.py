@@ -5,7 +5,7 @@ from datetime import timedelta
 from typing import cast
 from uuid import uuid4
 
-from sqlalchemy import Engine, and_, or_, select, update
+from sqlalchemy import Engine, and_, case, or_, select, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -129,9 +129,15 @@ def enqueue(
         query = query.where(Source.sector == sector)
     if due_only:
         query = query.where(or_(Source.next_due.is_(None), Source.next_due <= now))
+    greek = Source.settings["country"].as_string() == "GR"
+    greek_career_site = greek & Source.category.in_(("job_board", "recruiter", "executive_search"))
+    search_order = case((greek_career_site, 0), (greek, 1), else_=2)
     sources = session.scalars(
         query.order_by(
-            Source.enabled.desc(), Source.next_due.asc().nulls_first(), Source.priority.desc()
+            Source.enabled.desc(),
+            search_order,
+            Source.next_due.asc().nulls_first(),
+            Source.priority.desc(),
         )
     ).all()
     run = SearchRun(
@@ -269,6 +275,7 @@ def record_result(engine, execution_id, spec, result, data, redirects) -> None:
             item_count = sum(ingest_item(session, spec, item) for item in data.items)
             execution.stats = {
                 "pages": data.pages,
+                **({"listing_pages": data.listing_pages} if data.listing_pages else {}),
                 "rejected": data.rejected,
                 "skipped": data.skipped,
                 "postings_fetched": len(data.postings),

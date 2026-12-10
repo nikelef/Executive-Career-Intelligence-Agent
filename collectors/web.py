@@ -2,7 +2,7 @@ import asyncio
 import re
 from datetime import UTC, datetime, time, timedelta
 from email.utils import parsedate_to_datetime
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import quote, urljoin, urlsplit
 from zoneinfo import ZoneInfo
 
 import feedparser
@@ -50,7 +50,10 @@ def listing_date(entry: Tag, options: dict, response_date: str | None = None) ->
             return None
     if date_format := options.get("publication_format"):
         try:
-            return datetime.strptime(value, date_format)
+            published = datetime.strptime(value, date_format)
+            if timezone := options.get("publication_timezone"):
+                return published.replace(tzinfo=ZoneInfo(timezone)).astimezone(UTC).replace(tzinfo=None)
+            return published
         except ValueError:
             return None
     return date_value(value)
@@ -85,8 +88,46 @@ class WebCollector:
     async def collect(self, client: PublicHTTP, source: SourceSpec) -> Collected:
         if not source.career_url:
             raise CollectionError("configuration_missing", "Source requires a collection URL")
+        listings = list(
+            dict.fromkeys([source.career_url, *source.options.get("additional_listing_urls", [])])
+        )
+        if len(listings) == 1:
+            return await self.collect_listing(client, source, listings[0])
+
+        combined = Collected()
+        errors: list[CollectionError] = []
+        reasons: list[str] = []
+        unique_postings: dict[str, Posting] = {}
+        for listing in listings:
+            label = urlsplit(listing).path
+            combined.listing_pages[label] = 0
+            try:
+                result = await self.collect_listing(client, source, listing)
+            except CollectionError as exc:
+                errors.append(exc)
+                reasons.append(f"{label}: {exc}")
+                continue
+            if result.partial_reason:
+                reasons.append(f"{label}: {result.partial_reason}")
+            combined.listing_pages[label] = result.pages
+            for posting in result.postings:
+                previous = unique_postings.get(posting.url)
+                if previous is None or len(posting.description) > len(previous.description):
+                    unique_postings[posting.url] = posting
+            combined.items.extend(result.items)
+            combined.pages += result.pages
+            combined.rejected += result.rejected
+            combined.skipped += result.skipped
+            combined.response_status = result.response_status
+        if len(errors) == len(listings):
+            raise CollectionError(errors[0].outcome, "; ".join(reasons), errors[0].status)
+        combined.postings = list(unique_postings.values())
+        combined.partial_reason = "; ".join(reasons) or None
+        return combined
+
+    async def collect_listing(self, client: PublicHTTP, source: SourceSpec, listing: str) -> Collected:
         result = Collected()
-        url: str | None = source.career_url
+        url: str | None = listing
         opts = source.options
         page_limit = min(100, max(1, int(opts.get("max_pages", 10))))
         lookback = opts.get("chronological_lookback_days")
@@ -135,7 +176,8 @@ class WebCollector:
                     )
                     failed = sum(failures)
                     if failed:
-                        result.partial_reason = f"{failed} vacancy detail pages could not be read"
+                        reason = f"{failed} vacancy detail pages could not be read on page {count + 1}"
+                        result.partial_reason = "; ".join(filter(None, (result.partial_reason, reason)))
             except (
                 CollectionError,
                 SelectorSyntaxError,
@@ -147,10 +189,12 @@ class WebCollector:
                     if isinstance(exc, CollectionError):
                         raise
                     raise CollectionError("parser_failure", str(exc), result.response_status) from exc
-                result.partial_reason = str(exc)
+                result.partial_reason = "; ".join(filter(None, (result.partial_reason, str(exc))))
                 return result
         if url:
-            result.partial_reason = "Configured page cap reached"
+            result.partial_reason = "; ".join(
+                filter(None, (result.partial_reason, "Configured page cap reached"))
+            )
         return result
 
     def parse(
@@ -211,6 +255,12 @@ class WebCollector:
             ]
             return urljoin(base, next_links[0]) if next_links else None
         soup = BeautifulSoup(response.text, "lxml")
+        if opts.get("teamtailor_pagination") and soup.select_one("turbo-stream"):
+            streams = soup.select(
+                'turbo-stream[action="append"][target="jobs_list_container"] > template, '
+                'turbo-stream[action="update"][target="show_more_button"] > template'
+            )
+            soup = BeautifulSoup("".join(template.decode_contents() for template in streams), "lxml")
         if adapter == "directory":
             if not opts.get("entry_selector"):
                 raise ValueError("Directory requires a reviewed entry selector")
@@ -239,9 +289,10 @@ class WebCollector:
             postings, rejected = structured(response.text, base, opts.get("employer"))
             result.postings.extend(postings)
             result.rejected += rejected
-            if not postings and opts.get("entry_selector"):
+            entries = soup.select(opts["entry_selector"]) if opts.get("entry_selector") else []
+            if not postings:
                 seen_links = {posting.url for posting in result.postings}
-                for entry in soup.select(opts["entry_selector"]):
+                for entry in entries:
                     try:
                         link = (
                             entry.select_one(opts["link_selector"])
@@ -251,9 +302,6 @@ class WebCollector:
                         if link is None:
                             raise ValueError("Missing job link")
                         url = urljoin(base, str(link["href"]))
-                        if url in seen_links:
-                            result.skipped += 1
-                            continue
                         group = (
                             entry.find_parent(class_=opts["location_group_class"])
                             if opts.get("location_group_class")
@@ -275,6 +323,20 @@ class WebCollector:
                         if general_application(title):
                             result.skipped += 1
                             continue
+                        application_url = None
+                        requisition = None
+                        if opts.get("inline_descriptions"):
+                            application_url = url
+                            requisition = str(link["href"])
+                            # The page contains multiple distinct descriptions with no named anchors.
+                            url = f"{base}#:~:text={quote(title, safe='').replace('-', '%2D')}"
+                        elif (selector := opts.get("application_selector")) and (
+                            application := entry.select_one(selector)
+                        ) is not None:
+                            application_url = urljoin(base, str(application["href"]))
+                        if url in seen_links:
+                            result.skipped += 1
+                            continue
                         employer = (
                             entry.select_one(opts["company_selector"])
                             if opts.get("company_selector")
@@ -286,6 +348,8 @@ class WebCollector:
                             else None
                         )
                         location_text = location.get_text(" ", strip=True) if location else None
+                        if location_text and (prefix := opts.get("location_prefix")):
+                            location_text = location_text.removeprefix(prefix).strip() or None
                         if location_text and (separator := opts.get("location_separator")):
                             location_text = location_text.split(separator, 1)[0].strip() or None
                         country = None
@@ -299,6 +363,8 @@ class WebCollector:
                                 else opts["employer"],
                                 title=title,
                                 url=url,
+                                application_url=application_url,
+                                requisition=requisition,
                                 location=location_text,
                                 country=country,
                                 description=description.get_text(" ", strip=True) if description else "",
@@ -311,7 +377,7 @@ class WebCollector:
                         result.rejected += 1
             if (
                 not postings
-                and not result.postings
+                and not entries
                 and not (opts.get("empty_selector") and soup.select_one(opts["empty_selector"]))
             ):
                 raise ValueError("No structured postings or explicit empty-state evidence")
@@ -332,6 +398,7 @@ class WebCollector:
         except CollectionError:
             return 1
         opts = source.options
+        soup = BeautifulSoup(response.text, "lxml")
         if opts.get("detail_structured"):
             entries, _ = structured(response.text, str(response.url), posting.company)
             job = next(
@@ -345,12 +412,14 @@ class WebCollector:
             posting.location = job.location or posting.location
             posting.country = job.country or posting.country
             posting.arrangement = job.arrangement or posting.arrangement
+            posting.employment_type = job.employment_type or posting.employment_type
             posting.published_at = job.published_at or posting.published_at
             posting.closing_at = job.closing_at
             posting.salary = job.salary
+            posting.mandatory = job.mandatory
             posting.evidence = {**posting.evidence, **job.evidence}
-            return 0
-        soup = BeautifulSoup(response.text, "lxml")
+            if job.application_url:
+                posting.application_url = job.application_url
         if locator := opts.get("detail_location_selector"):
             location = soup.select_one(locator)
             if location:
@@ -374,6 +443,7 @@ class WebCollector:
                 {
                     "publication_selector": selector,
                     "publication_format": opts.get("detail_publication_format"),
+                    "publication_timezone": opts.get("detail_publication_timezone"),
                 },
             )
             if published:

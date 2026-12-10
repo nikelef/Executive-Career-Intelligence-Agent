@@ -24,7 +24,13 @@ GREECE_BASE_CLAUSE = re.compile(
     rf"work remotely from|remote from|remote within|remote in|location)\s+{GREECE}(?:\s+greece)?(?:\s+only)?$"
 )
 EU = r"\b(?:eu|eea|european union|european economic area)\b"
-ABROAD = r"\b(?:united states|usa|us only|united kingdom|london|canada|germany|berlin|france|paris|switzerland|zurich|japan|australia|san francisco|new york|seattle|singapore|india|israel|poland|netherlands|amsterdam|ireland|dublin|dubai|united arab emirates|spain|italy|sweden|belgium|austria|portugal)\b"
+ABROAD = (
+    r"\b(?:united states|usa|us only|united kingdom|london|canada|germany|berlin|france|paris|"
+    r"switzerland|zurich|japan|australia|san francisco|new york|seattle|singapore|india|israel|"
+    r"poland|netherlands|amsterdam|ireland|dublin|dubai|united arab emirates|spain|italy|sweden|"
+    r"belgium|austria|portugal|cyprus|nicosia|limassol|larnaca|paphos|κυπροσ|κυπρο|λευκωσια|"
+    r"λεμεσοσ|λεμεσο|λαρνακα|παφοσ|παφο)\b"
+)
 OVERSEAS_SITE = re.compile(
     rf"\b(?:site supervisor|site manager|site engineer|shipyard supervisor)\b.*"
     rf"(?:\bchina\b|\bsouth korea\b|\bvietnam\b|{ABROAD})"

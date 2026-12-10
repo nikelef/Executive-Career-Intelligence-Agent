@@ -103,12 +103,12 @@ seed-adamant-composites:
   recorded_utc: '2026-12-09T21:21:02.457292'
   website: https://www.adamant-composites.com/
 seed-adecco:
-  careers_page: null
-  evidence_url: https://www.adecco.com/en-gr/candidates
+  careers_page: https://www.adecco.com/en-gr/job-search
+  evidence_url: https://www.adecco.com/en-gr/candidates/job
   kind: first_party
   name: Adecco
   publisher: Adecco
-  recorded_utc: '2026-12-09T20:56:21.144316'
+  recorded_utc: '2026-12-10T15:56:44.044238'
   website: https://www.adecco.com/en-gr/candidates
 seed-adp:
   careers_page: null

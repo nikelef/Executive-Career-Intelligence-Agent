@@ -1,3 +1,84 @@
+# The market tag describes the registered site's audience or Greek office.
+# A tag does not grant collection access or establish a vacancy's work location.
+greece_market_sources:
+  - seed-adecco
+  - seed-indeed-greece
+  - seed-kariera
+  - seed-skywalker
+  - seed-randstad
+  - seed-amrop-hellas
+  - seed-stanton-chase-athens
+  - seed-icap-executive-search
+  - seed-isg-greece
+  - seed-just-one
+  - seed-hiring-solutions
+  - seed-actionline
+  - seed-icap-employment-solutions
+  - seed-optimal-hr-group
+  - seed-angelicoussis-group
+  - angelicoussis-shore
+  - seed-maran-tankers
+  - seed-maran-dry
+  - seed-maran-gas
+  - seed-tms-group
+  - seed-tms-cardiff-gas
+  - seed-capital-ship-management
+  - seed-capital-gas
+  - seed-thenamaris
+  - seed-tsakos
+  - seed-costamare
+  - seed-seanergy
+  - seed-united-maritime
+  - seed-diana-shipping
+  - seed-goldenport
+  - seed-neda-maritime
+  - seed-eastern-mediterranean-maritime
+  - seed-aegean-bulk
+  - seed-ancora
+  - seed-seamar
+  - seed-venergy
+  - seed-piraeus-container-terminal
+  - seed-piraeus-port-authority
+  - seed-attica-group
+  - seed-blue-star
+  - seed-asso-subsea
+  - seed-skaramangas
+  - seed-chalkis
+  - seed-irida-labs
+  - seed-miltech
+  - seed-scytalys
+  - seed-teletel
+  - seed-etme
+  - seed-geosystems-hellas
+  - seed-spirit-aeronautical-systems
+  - seed-demokritos
+  - seed-hellenic-space-center
+  - seed-hydrus
+  - seed-ubitech
+  - seed-agroapps
+  - seed-metlen
+  - seed-motor-oil
+  - seed-helleniq-energy
+  - seed-ppc
+  - seed-ppc-renewables
+  - seed-ipto
+  - seed-hedno
+  - seed-desfa
+  - seed-energean
+  - seed-terna-energy
+  - seed-herema
+  - seed-heron
+  - seed-zenith
+  - seed-enviroplan
+  - seed-archirodon
+  - seed-hellenic-cables
+  - seed-cenergy
+  - seed-sidenor
+  - seed-sunlight
+  - seed-hellenic-train
+  - seed-athens-international-airport
+  - seed-fraport-greece
+
 reviewed_workable_boards:
   seed-minerva-marine: {tenant: minerva-marine-official, priority: 97}
   seed-signal-ocean: {tenant: thesignalgroup, employer: Signal Group, priority: 96}
@@ -285,6 +366,321 @@ sources:
       employer: Thessaloniki Port Authority
       official_career_url: https://www.thpa.gr/career/
       empty_selector: 'p:-soup-contains("Currently, there are no vacancies available")'
+  - source_id: seed-attica-group
+    name: Attica Group
+    category: employer
+    sector: maritime
+    country: GR
+    base_url: https://www.bluestarferries.com/en-gb/career-opportunities
+    career_url: https://apply.smartcv.co/attica-group
+    collection_method: Public group SmartCV vacancies board
+    adapter: html
+    priority: 93
+    enabled: true
+    schedule: maritime_direct_employers
+    access_policy: approved_public
+    allowed_hosts: [apply.smartcv.co]
+    notes: Blue Star Ferries links to the group board. The general CV form is separate from the explicit vacancy count.
+    options:
+      employer: Attica Group
+      official_career_url: https://apply.smartcv.co/attica-group
+      entry_selector: *smartcv_rows
+      link_selector: *smartcv_link
+      location_selector: *smartcv_location
+      location_separator: '|'
+      detail_description_selector: .job-description-content
+      detail_application_selector: 'a[href^="/attica-group/apply/"]'
+      empty_selector: 'span:-soup-contains("Δεν υπάρχουν ανοικτές θέσεις εργασίας.")'
+  - source_id: seed-hedno
+    name: HEDNO
+    category: employer
+    sector: energy
+    country: GR
+    base_url: https://www.deddie.gr/el/job/
+    career_url: https://www.deddie.gr/el/job-category/executive-recruitment/
+    collection_method: Public executive and permanent recruitment notices
+    adapter: html
+    priority: 99
+    enabled: true
+    schedule: energy_environment
+    access_policy: approved_public
+    allowed_hosts: [www.deddie.gr]
+    notes: Covers the two published categories for executives and permanent staff. A parenthesised work location comes from the advertised title.
+    options:
+      employer: HEDNO
+      official_career_url: https://www.deddie.gr/el/job/
+      additional_listing_urls:
+        - https://www.deddie.gr/el/job-category/permanent-employment-contracts/
+      entry_selector: 'main a[href^="https://www.deddie.gr/el/job/"]:has(h3)'
+      title_selector: h3
+      location_selector: h3
+      location_pattern: '\(([^()]+)\)$'
+      detail_description_selector: main
+  - source_id: meccanica-greece
+    name: MECCANICA
+    category: recruiter
+    sector: general
+    country: GR
+    base_url: https://apply.smartcv.co/meccanica-official/
+    career_url: https://apply.smartcv.co/meccanica-official/
+    collection_method: Public SmartCV recruitment board and job descriptions
+    adapter: html
+    priority: 97
+    enabled: true
+    schedule: priority_sources
+    access_policy: approved_public
+    allowed_hosts: [apply.smartcv.co]
+    notes: The publisher supplies locations and role descriptions. Keep unavailable posting dates unknown.
+    options:
+      employer: MECCANICA
+      entry_selector: *smartcv_rows
+      link_selector: *smartcv_link
+      location_selector: *smartcv_location
+      location_separator: '|'
+      detail_description_selector: .job-description-content
+      detail_application_selector: 'a[href^="/MECCANICA-OFFICIAL/apply/"]'
+  - source_id: samaras-associates
+    name: Samaras & Associates
+    category: employer
+    sector: energy
+    country: GR
+    base_url: https://apply.smartcv.co/samaras-co/
+    career_url: https://apply.smartcv.co/samaras-co/
+    collection_method: Public SmartCV energy and engineering careers board
+    adapter: html
+    priority: 96
+    enabled: true
+    schedule: energy_environment
+    access_policy: approved_public
+    allowed_hosts: [apply.smartcv.co]
+    notes: Read the employer's job descriptions and Greece work locations. Publication dates remain unknown where absent.
+    options:
+      employer: Samaras & Associates
+      entry_selector: *smartcv_rows
+      link_selector: *smartcv_link
+      location_selector: *smartcv_location
+      location_separator: '|'
+      detail_description_selector: .job-description-content
+      detail_application_selector: 'a[href^="/samaras-co/apply/"]'
+  - source_id: delta-engineering
+    name: Delta Engineering
+    category: employer
+    sector: energy
+    country: GR
+    base_url: https://apply.smartcv.co/delta-engineering/
+    career_url: https://apply.smartcv.co/delta-engineering/
+    collection_method: Public SmartCV engineering and project management board
+    adapter: html
+    priority: 97
+    enabled: true
+    schedule: energy_environment
+    access_policy: approved_public
+    allowed_hosts: [apply.smartcv.co]
+    notes: The employer publishes individual job descriptions and application links on this board.
+    options:
+      employer: Delta Engineering
+      entry_selector: *smartcv_rows
+      link_selector: *smartcv_link
+      location_selector: *smartcv_location
+      location_separator: '|'
+      detail_description_selector: .job-description-content
+      detail_application_selector: 'a[href^="/delta-engineering/apply/"]'
+  - source_id: hellas-gold
+    name: Hellas Gold
+    category: employer
+    sector: energy
+    country: GR
+    base_url: https://apply.workable.com/eldoradogold/
+    career_url: https://apply.workable.com/api/v1/widget/accounts/eldoradogold
+    collection_method: Public Workable board for Hellas Gold
+    adapter: workable_widget
+    priority: 96
+    enabled: true
+    schedule: energy_environment
+    access_policy: approved_public
+    allowed_hosts: [apply.workable.com]
+    notes: The official careers board identifies Hellas Gold S.A. Jobs carry their own publication dates and locations.
+    options:
+      employer: Hellas Gold
+      official_career_url: https://apply.workable.com/eldoradogold/
+  - source_id: epignosis-greece
+    name: Epignosis
+    category: employer
+    sector: technology
+    country: GR
+    base_url: https://apply.workable.com/epignosis/
+    career_url: https://apply.workable.com/api/v1/widget/accounts/epignosis
+    collection_method: Public Workable technology roles
+    adapter: workable_widget
+    priority: 94
+    enabled: true
+    schedule: ai_technology
+    access_policy: approved_public
+    allowed_hosts: [apply.workable.com]
+    notes: The board includes multiple markets. Use the job's own location and country fields.
+    options:
+      employer: Epignosis
+      official_career_url: https://apply.workable.com/epignosis/
+  - source_id: tgndata-greece
+    name: tgndata
+    category: employer
+    sector: technology
+    country: GR
+    base_url: https://apply.workable.com/tgndata/
+    career_url: https://apply.workable.com/api/v1/widget/accounts/tgndata
+    collection_method: Public Workable technology roles
+    adapter: workable_widget
+    priority: 88
+    enabled: true
+    schedule: ai_technology
+    access_policy: approved_public
+    allowed_hosts: [apply.workable.com]
+    notes: The public employer feed publishes dated Athens job descriptions.
+    options:
+      employer: tgndata
+      official_career_url: https://apply.workable.com/tgndata/
+  - source_id: grecruitment-jobs
+    name: Grecruitment
+    category: recruiter
+    sector: general
+    country: GR
+    base_url: https://grecruitment.com/
+    career_url: https://grecruitment.com/job-board/
+    collection_method: Public recruiter board, pagination and dated job descriptions
+    adapter: html
+    priority: 98
+    enabled: true
+    schedule: priority_sources
+    access_policy: approved_public
+    allowed_hosts: [grecruitment.com, www.grecruitment.com]
+    notes: Each card supplies the recruiter’s advertised country and city. Posting timestamps are read from individual ads.
+    options:
+      employer: Grecruitment
+      entry_selector: article.type-jobs
+      link_selector: 'h2 a[href*="/jobs/"]'
+      location_selector: '.w-vwrapper:has(> .country)'
+      detail_description_selector: 'main .wpb_text_column'
+      detail_publication_selector: 'meta[property="article:published_time"][content]'
+      next_selector: 'a.next.page-numbers[href]'
+      max_pages: 15
+  - source_id: ergazomenos-gr
+    name: Ergazomenos.gr
+    category: job_board
+    sector: general
+    country: GR
+    base_url: https://ergazomenos.gr/
+    career_url: https://ergazomenos.gr/jobs
+    collection_method: Public national vacancies with exact structured posting and closing dates
+    adapter: html
+    priority: 96
+    enabled: true
+    schedule: priority_sources
+    access_policy: approved_public
+    allowed_hosts: [ergazomenos.gr]
+    notes: The public results page supplies the listing links. Read exact dates from each advertisement rather than relative labels on result cards.
+    options:
+      employer: Ergazomenos.gr
+      entry_selector: '.aggelia-row-card:has(a[href*="/el/job/"])'
+      title_selector: h4.aggelia-row-title
+      link_selector: 'a[href*="/el/job/"]'
+      company_selector: p.aggelia-row-company
+      location_selector: '.aggelia-row-meta > span.aggelia-row-pill:first-child'
+      detail_structured: true
+  - source_id: seed-laskaridis
+    name: Laskaridis Shipping
+    category: employer
+    sector: maritime
+    country: GR
+    base_url: https://laskaridisshipping.com/en/home
+    career_url: https://laskaridisshipping.com/en/careers
+    collection_method: Public shore-based employer careers and vacancy descriptions
+    adapter: html
+    priority: 98
+    enabled: true
+    schedule: maritime_direct_employers
+    access_policy: approved_public
+    allowed_hosts: [laskaridisshipping.com]
+    notes: The employer lists work locations and job-specific pages. No publication dates were displayed during validation.
+    options:
+      employer: Laskaridis Shipping
+      official_career_url: https://laskaridisshipping.com/en/careers
+      entry_selector: '.careers-position-item:has(a[href^="job-position/"])'
+      title_selector: .h4.font-bold
+      link_selector: 'a[href^="job-position/"]'
+      location_selector: .location-tag
+      detail_description_selector: .job-position-details-content
+  - source_id: seed-lloyd-s-register
+    name: Lloyd's Register
+    category: employer
+    sector: maritime
+    country: GR
+    base_url: https://www.lr.org/en/careers/
+    career_url: https://jobs.lr.org/search/?q=&locationsearch=Greece
+    collection_method: Public Greece-filtered career search with dated details and application URLs
+    adapter: html
+    priority: 97
+    enabled: true
+    schedule: maritime_direct_employers
+    access_policy: approved_public
+    allowed_hosts: [jobs.lr.org]
+    notes: The Greece search may include roles with multiple possible countries. The detail page supplies the advertised work locations.
+    options:
+      employer: Lloyd's Register
+      official_career_url: https://jobs.lr.org/search/?q=&locationsearch=Greece
+      entry_selector: 'tr.data-row:has(a.jobTitle-link)'
+      link_selector: 'a.jobTitle-link[href]'
+      location_selector: span.jobLocation
+      publication_selector: span.jobDate
+      publication_format: '%d %b %Y'
+      detail_description_selector: span.jobdescription
+      detail_location_selector: 'span.jobdescription p:-soup-contains("Location:")'
+      detail_application_selector: 'a.apply[href^="/talentcommunity/apply/"]'
+  - source_id: seed-juwi
+    name: JUWI
+    category: employer
+    sector: energy
+    country: GR
+    base_url: https://www.juwi.gr/
+    career_url: https://career.juwi.com/job-offers/
+    collection_method: Public career listings and structured posting evidence
+    adapter: html
+    priority: 96
+    enabled: true
+    schedule: energy_environment
+    access_policy: approved_public
+    allowed_hosts: [career.juwi.com]
+    notes: The Greek company site links to the group board. Keep the actual job locations from each description.
+    options:
+      employer: JUWI
+      official_career_url: https://career.juwi.com/job-offers/
+      entry_selector: .joboffer_container
+      link_selector: '.joboffer_title_text a[href]'
+      location_selector: .joboffer_informations
+      detail_structured: true
+      detail_application_selector: 'a[href*="-eng-f"][href$=".html"]'
+  - source_id: seed-epe
+    name: Environmental Protection Engineering
+    category: employer
+    sector: maritime
+    country: GR
+    base_url: https://www.epe.gr/
+    career_url: https://www.epe.gr/careers/
+    collection_method: Public marine environmental engineering vacancies
+    adapter: html
+    priority: 94
+    enabled: true
+    schedule: maritime_direct_employers
+    access_policy: approved_public
+    allowed_hosts: [www.epe.gr]
+    notes: The employer publishes individual vacancy descriptions in the careers page. Location and posting date require evidence on each advert.
+    options:
+      employer: Environmental Protection Engineering
+      official_career_url: https://www.epe.gr/careers/
+      entry_selector: '.vc_tta-panel:has(h4.vc_tta-panel-title)'
+      title_selector: h4.vc_tta-panel-title
+      link_selector: 'h4.vc_tta-panel-title a[href^="#"]'
+      description_selector: .vc_tta-panel-body
+      inline_descriptions: true
   - source_id: seed-castor-ships
     name: Castor Ships S.A.
     category: employer

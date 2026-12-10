@@ -86,6 +86,10 @@ def registry_specs() -> tuple[list[SourceSpec], dict[str, set[str]]]:
         if previous and not spec.sub_category:
             spec = spec.model_copy(update={"sub_category": previous.sub_category})
         specs[spec.source_id] = spec
+    for source_id in source_config.get("greece_market_sources", []):
+        if source_id not in specs:
+            raise ValueError(f"Unknown Greece market source: {source_id}")
+        specs[source_id] = specs[source_id].model_copy(update={"country": "GR"})
     return list(specs.values()), categories
 
 
@@ -161,7 +165,9 @@ def import_registry(session: Session) -> int:
                         "options": {**options, **spec.options},
                     }
                 )
-        save_source(session, spec, replace=ignore_discoveries or promote_seed)
+        source = save_source(session, spec, replace=ignore_discoveries or promote_seed)
+        if spec.country and not source.settings.get("country"):
+            source.settings = {**source.settings, "country": spec.country}
         if ignore_discoveries:
             session.execute(
                 update(Discovery)

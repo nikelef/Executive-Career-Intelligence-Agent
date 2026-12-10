@@ -1,5 +1,32 @@
 # ECIA implementation status
 
+## Vacancy-publisher coverage and Greek source expansion on 10 December 2026
+
+The dashboard and executive report now show vacancy-publisher coverage alongside the complete registry. The publisher denominator includes entries registered as employers, recruitment firms, job boards and other vacancy publishers, including candidates pending review. Directories, ATS vendors and entries with a recorded shared route have separate counts. ECIA tagged 75 additional records for the Greek market so approved Greek routes can be prioritised during both onboarding and collection. Source Onboarding has a Greece market filter.
+
+Search 39 completed all 12 new collections. Search 40 completed two additional collections and rechecked the existing Angelicoussis onshore feed after correcting Recruitee UTC timestamps. The two runs added 289 distinct Greece-based vacancy records.
+
+| Newly collected publisher | Greece-based observations | Distinct vacancies added |
+|---|---:|---:|
+| MECCANICA | 118 | 118 |
+| Ergazomenos.gr | 65 | 65 |
+| Samaras & Associates | 43 | 34 |
+| Hellas Gold | 27 | 27 |
+| Grecruitment | 13 | 13 |
+| Epignosis | 10 | 10 |
+| Delta Engineering | 7 | 7 |
+| JUWI | 5 | 5 |
+| HEDNO executive and permanent categories | 5 | 5 |
+| Laskaridis Shipping | 2 | 2 |
+| Lloyd’s Register Greece search | 2 | 2 |
+| tgndata | 1 | 1 |
+| Attica Group | 0 | 0 |
+| Environmental Protection Engineering | 0 | 0 |
+
+Attica Group's board showed an explicit empty vacancy list. Blue Star Ferries links to the same group board and is recorded as a shared route. Environmental Protection Engineering returned five ads with unconfirmed work locations. The Lloyd's Register search returned eight ads and ECIA retained the two with Greece-only location evidence. HEDNO collection covers its executive and permanent recruitment categories. V Group's public board and widget returned inconsistent vacancy counts, so the feed remains pending.
+
+Today 101 of 107 configured sources completed. That is 7.93% of all 1,273 registry entries and 9.93% of the 1,017 vacancy publishers. The registry tracks 87 directories, 65 ATS vendors and 26 shared-route entries. Among the 106 vacancy publishers tagged Greece, 50 are configured, 46 completed and 56 are outside daily search. The database holds 67 validated employers and seven operational adapter types. The shortlist held 25 active Greece-based profile matches posted in the past 72 hours, including ten directly verified. The dashboard, Greece onboarding filter and both report formats were exercised live. All 165 tests passed, with Ruff, mypy and the Alembic schema check.
+
 ## Coverage dashboard and Greek employer follow-up on 10 December 2026
 
 Executive Overview labels the latest full search and any newer targeted run separately. The current coverage cards aggregate completed sources across the local reporting day. Onboarding reports approved homepage checks and feed validations only when those checks occurred. Targeted collection now refreshes the selected sources' onboarding status.

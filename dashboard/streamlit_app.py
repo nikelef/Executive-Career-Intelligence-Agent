@@ -180,6 +180,27 @@ def search_summary():
     st.subheader("Current coverage")
     st.caption("Today's completion totals include full and targeted searches.")
     data = get("/overview")
+    if publishers := data.get("vacancy_publisher_coverage"):
+        publisher_columns = st.columns(2)
+        for column, key, label in zip(
+            publisher_columns,
+            ("all", "greece"),
+            ("Vacancy publishers", "Publishers tagged Greece"),
+            strict=True,
+        ):
+            stats = publishers[key]
+            column.metric(
+                f"{label} completed today", f"{stats['completed']:,} / {stats['registered']:,}"
+            )
+            column.caption(
+                f"{stats['enabled']:,} configured for daily search · "
+                f"{stats['outside_daily_search']:,} outside daily search"
+            )
+        st.caption(
+            f"Tracked separately · {publishers['directories']:,} directories · "
+            f"{publishers['ats_vendors']:,} ATS vendors · "
+            f"{publishers['shared_entries']:,} entries with a shared collection route"
+        )
     fields = {
         "discovered": "Registered sources",
         "enabled": "Configured for daily search",
@@ -420,17 +441,20 @@ def source_onboarding():
         else:
             st.info("No active Greece-based profile matches were posted in the past 72 hours.")
         return
-    left, right = st.columns(2)
+    left, middle, right = st.columns(3)
     term = left.text_input("Find a registry entry").casefold()
-    state = right.selectbox(
+    state = middle.selectbox(
         "Onboarding state",
         ["all", *sorted({row["status"] for row in rows})],
         format_func=lambda value: value.replace("_", " ").capitalize(),
     )
+    market = right.selectbox("Source market", ("All markets", "Greece"))
     rows = [
         row
         for row in rows
-        if term in row["name"].casefold() and (state == "all" or row["status"] == state)
+        if term in row["name"].casefold()
+        and (state == "all" or row["status"] == state)
+        and (market != "Greece" or row.get("market") == "GR")
     ]
     table(rows, key="onboarding-table")
     choices = {row["id"]: row for row in rows}

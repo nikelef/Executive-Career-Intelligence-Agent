@@ -23,6 +23,7 @@ from app.models import (
     Observation,
     SearchRun,
     Source,
+    SourceOnboarding,
     Vacancy,
     VacancyHistory,
 )
@@ -407,6 +408,58 @@ def test_source_location_change_withdraws_vacancy_from_greece_scope(session, sou
     returned, event = ingest(session, posting(published_at=published), source, {})
     assert returned.id == original.id and event == "updated"
     assert len(session.execute(vacancy_query()).all()) == 1
+
+
+def test_publisher_coverage_separates_supporting_sources_and_shared_routes(session, source):
+    source = source.model_copy(update={"country": "GR"})
+    save_source(session, source)
+    for source_id, category, enabled in (
+        ("pending-gr", "maritime_employer", False),
+        ("shared-gr", "recruiter", False),
+        ("directory-gr", "maritime_directory", True),
+        ("vendor", "ats_provider", False),
+        ("international", "job_board", True),
+    ):
+        save_source(
+            session,
+            SourceSpec(
+                source_id=source_id,
+                name=source_id,
+                category=category,
+                country="GR" if source_id.endswith("-gr") else None,
+                enabled=enabled,
+            ),
+        )
+    session.flush()
+    session.add(
+        SourceOnboarding(
+            source_id="shared-gr",
+            status="shared_feed",
+            reason="Uses the employer board",
+            shared_source_id=source.source_id,
+        )
+    )
+    run = enqueue(session)
+    for source_id in (source.source_id, "directory-gr"):
+        session.add(
+            Execution(run_id=run.id, source_id=source_id, outcome="successful_with_no_vacancies")
+        )
+    session.flush()
+
+    start, end, _ = local_day("Europe/Athens")
+    audit = coverage(session, start, end)
+    assert audit["successful"] == 2
+    publishers = audit["vacancy_publisher_coverage"]
+    assert publishers["all"] == {
+        "registered": 3,
+        "enabled": 2,
+        "completed": 1,
+        "outside_daily_search": 1,
+        "coverage_pct": 33.33,
+    }
+    assert publishers["greece"]["registered"] == 2
+    assert publishers["greece"]["completed"] == 1
+    assert publishers["directories"] == publishers["ats_vendors"] == publishers["shared_entries"] == 1
 
 
 def test_vacancy_window_requires_recent_publication_and_active_evidence(session, source):

@@ -345,6 +345,22 @@ def test_ats_schema(adapter, payload):
     assert item.evidence == payload
 
 
+def test_recruitee_parses_provider_utc_timestamps_and_closing_date():
+    item = parse_posting(
+        "recruitee",
+        {
+            "id": 13,
+            "title": "Fleet Engineering Director",
+            "careers_url": "https://example.com/o/13",
+            "published_at": "2026-12-08 13:31:58 UTC",
+            "close_at": "2026-12-23 09:00:00 UTC",
+        },
+        "Example employer",
+    )
+    assert item.published_at == datetime(2026, 12, 8, 13, 31, 58)
+    assert item.closing_at == datetime(2026, 12, 23, 9)
+
+
 def test_workable_widget_does_not_infer_greece_from_the_first_of_multiple_countries():
     item = parse_posting(
         "workable_widget",

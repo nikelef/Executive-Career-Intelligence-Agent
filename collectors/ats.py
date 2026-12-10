@@ -137,6 +137,7 @@ def parse_posting(adapter: str, row: dict, employer: str) -> Posting:
             employment_type=row.get("employment_type_code") or row.get("employment_type"),
             description=clean(row.get("description")),
             published_at=date_value(row.get("published_at")),
+            closing_at=date_value(row.get("close_at")),
             mandatory=[clean(row["requirements"])] if row.get("requirements") else [],
         )
     elif adapter == "workable":

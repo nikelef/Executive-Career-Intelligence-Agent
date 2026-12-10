@@ -15,7 +15,10 @@ def date_value(value: Any) -> datetime | None:
             timestamp = value / 1000 if value > 10**11 else value
             return datetime.fromtimestamp(timestamp, UTC).replace(tzinfo=None)
         if value:
-            result = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+            serialized = str(value).strip()
+            if serialized.endswith(" UTC"):
+                serialized = f"{serialized.removesuffix(' UTC')}+00:00"
+            result = datetime.fromisoformat(serialized.replace("Z", "+00:00"))
             if result.tzinfo:
                 result = result.astimezone(UTC).replace(tzinfo=None)
             return result

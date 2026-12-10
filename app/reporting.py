@@ -23,6 +23,7 @@ from app.models import (
     RecruiterPlatform,
     SearchRun,
     Source,
+    SourceOnboarding,
     Vacancy,
 )
 from app.orchestration import SUCCESS, validated_shipping_count, whole_registry_filter
@@ -122,6 +123,41 @@ def coverage(session: Session, start: datetime, end: datetime) -> dict[str, Any]
     def percent(numerator: int, total: int) -> float | None:
         return round(numerator * 100 / total, 2) if total else None
 
+    shared = {
+        source_id
+        for source_id, target_id in session.execute(
+            select(SourceOnboarding.source_id, SourceOnboarding.shared_source_id).where(
+                SourceOnboarding.status == "shared_feed"
+            )
+        )
+        if target_id in enabled
+    }
+    vacancy_publishers = {
+        source.id
+        for source in sources
+        if source.settings.get("access_policy") != "manual"
+        and (
+            source.category.endswith(("_employer", "_recruitment"))
+            or source.category in {"employer", "recruiter", "job_board", "executive_search", "indexed"}
+            or (source.category == "ai_recruiter" and source.enabled)
+        )
+    } - shared
+    greek_publishers = {
+        source.id
+        for source in sources
+        if source.id in vacancy_publishers and source.settings.get("country") == "GR"
+    }
+
+    def publisher_coverage(publishers: set[str]) -> dict[str, int | float | None]:
+        completed = len(successful & publishers & enabled)
+        return {
+            "registered": len(publishers),
+            "enabled": len(publishers & enabled),
+            "completed": completed,
+            "outside_daily_search": len(publishers - enabled),
+            "coverage_pct": percent(completed, len(publishers)),
+        }
+
     return {
         "discovered": len(sources),
         "validated": sum(source.verification_status == "validated" for source in sources),
@@ -140,6 +176,16 @@ def coverage(session: Session, start: datetime, end: datetime) -> dict[str, Any]
         "coverage_due_pct": percent(len(successful & denominator), len(denominator)),
         "coverage_enabled_pct": percent(len(successful & enabled), len(enabled)),
         "coverage_registry_pct": percent(len(successful), len(sources)),
+        "vacancy_publisher_coverage": {
+            "all": publisher_coverage(vacancy_publishers),
+            "greece": publisher_coverage(greek_publishers),
+            "directories": sum(
+                source.category == "directory" or source.category.endswith("_directory")
+                for source in sources
+            ),
+            "ats_vendors": sum(source.category == "ats_provider" for source in sources),
+            "shared_entries": len(shared),
+        },
         "denominator_due": "Distinct sources selected in due-only runs during this window"
         if due_selections
         else "Currently due enabled sources, because this window has no due-only selections",
@@ -381,6 +427,7 @@ def generate(
     start = end - timedelta(days=RECENT_VACANCY_DAYS)
     metrics = summary(session, timezone)
     audit = coverage(session, start, end)
+    publishers = audit["vacancy_publisher_coverage"]
     latest_search = session.scalar(
         select(SearchRun)
         .where(whole_registry_filter(), SearchRun.status == "completed", SearchRun.finished_at >= start)
@@ -527,6 +574,13 @@ def generate(
                     f"{audit['partial']} partial and {audit['inaccessible']} inaccessible in the past 72 hours.",
                     f"{audit['not_attempted_total']} registered sources went without a collection attempt in the window.",
                     f"Successful collections covered {audit['coverage_registry_pct']}% of the full registry.",
+                    f"Successful vacancy publishers numbered {publishers['all']['completed']} "
+                    f"of {publishers['all']['registered']} registered publishers, including "
+                    f"{publishers['greece']['completed']} of {publishers['greece']['registered']} "
+                    "publishers tagged Greece.",
+                    f"The registry also tracks {publishers['directories']} directories, "
+                    f"{publishers['ats_vendors']} ATS vendors and {publishers['shared_entries']} "
+                    "entries whose vacancy collection is shared with another source.",
                     *(
                         [
                             f"The latest full search reviewed {onboarding['registry_reviewed']} registry entries, "

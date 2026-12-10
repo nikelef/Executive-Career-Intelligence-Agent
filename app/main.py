@@ -204,6 +204,7 @@ def onboarding_queue(session: DB):
             "id": entry.source_id,
             "name": source.name,
             "sector": source.sector,
+            "market": source.settings.get("country"),
             "status": entry.status,
             "next_action": entry.reason,
             "website_url": entry.website_url,

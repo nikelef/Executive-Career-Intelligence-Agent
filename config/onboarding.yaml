@@ -1,5 +1,10 @@
 # Each entry is an individually reviewed, published jobs board.
 # ECIA validates the board via its supported public feed before enabling it.
+shared_routes:
+  seed-blue-star:
+    shared_source_id: seed-attica-group
+    evidence_url: https://www.bluestarferries.com/en-gb/career-opportunities
+
 approved_boards:
   seed-agt-group:
     board_url: https://apply.workable.com/agt-group-1/

@@ -201,7 +201,9 @@ def classify(
 def sync_registry(session: Session, selected: set[str] | None = None) -> list[SourceOnboarding]:
     """Reconcile the queue against the live register and load individually approved inputs."""
     discovery_config = load_yaml(CONFIG / "career_discovery.yaml")
-    approvals = load_yaml(CONFIG / "onboarding.yaml")["approved_boards"]
+    onboarding_config = load_yaml(CONFIG / "onboarding.yaml")
+    approvals = onboarding_config["approved_boards"]
+    shared_routes = onboarding_config.get("shared_routes", {})
     sources = session.scalars(select(Source).order_by(Source.priority.desc(), Source.id)).all()
     enabled_ids = {source.id for source in sources if source.enabled}
     existing = {row.source_id: row for row in session.scalars(select(SourceOnboarding))}
@@ -237,9 +239,11 @@ def sync_registry(session: Session, selected: set[str] | None = None) -> list[So
             or (leads[0]["url"] if leads else None)
         )
         shared = mapped.get(source.id) if not entry.disposition else None
-        declared = (entry.disposition or {}).get("shared_source_id")
+        route = entry.disposition or shared_routes.get(source.id, {})
+        declared = route.get("shared_source_id")
         if declared in enabled_ids:
             shared = declared
+            entry.candidate_url = route.get("evidence_url") or entry.candidate_url
         if shared == source.id:
             shared = None
         if (approval := entry.feed_approval) and not entry.disposition:
@@ -347,12 +351,14 @@ def pending_checks(session: Session, run: SearchRun) -> tuple[int, list[Check]]:
                 spec = SourceSpec(
                     source_id=source.id,
                     name=source.name,
+                    country=source.settings.get("country"),
                     access_policy="approved_public",
                     allowed_hosts=[urlsplit(url).hostname or ""],
                     rate_limit=0.5,
                     max_concurrency=1,
                 )
                 checks.append(Check("homepage", spec, url, entry.homepage_approval))
+    checks.sort(key=lambda check: check.spec.country != "GR")
     return len(entries), checks
 
 

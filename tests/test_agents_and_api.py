@@ -260,6 +260,13 @@ def test_overview_distinguishes_full_and_targeted_runs_from_daily_totals(monkeyp
         0,
     )
     daily.update(discovered=1265, enabled=88, successful_enabled=83, coverage_registry_pct=6.56)
+    daily["vacancy_publisher_coverage"] = {
+        "all": {"registered": 1010, "enabled": 80, "completed": 78, "outside_daily_search": 930},
+        "greece": {"registered": 57, "enabled": 54, "completed": 52, "outside_daily_search": 3},
+        "directories": 87,
+        "ats_vendors": 65,
+        "shared_entries": 25,
+    }
 
     def api(self, method, url, **kwargs):
         return httpx.Response(
@@ -281,4 +288,8 @@ def test_overview_distinguishes_full_and_targeted_runs_from_daily_totals(monkeyp
         dict((metric.label, metric.value) for metric in app.metric)["Daily sources completed today"]
         == "83 / 88"
     )
+    values = {metric.label: metric.value for metric in app.metric}
+    assert values["Vacancy publishers completed today"] == "78 / 1,010"
+    assert values["Publishers tagged Greece completed today"] == "52 / 57"
+    assert any("87 directories" in text and "65 ATS vendors" in text for text in captions)
     assert all("0 of 0" not in text for text in captions)

@@ -10,7 +10,7 @@ from sqlalchemy.engine import CursorResult
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.config import Settings, SourceSpec
+from app.config import RECENT_VACANCY_DAYS, Settings, SourceSpec
 from app.db import utcnow
 from app.intelligence import ingest_item
 from app.models import Employer, Execution, Lease, Match, SearchRun, Source, SourcePolicy, Vacancy
@@ -87,6 +87,7 @@ def enqueue(
     due_only=False,
     retry_run: int | None = None,
     mode="full",
+    full_registry: bool = False,
 ) -> SearchRun:
     query = select(Source)
     now = utcnow()
@@ -96,18 +97,21 @@ def enqueue(
         query = query.where(
             Source.id.in_(
                 select(Execution.source_id).where(
-                    Execution.run_id == retry_run, Execution.outcome.not_in(SUCCESS)
+                    Execution.run_id == retry_run,
+                    Execution.outcome.not_in(SUCCESS | {"not_attempted"}),
                 )
             )
         )
-    else:
+    elif not full_registry:
         query = query.where(Source.enabled.is_(True))
     if sector:
         query = query.where(Source.sector == sector)
     if due_only:
         query = query.where(or_(Source.next_due.is_(None), Source.next_due <= now))
     sources = session.scalars(
-        query.order_by(Source.next_due.asc().nulls_first(), Source.priority.desc())
+        query.order_by(
+            Source.enabled.desc(), Source.next_due.asc().nulls_first(), Source.priority.desc()
+        )
     ).all()
     run = SearchRun(
         scope={
@@ -116,6 +120,7 @@ def enqueue(
             "due_only": due_only,
             "retry_run": retry_run,
             "mode": mode,
+            "full_registry": full_registry,
         },
         selected=[source.id for source in sources],
         status="queued",
@@ -123,6 +128,31 @@ def enqueue(
     session.add(run)
     session.flush()
     return run
+
+
+def registry_skip(run_id: int, source: Source) -> Execution:
+    options = source.settings.get("options", {})
+    research = options.get("website_research") or {}
+    if options.get("ignore_discoveries"):
+        reason = "Directory intentionally disabled"
+    elif source.settings.get("access_policy") == "manual" or source.id == "local-job-alerts":
+        reason = "Manual import source"
+    elif source.settings.get("career_url"):
+        reason = "Collection disabled in source settings"
+    elif research.get("careers_page"):
+        reason = "Careers link recorded. Collector and access policy need review"
+    elif source.settings.get("base_url"):
+        reason = "Website recorded. Find and review a vacancy listing"
+    else:
+        reason = "Website and vacancy listing still need research"
+    return Execution(
+        run_id=run_id,
+        source_id=source.id,
+        outcome="not_attempted",
+        error=reason,
+        finished_at=utcnow(),
+        stats={"registry_review": True},
+    )
 
 
 @dataclass
@@ -137,6 +167,9 @@ async def collect_one(engine: Engine, client: PublicHTTP, run_id: int, source_id
         source = session.get(Source, source_id)
         run = session.get(SearchRun, run_id)
         if not source or not run or run.cancel_requested:
+            return
+        if run.scope.get("full_registry") and not source.enabled:
+            session.add(registry_skip(run_id, source))
             return
         spec = source_spec(session, source)
         execution = Execution(run_id=run_id, source_id=source.id, outcome="running")
@@ -299,6 +332,15 @@ async def run_collection(
                 old.outcome = "interrupted"
                 old.finished_at = utcnow()
                 old.error = "Worker stopped during collection; retrying source"
+            if run.scope.get("full_registry") and not run.cancel_requested:
+                since_start = set(sources) - completed
+                skipped = [
+                    source
+                    for source in session.scalars(select(Source).where(Source.enabled.is_(False)))
+                    if source.id in since_start
+                ]
+                session.add_all(registry_skip(run.id, source) for source in skipped)
+                completed.update(source.id for source in skipped)
         remaining = [source for source in sources if source not in completed]
         async with client_factory(settings, engine) as client:
             for index in range(0, len(remaining), settings.http_concurrency):
@@ -331,7 +373,8 @@ async def reverify(engine: Engine, settings: Settings, limit: int = 20) -> int:
         return 0
     pulse = asyncio.create_task(heartbeat(engine, key, owner, asyncio.current_task()))
     try:
-        cutoff = utcnow() - interval("vacancy_reverification")
+        now = utcnow()
+        cutoff = now - interval("vacancy_reverification")
         with Session(engine) as session:
             query = (
                 select(Vacancy)
@@ -339,6 +382,7 @@ async def reverify(engine: Engine, settings: Settings, limit: int = 20) -> int:
                 .where(
                     Vacancy.status == "active",
                     Vacancy.eligibility == GREECE_BASED,
+                    Vacancy.published_at.between(now - timedelta(days=RECENT_VACANCY_DAYS), now),
                     profile_match_filter(),
                     or_(Vacancy.last_verified.is_(None), Vacancy.last_verified <= cutoff),
                 )

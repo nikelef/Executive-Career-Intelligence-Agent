@@ -392,3 +392,183 @@ sources:
       title_selector: .efaj-role__title
       location_selector: '.efaj-cell:first-child > .v'
       company_selector: '.efaj-cell:first-child > .k'
+  - source_id: marine-careernet-jobs
+    name: Marine CareerNet advertised jobs
+    category: recruiter
+    sector: maritime
+    base_url: https://marine.careernet.gr/
+    career_url: https://marine.careernet.gr/jobs
+    collection_method: Public job listings
+    adapter: html
+    priority: 99
+    enabled: true
+    language: en
+    schedule: maritime_recruiters
+    access_policy: approved_public
+    allowed_hosts: [marine.careernet.gr]
+    notes: Use the location and publication date on each advertised card. Public paginated listing.
+    options:
+      employer: Marine CareerNet
+      official_career_url: https://marine.careernet.gr/jobs
+      entry_selector: 'article.col-xs-12:has(h2.aggelia-title)'
+      link_selector: 'header a[href^="/job/"]'
+      title_selector: h2.aggelia-title
+      company_selector: .info-list li.visible-xs strong
+      location_selector: '.info-list li:not(.visible-xs) > strong'
+      description_selector: section.par-block > p
+      publication_selector: header .badge
+      publication_day_month: true
+      next_selector: 'ul.pagination a:has(span.glyphicon-forward)'
+      max_pages: 30
+  - source_id: just-one-widget
+    name: JUST ONE recruitment listings via Workable
+    category: recruiter
+    sector: executive
+    base_url: https://www.justone.gr/
+    career_url: https://apply.workable.com/api/v1/widget/accounts/justone-gr
+    collection_method: Published ATS widget
+    adapter: workable_widget
+    priority: 95
+    enabled: true
+    schedule: executive_recruiters
+    access_policy: approved_public
+    allowed_hosts: [apply.workable.com]
+    notes: The recruiter links this public board from its website.
+    options:
+      employer: JUST ONE
+      official_career_url: https://apply.workable.com/justone-gr/
+  - source_id: navarino-widget
+    name: Navarino public Workable board
+    category: employer
+    sector: maritime
+    base_url: https://navarino.gr/
+    career_url: https://apply.workable.com/api/v1/widget/accounts/navarino
+    collection_method: Published ATS widget
+    adapter: workable_widget
+    priority: 90
+    enabled: true
+    schedule: maritime_direct_employers
+    access_policy: approved_public
+    allowed_hosts: [apply.workable.com]
+    notes: Public employer board with advertised locations and publication dates.
+    options:
+      employer: Navarino
+      official_career_url: https://apply.workable.com/navarino/
+  - source_id: european-dynamics-widget
+    name: European Dynamics public Workable board
+    category: employer
+    sector: technology
+    base_url: https://www.eurodyn.com/
+    career_url: https://apply.workable.com/api/v1/widget/accounts/european-dynamics
+    collection_method: Published ATS widget
+    adapter: workable_widget
+    priority: 90
+    enabled: true
+    schedule: ai_technology
+    access_policy: approved_public
+    allowed_hosts: [apply.workable.com]
+    notes: Public employer board with advertised locations and publication dates.
+    options:
+      employer: European Dynamics
+      official_career_url: https://apply.workable.com/european-dynamics/
+  - source_id: sunlight-widget
+    name: Sunlight Group public Workable board
+    category: employer
+    sector: energy
+    base_url: https://www.sunlight-group.com/
+    career_url: https://apply.workable.com/api/v1/widget/accounts/sunlight
+    collection_method: Published ATS widget
+    adapter: workable_widget
+    priority: 90
+    enabled: true
+    schedule: energy_environment
+    access_policy: approved_public
+    allowed_hosts: [apply.workable.com]
+    notes: Public employer board with advertised locations and publication dates.
+    options:
+      employer: Sunlight
+      official_career_url: https://apply.workable.com/sunlight/
+  - source_id: fraport-greece-widget
+    name: Fraport Greece public Workable board
+    category: employer
+    sector: aerospace
+    base_url: https://www.fraport-greece.com/
+    career_url: https://apply.workable.com/api/v1/widget/accounts/fraport-greece
+    collection_method: Published ATS widget
+    adapter: workable_widget
+    priority: 90
+    enabled: true
+    schedule: aerospace_defence_space
+    access_policy: approved_public
+    allowed_hosts: [apply.workable.com]
+    notes: Public employer board with advertised locations and publication dates.
+    options:
+      employer: Fraport Greece
+      official_career_url: https://apply.workable.com/fraport-greece/
+  - source_id: heraklion-airport-widget
+    name: Heraklion International Airport public Workable board
+    category: employer
+    sector: aerospace
+    base_url: https://apply.workable.com/heraklion-international-airport/
+    career_url: https://apply.workable.com/api/v1/widget/accounts/heraklion-international-airport
+    collection_method: Published ATS widget
+    adapter: workable_widget
+    priority: 90
+    enabled: true
+    schedule: aerospace_defence_space
+    access_policy: approved_public
+    allowed_hosts: [apply.workable.com]
+    notes: Public employer board with advertised locations and publication dates.
+    options:
+      employer: Heraklion International Airport
+      official_career_url: https://apply.workable.com/heraklion-international-airport/
+  - source_id: randstad-greece-jobs
+    name: Randstad Greece public jobs
+    category: recruiter
+    sector: general
+    base_url: https://www.randstad.gr/
+    career_url: https://www.randstad.gr/en/jobs/
+    collection_method: Public paginated job listings
+    adapter: html
+    priority: 85
+    enabled: true
+    schedule: executive_recruiters
+    access_policy: approved_public
+    allowed_hosts: [www.randstad.gr]
+    notes: Parse published dates and job locations from cards and follow the public numbered links.
+    options:
+      employer: Randstad
+      official_career_url: https://www.randstad.gr/en/jobs/
+      entry_selector: 'li.cards__item[data-rs-card]'
+      link_selector: 'h3.cards__title a[href]'
+      title_selector: h3.cards__title
+      location_selector: '.cards__meta li:first-child'
+      description_selector: .cards__description
+      publication_selector: .cards__date
+      publication_format: 'posted %d %B %Y'
+      numbered_page_selector: '.seoPager a[href]'
+      max_pages: 50
+  - source_id: hrpartners-jobs
+    name: HRPartners public vacancies
+    category: recruiter
+    sector: executive
+    base_url: https://hrpartners.gr/
+    career_url: https://hrpartners.gr/en/jobs/
+    collection_method: Public job listing and job descriptions
+    adapter: html
+    priority: 95
+    enabled: true
+    schedule: executive_recruiters
+    access_policy: approved_public
+    allowed_hosts: [hrpartners.gr]
+    notes: Use each listing's publication metadata and advertised project location.
+    options:
+      employer: HRPartners
+      official_career_url: https://hrpartners.gr/en/jobs/
+      entry_selector: 'article.category-theseis-ergsias'
+      link_selector: 'h3.entry-title a[href]'
+      title_selector: h3.entry-title
+      description_selector: .entry-excerpt
+      detail_location_selector: '.dt-text-title:-soup-contains("Project Location") + .dt-text-desc'
+      detail_description_selector: .entry-content
+      detail_publication_selector: 'meta[property="article:published_time"]'

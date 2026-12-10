@@ -7,7 +7,7 @@ from fastapi import Depends, FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, Response
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from pydantic import BaseModel, Field
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from app.config import VACANCY_SCOPE_HEADER, Settings, SourceSpec
@@ -21,7 +21,6 @@ from app.models import (
     Discovery,
     Employer,
     Execution,
-    ExecutiveReport,
     Intelligence,
     Match,
     RecruiterPlatform,
@@ -31,7 +30,7 @@ from app.models import (
     Verification,
 )
 from app.operations import record_application, store_alerts
-from app.orchestration import enqueue
+from app.orchestration import SUCCESS, enqueue
 from app.profile import (
     MAX_DOCUMENT,
     Profile,
@@ -47,12 +46,13 @@ from app.reporting import (
     export_table,
     generate,
     local_day,
+    recent_active_vacancies,
     serialized_vacancy,
     source_rows,
     summary,
     visible_employer,
 )
-from app.vacancies import ARCHIVED_VACANCY_STATUSES, profile_match_filter
+from app.vacancies import profile_match_filter
 
 settings = Settings()
 engine = engine_for(settings)
@@ -196,7 +196,7 @@ def vacancy_query(
     statement = (
         select(Vacancy, Match)
         .outerjoin(Match)
-        .where(Vacancy.eligibility == GREECE_BASED, Vacancy.status.not_in(ARCHIVED_VACANCY_STATUSES))
+        .where(Vacancy.eligibility == GREECE_BASED, recent_active_vacancies())
         .order_by(Vacancy.match_score.desc().nulls_last(), Vacancy.first_seen.desc())
     )
     if not include_excluded:
@@ -498,18 +498,51 @@ def queue_run(session: DB, request: RunRequest):
     return {"run_id": run.id, "selected": len(run.selected), "status": run.status}
 
 
+@api.post("/api/search", dependencies=protected, status_code=202)
+def search_now(session: DB):
+    run = session.scalar(
+        select(SearchRun)
+        .where(
+            SearchRun.status.in_(("queued", "running")),
+            SearchRun.cancel_requested.is_(False),
+            SearchRun.scope["full_registry"].as_boolean().is_(True),
+        )
+        .order_by(SearchRun.id)
+    )
+    if run is None:
+        run = enqueue(session, full_registry=True, mode="manual_registry")
+        session.commit()
+    return {"run_id": run.id, "selected": len(run.selected), "status": run.status}
+
+
 @api.get("/api/runs", dependencies=protected)
 def runs(session: DB):
+    recent = session.scalars(select(SearchRun).order_by(SearchRun.id.desc()).limit(80)).all()
+    outcomes: dict[int, dict[str, int]] = {}
+    for run_id, outcome, count in session.execute(
+        select(Execution.run_id, Execution.outcome, func.count(func.distinct(Execution.source_id)))
+        .where(Execution.run_id.in_([item.id for item in recent]))
+        .group_by(Execution.run_id, Execution.outcome)
+    ):
+        outcomes.setdefault(run_id, {})[outcome] = count
     return [
         {
             "id": run.id,
             "status": run.status,
             "sources": len(run.selected),
             "created_utc": run.created_at,
+            "finished_utc": run.finished_at,
+            "completed": sum(outcomes.get(run.id, {}).get(status, 0) for status in SUCCESS),
+            "not_searched": outcomes.get(run.id, {}).get("not_attempted", 0),
+            "failed_or_partial": sum(
+                count
+                for status, count in outcomes.get(run.id, {}).items()
+                if status not in SUCCESS | {"running", "interrupted", "not_attempted"}
+            ),
             "cancel_requested": run.cancel_requested,
             **run.scope,
         }
-        for run in session.scalars(select(SearchRun).order_by(SearchRun.id.desc()).limit(80))
+        for run in recent
     ]
 
 
@@ -556,9 +589,7 @@ def produce_report(session: DB):
 
 @api.get("/api/report/{kind}", dependencies=protected)
 def read_report(session: DB, kind: Literal["md", "html"]):
-    report = session.scalars(select(ExecutiveReport).order_by(ExecutiveReport.day.desc())).first()
-    if not report:
-        raise HTTPException(404, "Generate a report first")
+    report = generate(session, settings.timezone, save=False)
     return Response(
         report.html if kind == "html" else report.markdown,
         media_type="text/html" if kind == "html" else "text/markdown",
@@ -596,10 +627,9 @@ def home(
         fields = {
             "discovered": "Registered sources",
             "operational": "Operational",
-            "due_now": "Due now",
             "attempted": "Attempted today",
             "successful": "Successful today",
-            "new_vacancies": "New vacancies",
+            "new_vacancies": "Active profile matches posted in 3 days",
             "verified_active": "Verified active",
             "priority": "Priority opportunities",
             "new_directory_records": "New directory records",

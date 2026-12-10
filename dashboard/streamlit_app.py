@@ -1,5 +1,6 @@
 import json
 import os
+from datetime import timedelta
 
 import httpx
 import pandas as pd
@@ -121,16 +122,35 @@ def downloads(table_name):
 
 
 def executive_overview():
+    if st.button("Search now", type="primary"):
+        run = request("POST", "/search")
+        st.success(f"Search {run['run_id']} requested. Results appear as each source finishes.")
+    st.caption("Automatic search runs every 24 hours while ECIA is running and the computer is awake.")
+    search_summary()
+    if st.button("Generate executive report"):
+        st.success(f"Report generated for {request('POST', '/report')['date']}")
+        st.download_button("Download Markdown", get("/report/md"), "executive.md")
+        st.download_button("Download HTML", get("/report/html"), "executive.html")
+
+
+@st.fragment(run_every=timedelta(seconds=30))
+def search_summary():
+    last_search = next((row for row in get("/runs") if row.get("full_registry")), None)
+    if last_search:
+        st.caption(
+            f"Search {last_search['id']} · {last_search['status'].capitalize()} · "
+            f"{last_search['completed']} successful · {last_search['failed_or_partial']} failed or partial · "
+            f"{last_search['not_searched']} not searched."
+        )
     data = get("/overview")
     fields = {
         "discovered": "Registered sources",
         "operational": "Operational sources",
-        "due_now": "Sources due now",
         "attempted": "Attempted today",
         "successful": "Successful today",
-        "coverage_due_pct": "Due-source coverage",
-        "new_vacancies": "New vacancies",
-        "verified_active": "Verified active",
+        "coverage_registry_pct": "Registry completed today",
+        "new_vacancies": "Active matches posted in 3 days",
+        "verified_active": "Directly verified in this window",
         "priority": "Priority opportunities",
         "published_base_salary_with_eur_minimum": "Published base in EUR",
         "new_directory_records": "New directory records",
@@ -150,13 +170,6 @@ def executive_overview():
             if value is None
             else value,
         )
-    st.caption(data["denominator_due"])
-    if data["overdue_sources"]:
-        st.warning("Due for collection · " + ", ".join(data["overdue_sources"][:20]))
-    if st.button("Generate executive report"):
-        st.success(f"Report generated for {request('POST', '/report')['date']}")
-        st.download_button("Download Markdown", get("/report/md"), "executive.md")
-        st.download_button("Download HTML", get("/report/html"), "executive.html")
 
 
 def vacancy_explorer(sector=None):
@@ -172,9 +185,7 @@ def vacancy_explorer(sector=None):
         sector = sectors[st.selectbox("Sector", list(sectors))]
     if sector:
         params["sector"] = sector
-    st.caption(
-        "Greece-based vacancies aligned with your engineering, environmental or technical leadership profile."
-    )
+    st.caption("Active Greece-based matches with a published date in the past 72 hours.")
     left, middle = st.columns(2)
     params["query"] = left.text_input("Company or position")
     params["minimum"] = middle.slider("Minimum provisional score", 0, 100, 0)
@@ -185,12 +196,6 @@ def vacancy_explorer(sector=None):
             "verified_active",
             "employer_listed",
             "recruiter_listed",
-            "indexed_only",
-            "requires_authentication",
-            "temporarily_inaccessible",
-            "expired",
-            "withdrawn",
-            "verification_pending",
         ],
     )
     if status != "All":
@@ -253,21 +258,20 @@ def source_coverage():
     stats = get("/coverage", params={"window": window})
     a, b, c = st.columns(3)
     a.metric(
-        "Due-source coverage",
-        f"{stats['coverage_due_pct']}%" if stats["coverage_due_pct"] is not None else "—",
+        "Full register searched",
+        f"{stats['coverage_registry_pct']}%" if stats["coverage_registry_pct"] is not None else "—",
     )
     b.metric(
         "Enabled-register coverage",
         f"{stats['coverage_enabled_pct']}%" if stats["coverage_enabled_pct"] is not None else "—",
     )
     c.metric("Sources unattempted", stats["not_attempted_total"])
-    st.caption(f"{stats['denominator_due']}. {stats['denominator_enabled']}.")
+    st.caption("Coverage counts sources with a successful collection during this period.")
     term = st.text_input("Find a source").casefold()
     filter_type = st.selectbox(
         "Source state",
         [
             "All",
-            "Due",
             "Operational",
             "Website identified",
             "Needs website research",
@@ -279,9 +283,7 @@ def source_coverage():
         ],
     )
     rows = [source for source in get("/sources") if term in source["name"].casefold()]
-    if filter_type == "Due":
-        rows = [row for row in rows if row["due"]]
-    elif filter_type == "Operational":
+    if filter_type == "Operational":
         rows = [row for row in rows if row["operational"]]
     elif filter_type == "Website identified":
         rows = [row for row in rows if row.get("website_url")]
@@ -306,7 +308,12 @@ def source_coverage():
             for row in rows
             if not row["outcome"].startswith("successful") and row["outcome"] != "not_attempted"
         ]
-    table(rows)
+    table(
+        [
+            {key: value for key, value in row.items() if key not in {"due", "next_due_utc"}}
+            for row in rows
+        ]
+    )
     downloads("sources")
     names = {row["id"]: row["name"] for row in rows}
     name = st.selectbox("Source detail", list(names), format_func=lambda item: names[item], index=None)
@@ -387,6 +394,9 @@ def candidate_profile():
 
 
 def ai_platforms():
+    st.caption("This register tracks external recruitment platforms and authorised integrations.")
+    if not SETTINGS.ai_routes:
+        st.info("AI vacancy analysis is off. The vacancy search and matching use local Python rules.")
     rows = get("/platforms")
     table(rows)
     names = {row["id"]: row for row in rows}
@@ -430,14 +440,11 @@ def applications():
 def settings_page():
     st.subheader("Collection worker")
     sector = st.selectbox(
-        "Manual search scope", ["All", "maritime", "aerospace", "energy", "technology", "executive"]
+        "Search a single sector", ["maritime", "aerospace", "energy", "technology", "executive"]
     )
-    due_only = st.checkbox("Only sources due for collection")
-    if st.button("Queue collection"):
-        values: dict[str, bool | str] = {"due_only": due_only}
-        if sector != "All":
-            values["sector"] = sector
-        st.success(request("POST", "/runs", json=values))
+    if st.button("Search sector"):
+        result = request("POST", "/runs", json={"sector": sector})
+        st.success(f"Search {result['run_id']} queued for {result['selected']} sources.")
     runs = get("/runs")
     table(runs)
     if runs:

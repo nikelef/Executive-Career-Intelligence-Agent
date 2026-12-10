@@ -24,11 +24,11 @@ flowchart TD
 - `app/intelligence.py` stores corporate events and directory records separately. It extracts candidates from reviewed directory selectors. Organisational details and entity jurisdiction require confirmation. Corporate RSS classification records an event signal and a source excerpt.
 - `agents/` implements configurable provider routing. Assessment prompts separate instructions from untrusted source data, and validated outputs are advisory. Cache identity combines vacancy content, candidate version, task and model route.
 - `app/orchestration.py` and `app/operations.py` persist queues, cancellation flags, completed source runs and renewable leases. Source HTTP is asynchronous. Synchronous database writes are short transactions per source, with one collection run writing at a time.
-- `app/reporting.py` computes coverage from execution outcomes and source selection snapshots. Weekly and monthly views query rolling 7-day and 30-day windows. It uses current enabled inventory for the enabled denominator. Reports store an Athens date and label UTC evidence times.
+- `app/reporting.py` computes coverage from execution outcomes and source selection snapshots. Weekly and monthly views query rolling 7-day and 30-day windows. The dashboard compares successful searches with the full register and the enabled inventory. The report and vacancy views share a rolling 72-hour filter for published, active Greece-based vacancies. Reports store an Athens date and label UTC evidence times.
 
 ## Coverage definitions
 
-A due source counts as covered only when a collection in the window completed successfully. The due denominator is the union of due-only run selections in the window, or current due inventory if no run made a due selection. The enabled denominator is the current enabled inventory, including sources lacking a recorded attempt. Partial successes and historical failed attempts are retained separately. Historical enabled coverage can change when a source is enabled or disabled.
+The scheduler queues one full-register search per 24 hours. Each run takes a registry snapshot and records its outcome for every source. Disabled rows receive a skipped audit entry and retain their prior network-attempt timestamp. Coverage counts successful collections in the selected window. The enabled denominator uses the current enabled inventory. Partial results, failures and skipped sources remain visible in the run history.
 
 ## Design limits
 

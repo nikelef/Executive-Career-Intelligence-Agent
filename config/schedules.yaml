@@ -1,6 +1,7 @@
 timezone: Europe/Athens
 schedules:
-  priority_sources: {interval_hours: 6}
+  full_registry_search: {interval_hours: 24}
+  priority_sources: {interval_hours: 24}
   maritime_direct_employers: {interval_hours: 24}
   maritime_recruiters: {interval_hours: 24}
   aerospace_defence_space: {interval_hours: 24}
@@ -9,7 +10,7 @@ schedules:
   executive_recruiters: {interval_hours: 24}
   international_remote: {interval_hours: 24}
   corporate_intelligence: {interval_hours: 24}
-  employer_discovery: {interval_days: 7}
+  employer_discovery: {interval_hours: 24}
   vacancy_reverification: {interval_hours: 24}
   executive_report: {time: "08:00"}
 

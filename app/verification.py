@@ -97,7 +97,7 @@ async def check(client: PublicHTTP, vacancy: Vacancy, spec: SourceSpec) -> Verif
         try:
             response = await client.get(url, spec, accept_errors=True)
             status, evidence = inspect_response(vacancy, response)
-            if status in {"verified_active", "employer_listed", "expired", "withdrawn"} and (
+            if status in {"verified_active", "employer_listed"} and (
                 spec.category != "employer" and not spec.category.endswith("_employer")
             ):
                 status = "recruiter_listed" if "recruit" in spec.category else "indexed_only"

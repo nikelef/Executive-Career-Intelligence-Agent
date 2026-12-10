@@ -2,9 +2,9 @@
 
 ## Collections and evidence
 
-Use Executive Overview for daily activity and Source Coverage for the enabled register, a due-only cohort and all unattempted discovery seeds. A successful response from an authorised directory counts as source collection even when its vacancy count is zero. Its extracted companies appear in Employer Registry with evidence awaiting review.
+Click **Search now** on Executive Overview to run a full-register search. The scheduler also starts a full-register search every 24 hours while ECIA is running. Each run searches configured sources and logs why other registered entries were skipped. Source Coverage reports completed searches against the entire register.
 
-Use Vacancy Explorer to filter Greece-based roles by sector, title, score and verification. Collection, email imports, vacancy verification, exports and recommendations require a Greece-based work location. Remote roles qualify when the posting specifies Greece as the work base. Broader EU or international remote eligibility and relocation are outside the search scope. The provisional score is the midpoint of the displayed interval. Use Application Tracker for private notes and status history.
+Use Vacancy Explorer to filter Greece-based roles by sector, title, score and verification. The explorer, exports and executive report show active profile matches with a published date in the past 72 hours and recent direct verification or a current listing. Undated postings and historical records remain in the database. Remote roles qualify when the posting specifies Greece as the work base. The provisional score is the midpoint of the displayed interval. Use Application Tracker for private notes and status history.
 
 The HELMEPA source contained only organisation membership records. Its review queue is archived and the source is disabled. Upgrading an existing local database with the installer or the CLI init command applies the revised source policy and reassesses the saved listings.
 
@@ -16,7 +16,7 @@ The local installation imports the recorded links from `config/resolved_websites
 
 After a local code update, restart the API, Streamlit dashboard and scheduler so they load the same version. Streamlit checks that the API advertises the Greece-only vacancy policy before displaying results.
 
-The local Streamlit settings page can queue a full, sector or single-source search. The worker must be running to process queued requests. The CLI can also run inline. Cancelling stops the next batch from starting and allows active requests to finish. A stopped worker can resume a running collection after its database lease expires. Use `collect --resume-run ID` to resume an interrupted run and `collect --retry-run ID` to retry its incomplete sources. A full run checks the current enabled set. A due-only run follows persisted next-due dates.
+Settings supports a sector search and Source Coverage supports a single-source search. The worker processes queued requests. Use `collect --full-register` for the same full-register search from the CLI. Cancelling stops the next batch from starting and lets active requests finish. A stopped worker can resume a running collection after its database lease expires. Use `collect --resume-run ID` to resume an interrupted run and `collect --retry-run ID` to retry its incomplete sources.
 
 ## Profile and documents
 

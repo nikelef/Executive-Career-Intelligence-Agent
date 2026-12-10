@@ -8,6 +8,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import exists, func, or_, select
 from sqlalchemy.orm import Session
 
+from app.config import RECENT_VACANCY_DAYS
 from app.db import utcnow
 from app.models import (
     APIUsage,
@@ -17,6 +18,7 @@ from app.models import (
     ExecutiveReport,
     Intelligence,
     Match,
+    Observation,
     RecruiterPlatform,
     SearchRun,
     Source,
@@ -25,7 +27,40 @@ from app.models import (
 from app.orchestration import SUCCESS, validated_shipping_count
 from app.ranking import GREECE_BASED
 from app.registry import slug
-from app.vacancies import ARCHIVED_VACANCY_STATUSES, profile_match_filter
+from app.vacancies import profile_match_filter
+
+
+def recent_active_vacancies(now: datetime | None = None):
+    now = now or utcnow()
+    cutoff = now - timedelta(days=RECENT_VACANCY_DAYS)
+    newer_listing = (
+        exists()
+        .where(
+            Execution.source_id == Observation.source_id,
+            Execution.outcome.not_in(("not_attempted", "running", "interrupted")),
+            Execution.started_at > Observation.last_seen,
+        )
+        .correlate(Observation)
+    )
+    current_listing = (
+        exists()
+        .where(
+            Observation.vacancy_id == Vacancy.id,
+            Observation.source_id == Vacancy.source_id,
+            Observation.last_seen >= cutoff,
+            ~newer_listing,
+        )
+        .correlate(Vacancy)
+    )
+    return (
+        (Vacancy.status == "active")
+        & Vacancy.published_at.between(cutoff, now)
+        & or_(Vacancy.closing_at.is_(None), Vacancy.closing_at >= now)
+        & or_(
+            (Vacancy.verification_status == "verified_active") & (Vacancy.last_verified >= cutoff),
+            Vacancy.verification_status.in_(("employer_listed", "recruiter_listed")) & current_listing,
+        )
+    )
 
 
 def visible_employer():
@@ -65,7 +100,11 @@ def coverage(session: Session, start: datetime, end: datetime) -> dict[str, Any]
             due_selections.update(run.selected)
     attempts = session.scalars(
         select(Execution)
-        .where(Execution.started_at >= start, Execution.started_at < end)
+        .where(
+            Execution.started_at >= start,
+            Execution.started_at < end,
+            Execution.outcome != "not_attempted",
+        )
         .order_by(Execution.started_at, Execution.id)
     ).all()
     attempted = {item.source_id for item in attempts}
@@ -98,6 +137,7 @@ def coverage(session: Session, start: datetime, end: datetime) -> dict[str, Any]
         "not_attempted_due": len(denominator - attempted),
         "coverage_due_pct": percent(len(successful & denominator), len(denominator)),
         "coverage_enabled_pct": percent(len(successful & enabled), len(enabled)),
+        "coverage_registry_pct": percent(len(successful), len(sources)),
         "denominator_due": "Distinct sources selected in due-only runs during this window"
         if due_selections
         else "Currently due enabled sources, because this window has no due-only selections",
@@ -134,9 +174,20 @@ def serialized_vacancy(vacancy: Vacancy, match: Match | None) -> dict[str, Any]:
 
 
 def source_rows(session: Session) -> list[dict]:
-    latest = {}
-    for record in session.scalars(select(Execution).order_by(Execution.started_at, Execution.id)):
-        latest[record.source_id] = record
+    ranked = select(
+        Execution.id,
+        func.row_number()
+        .over(
+            partition_by=Execution.source_id, order_by=(Execution.started_at.desc(), Execution.id.desc())
+        )
+        .label("position"),
+    ).subquery()
+    latest = {
+        record.source_id: record
+        for record in session.scalars(
+            select(Execution).join(ranked, ranked.c.id == Execution.id).where(ranked.c.position == 1)
+        )
+    }
     sources = session.scalars(select(Source).order_by(Source.priority.desc(), Source.name)).all()
     mapped_seeds: dict[str, list[str]] = {}
     for source in sources:
@@ -148,7 +199,7 @@ def source_rows(session: Session) -> list[dict]:
             select(Vacancy.source_id, func.count())
             .join(Match)
             .where(
-                Vacancy.eligibility == GREECE_BASED, Vacancy.status == "active", profile_match_filter()
+                Vacancy.eligibility == GREECE_BASED, recent_active_vacancies(), profile_match_filter()
             )
             .group_by(Vacancy.source_id)
         )
@@ -225,16 +276,15 @@ def source_rows(session: Session) -> list[dict]:
 
 def summary(session: Session, timezone: str) -> dict:
     start, end, _ = local_day(timezone)
-    visible = (
+    active = (
         select(Vacancy)
         .outerjoin(Match)
         .where(
             Vacancy.eligibility == GREECE_BASED,
-            Vacancy.status.not_in(ARCHIVED_VACANCY_STATUSES),
+            recent_active_vacancies(),
             profile_match_filter(),
         )
     )
-    active = visible.where(Vacancy.status == "active")
     salary = [
         row
         for row in session.scalars(active)
@@ -242,9 +292,7 @@ def summary(session: Session, timezone: str) -> dict:
     ]
     return {
         **coverage(session, start, end),
-        "new_vacancies": session.scalar(
-            select(func.count()).select_from(visible.where(Vacancy.first_seen >= start).subquery())
-        ),
+        "new_vacancies": session.scalar(select(func.count()).select_from(active.subquery())),
         "verified_active": session.scalar(
             select(func.count()).select_from(
                 active.where(Vacancy.verification_status == "verified_active").subquery()
@@ -257,7 +305,7 @@ def summary(session: Session, timezone: str) -> dict:
             .where(
                 Match.tier == "priority",
                 Match.gate == "eligible",
-                Vacancy.status == "active",
+                recent_active_vacancies(),
                 Vacancy.eligibility == GREECE_BASED,
                 profile_match_filter(),
             )
@@ -315,33 +363,30 @@ def export_table(rows: list[dict], kind: str) -> bytes:
     return output.getvalue().encode("utf-8-sig")
 
 
-def generate(session: Session, timezone: str) -> ExecutiveReport:
-    start, end, day = local_day(timezone)
+def generate(session: Session, timezone: str, *, save: bool = True) -> ExecutiveReport:
+    _, _, day = local_day(timezone)
+    end = utcnow()
+    start = end - timedelta(days=RECENT_VACANCY_DAYS)
     metrics = summary(session, timezone)
+    audit = coverage(session, start, end)
     candidates = session.execute(
         select(Vacancy, Match)
         .join(Match)
         .where(
-            Vacancy.status == "active",
+            recent_active_vacancies(end),
             Vacancy.eligibility == GREECE_BASED,
             profile_match_filter(),
             Match.gate.not_in(("excluded_title", "geography_ineligible")),
-            Match.upper >= 55,
         )
         .order_by(Vacancy.match_score.desc(), Vacancy.first_seen.desc())
-        .limit(500)
     ).all()
     sections = [
         (
-            "Top new verified vacancies",
-            lambda job, match: (
-                job.verification_status == "verified_active"
-                and job.first_seen >= start
-                and match.gate == "eligible"
-            ),
+            "Verified active vacancies",
+            lambda job, match: job.verification_status == "verified_active" and match.gate == "eligible",
         ),
         (
-            "High-priority unverified leads",
+            "High-priority vacancies on active listings",
             lambda job, match: (
                 job.verification_status != "verified_active"
                 and match.upper >= 70
@@ -365,15 +410,25 @@ def generate(session: Session, timezone: str) -> ExecutiveReport:
         (
             "Executive summary",
             [
-                f"{metrics['new_vacancies']} new Greece-based vacancies and "
-                f"{metrics['verified_active']} verified active Greece-based vacancies.",
+                f"{metrics['new_vacancies']} active Greece-based profile matches posted in the past 72 hours, "
+                f"including {metrics['verified_active']} with direct vacancy verification.",
                 f"{metrics['priority']} geographically eligible priority opportunities.",
                 f"{metrics['operational']} operational sources across {metrics['discovered']} registered sources.",
             ],
         )
     ]
-    for title, condition in sections:
-        selected = [(job, match) for job, match in candidates if condition(job, match)][:10]
+    groups = [
+        (title, [(job, match) for job, match in candidates if condition(job, match)][:10])
+        for title, condition in sections
+    ]
+    included = {job.id for _, jobs in groups for job, _ in jobs}
+    groups.append(
+        (
+            "Other active profile matches",
+            [(job, match) for job, match in candidates if job.id not in included],
+        )
+    )
+    for title, selected in groups:
         rows = []
         for job, match in selected:
             salary = job.salary.get("evidence") or "Unknown"
@@ -393,7 +448,8 @@ def generate(session: Session, timezone: str) -> ExecutiveReport:
                 f"Application {job.application_url or 'direct application link unavailable'}. "
                 f"Job description {job.source_url}."
             )
-            job.previously_reported = True
+            if save:
+                job.previously_reported = True
         blocks.append((title, rows))
     blocks.extend(
         [
@@ -430,29 +486,12 @@ def generate(session: Session, timezone: str) -> ExecutiveReport:
                 ],
             ),
             (
-                "Vacancies withdrawn or expired",
-                [
-                    f"{job.company_name} — {job.title}. {job.status}. {job.source_url}"
-                    for job in session.scalars(
-                        select(Vacancy)
-                        .where(
-                            Vacancy.status.in_(("expired", "withdrawn")),
-                            Vacancy.updated_at >= start,
-                            Vacancy.eligibility == GREECE_BASED,
-                        )
-                        .limit(30)
-                    )
-                ],
-            ),
-            (
                 "Detailed source coverage audit",
                 [
-                    f"{metrics['attempted']} attempted, {metrics['successful']} successful, {metrics['partial']} partial, "
-                    f"{metrics['inaccessible']} inaccessible and {metrics['not_attempted_enabled']} enabled never attempted "
-                    "during this window.",
-                    f"Due-source coverage {metrics['coverage_due_pct']}%. {metrics['denominator_due']}.",
-                    f"Enabled-register coverage {metrics['coverage_enabled_pct']}%. {metrics['denominator_enabled']}.",
-                    f"Sources due now {metrics['due_now']}.",
+                    f"{audit['attempted']} sources attempted, {audit['successful']} completed, "
+                    f"{audit['partial']} partial and {audit['inaccessible']} inaccessible in the past 72 hours.",
+                    f"{audit['not_attempted_total']} registered sources went without a collection attempt in the window.",
+                    f"Successful collections covered {audit['coverage_registry_pct']}% of the full registry.",
                 ],
             ),
             (
@@ -465,8 +504,11 @@ def generate(session: Session, timezone: str) -> ExecutiveReport:
                         .where(
                             Execution.started_at >= start,
                             Execution.started_at < end,
-                            Execution.outcome.not_in(SUCCESS),
+                            Execution.outcome.not_in(
+                                SUCCESS | {"not_attempted", "running", "interrupted"}
+                            ),
                         )
+                        .order_by(Execution.started_at.desc(), Execution.id.desc())
                         .limit(100)
                     )
                 ],
@@ -489,4 +531,4 @@ def generate(session: Session, timezone: str) -> ExecutiveReport:
     report = ExecutiveReport(
         day=day, markdown="\n".join(markdown), html="\n".join(markup), generated_at=utcnow()
     )
-    return session.merge(report)
+    return session.merge(report) if save else report

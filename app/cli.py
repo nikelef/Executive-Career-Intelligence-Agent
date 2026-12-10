@@ -85,6 +85,7 @@ def parser() -> argparse.ArgumentParser:
         collect.add_argument("--source")
         collect.add_argument("--sector")
         collect.add_argument("--due", action="store_true")
+        collect.add_argument("--full-register", action="store_true")
         collect.add_argument("--retry-run", type=int)
         collect.add_argument("--resume-run", type=int)
         collect.add_argument("--queue", action="store_true")
@@ -126,6 +127,7 @@ def collection_command(args, settings: Settings, engine: Engine) -> None:
                 due_only=args.due,
                 retry_run=args.retry_run,
                 mode=args.command,
+                full_registry=args.full_register,
             ).id
     print(f"Run {run_id} queued")
     if args.queue or asyncio.run(run_collection(engine, settings, run_id)) is None:

@@ -16,7 +16,7 @@ from app.orchestration import acquire, enqueue, heartbeat, interval, release, re
 from app.profile import get_profile
 from app.ranking import GREECE_BASED
 from app.registry import save_source
-from app.reporting import generate
+from app.reporting import generate, recent_active_vacancies
 from app.vacancies import ingest, profile_match_filter
 
 STATUSES = (
@@ -97,7 +97,7 @@ async def alert_priority(engine: Engine, settings: Settings) -> None:
                     Vacancy.first_seen >= cutoff,
                     Vacancy.last_verified >= cutoff,
                     Vacancy.verification_status == "verified_active",
-                    Vacancy.status == "active",
+                    recent_active_vacancies(),
                     Vacancy.eligibility == GREECE_BASED,
                     Match.tier == "priority",
                     Match.gate == "eligible",
@@ -126,9 +126,15 @@ async def tick(engine: Engine, settings: Settings) -> None:
             pending = session.scalar(
                 select(SearchRun.id).where(SearchRun.status.in_(("running", "queued")))
             )
-            if pending is None:
-                run = enqueue(session, due_only=True, mode="incremental")
-                if not run.selected:
+            last_search = last_action(session, "full_registry_search")
+            now = utcnow()
+            if pending is None and (
+                last_search is None or last_search + interval("full_registry_search") <= now
+            ):
+                run = enqueue(session, full_registry=True, mode="daily_registry")
+                if run.selected:
+                    session.merge(ScheduledAction(name="full_registry_search", last_completed=now))
+                else:
                     session.delete(run)
         await run_collection(engine, settings)
         with Session(engine) as session:

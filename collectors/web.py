@@ -1,4 +1,7 @@
+import asyncio
+from datetime import datetime
 from urllib.parse import urljoin, urlsplit
+from zoneinfo import ZoneInfo
 
 import feedparser
 import httpx
@@ -9,9 +12,29 @@ from soupsieve import SelectorSyntaxError
 
 from app.config import SourceSpec
 from collectors.ats import personio_postings
-from collectors.base_collector import Collected, Posting
+from collectors.base_collector import Collected, Posting, date_value
 from collectors.http import CollectionError, PublicHTTP
 from collectors.parsing import clean, general_application, structured
+
+
+def listing_date(entry: Tag, options: dict) -> datetime | None:
+    selector = options.get("publication_selector")
+    if not selector or (label := entry.select_one(selector)) is None:
+        return None
+    value = str(label.get("datetime") or label.get("content") or label.get_text(" ", strip=True))
+    if options.get("publication_day_month"):
+        today = datetime.now(ZoneInfo("Europe/Athens")).date()
+        try:
+            day, month = map(int, value.split("/"))
+            return datetime(today.year - ((month, day) > (today.month, today.day)), month, day)
+        except ValueError:
+            return None
+    if date_format := options.get("publication_format"):
+        try:
+            return datetime.strptime(value, date_format)
+        except ValueError:
+            return None
+    return date_value(value)
 
 
 class WebCollector:
@@ -37,7 +60,18 @@ class WebCollector:
                 response = await client.get(url, source)
                 result.response_status = response.status_code
                 result.pages += 1
+                first_posting = len(result.postings)
                 url = self.parse(response, source, result, count)
+                if opts.get("detail_publication_selector"):
+                    failures = await asyncio.gather(
+                        *(
+                            self.enrich_listing(client, source, job)
+                            for job in result.postings[first_posting:]
+                        )
+                    )
+                    failed = sum(failures)
+                    if failed:
+                        result.partial_reason = f"{failed} vacancy detail pages could not be read"
             except (
                 CollectionError,
                 SelectorSyntaxError,
@@ -192,6 +226,7 @@ class WebCollector:
                                 url=url,
                                 location=location.get_text(" ", strip=True) if location else None,
                                 description=description.get_text(" ", strip=True) if description else "",
+                                published_at=listing_date(entry, opts),
                                 evidence={"text": title, "listing_url": base},
                             )
                         )
@@ -204,10 +239,36 @@ class WebCollector:
                 and not (opts.get("empty_selector") and soup.select_one(opts["empty_selector"]))
             ):
                 raise ValueError("No structured postings or explicit empty-state evidence")
-        next_link = soup.select_one(opts.get("next_selector", "a[rel~=next][href]"))
+        if selector := opts.get("numbered_page_selector"):
+            next_link = next(
+                (link for link in soup.select(selector) if link.get_text(strip=True) == str(count + 2)),
+                None,
+            )
+        else:
+            next_link = soup.select_one(opts.get("next_selector", "a[rel~=next][href]"))
         return (
             urljoin(base, str(next_link["href"])) if next_link and next_link.has_attr("href") else None
         )
+
+    async def enrich_listing(self, client: PublicHTTP, source: SourceSpec, posting: Posting) -> int:
+        try:
+            response = await client.get(posting.url, source)
+        except CollectionError:
+            return 1
+        soup = BeautifulSoup(response.text, "lxml")
+        opts = source.options
+        if locator := opts.get("detail_location_selector"):
+            location = soup.select_one(locator)
+            if location:
+                posting.location = location.get_text(" ", strip=True)
+        if selector := opts.get("detail_description_selector"):
+            description = soup.select_one(selector)
+            if description:
+                posting.description = description.get_text(" ", strip=True)
+        posting.published_at = listing_date(
+            soup, {"publication_selector": opts["detail_publication_selector"]}
+        )
+        return 0
 
     async def detail(self, client: PublicHTTP, source: SourceSpec, url: str) -> Posting | None:
         response = await client.get(url, source)

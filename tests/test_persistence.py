@@ -207,6 +207,7 @@ async def test_collection_pipeline_and_reports(engine, session, source, monkeypa
                         "title": "Technical Director",
                         "absolute_url": "https://careers.example.com/jobs/123",
                         "location": {"name": "Athens"},
+                        "first_published": utcnow().isoformat(),
                         "content": "<p>Fleet engineering</p>",
                     },
                     {
@@ -258,14 +259,126 @@ async def test_collection_pipeline_and_reports(engine, session, source, monkeypa
 def test_source_location_change_withdraws_vacancy_from_greece_scope(session, source):
     from app.main import vacancy_query
 
-    original, event = ingest(session, posting(), source, {})
+    published = utcnow()
+    original, event = ingest(session, posting(published_at=published), source, {})
     assert event == "new"
     moved, event = ingest(session, posting(location="London", country="GB"), source, {})
     assert moved.id == original.id and event == "updated"
     assert session.execute(vacancy_query()).all() == []
-    returned, event = ingest(session, posting(), source, {})
+    returned, event = ingest(session, posting(published_at=published), source, {})
     assert returned.id == original.id and event == "updated"
     assert len(session.execute(vacancy_query()).all()) == 1
+
+
+def test_vacancy_window_requires_recent_publication_and_active_evidence(session, source):
+    from app.main import vacancy_query
+
+    now = utcnow()
+    fixtures = {
+        "recent": (now - timedelta(days=2), None),
+        "old": (now - timedelta(days=4), None),
+        "undated": (None, None),
+        "closed": (now - timedelta(days=1), now - timedelta(hours=1)),
+    }
+    for label, (published, closing) in fixtures.items():
+        ingest(
+            session,
+            posting(
+                title=f"Technical Director {label}",
+                requisition=label,
+                url=f"https://careers.example.com/jobs/{label}",
+                published_at=published,
+                closing_at=closing,
+            ),
+            source,
+            {},
+        )
+    assert [row.Vacancy.requisition_id for row in session.execute(vacancy_query())] == ["recent"]
+    report = generate(session, "Europe/Athens")
+    assert "Technical Director recent" in report.markdown
+    for label in ("old", "undated", "closed"):
+        assert f"Technical Director {label}" not in report.markdown
+
+    run = enqueue(session)
+    session.add(
+        Execution(
+            run_id=run.id,
+            source_id=source.source_id,
+            outcome="successful_with_no_vacancies",
+            finished_at=utcnow(),
+        )
+    )
+    assert session.execute(vacancy_query()).all() == []
+    assert session.scalar(select(Vacancy).where(Vacancy.requisition_id == "recent")).status == "active"
+
+
+async def test_full_registry_run_audits_source_that_cannot_be_searched(
+    engine, session, source, monkeypatch
+):
+    async def address(host, port):
+        assert host == "careers.example.com"
+        return "93.184.215.14"
+
+    monkeypatch.setattr(safe_http, "public_address", address)
+    save_source(session, SourceSpec(source_id="seed-unreviewed", name="Unreviewed source"))
+    session.commit()
+    run = enqueue(session, full_registry=True, mode="daily_registry")
+    session.commit()
+
+    def factory(settings, database):
+        return PublicHTTP(
+            settings,
+            database,
+            httpx.MockTransport(
+                lambda request: (
+                    httpx.Response(404)
+                    if request.url.path == "/robots.txt"
+                    else httpx.Response(200, json={"jobs": []})
+                )
+            ),
+        )
+
+    assert await run_collection(engine, Settings(), run.id, client_factory=factory) == run.id
+    outcomes = {
+        r.source_id: r for r in session.scalars(select(Execution).where(Execution.run_id == run.id))
+    }
+    assert outcomes["seed-unreviewed"].outcome == "not_attempted"
+    assert outcomes[source.source_id].outcome == "successful_with_no_vacancies"
+    assert session.get(Source, "seed-unreviewed").last_attempt is None
+    start, end, _ = local_day("Europe/Athens")
+    audit = coverage(session, start, end)
+    assert audit["attempted"] == 1
+    assert audit["coverage_registry_pct"] == 50
+    assert enqueue(session, retry_run=run.id).selected == []
+
+
+async def test_worker_starts_full_registry_search_every_24_hours(engine, session, source, monkeypatch):
+    from app import operations
+
+    now = utcnow()
+    monkeypatch.setattr(operations, "utcnow", lambda: now)
+
+    async def finish_queued_run(engine, settings):
+        with Session(engine) as db, db.begin():
+            run = db.scalar(select(SearchRun).where(SearchRun.status == "queued"))
+            if run:
+                run.status = "completed"
+
+    async def mock_verification(engine, settings):
+        return 0
+
+    monkeypatch.setattr(operations, "run_collection", finish_queued_run)
+    monkeypatch.setattr(operations, "reverify", mock_verification)
+    settings = Settings(notification_enabled=False)
+    await operations.tick(engine, settings)
+    now += timedelta(hours=23)
+    await operations.tick(engine, settings)
+    now += timedelta(hours=1)
+    await operations.tick(engine, settings)
+
+    runs = session.scalars(select(SearchRun).order_by(SearchRun.id)).all()
+    assert len(runs) == 2
+    assert all(r.scope["mode"] == "daily_registry" and r.selected == [source.source_id] for r in runs)
 
 
 def test_registry_retires_helmepa_membership_queue(session):

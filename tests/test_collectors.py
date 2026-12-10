@@ -189,6 +189,37 @@ async def test_public_widget_applies_department_filter(policy, no_dns):
     assert geography(results.postings[0])[0] == GREECE_BASED
 
 
+async def test_public_widget_combines_locations_before_checking_greece_scope(policy, no_dns):
+    source = policy.model_copy(
+        update={"adapter": "workable_widget", "options": {"employer": "Example employer"}}
+    )
+    job = {
+        "title": "Project Manager",
+        "url": "https://example.com/jobs/1",
+        "shortcode": "ABC",
+    }
+
+    def handler(request):
+        if request.url.path == "/robots.txt":
+            return httpx.Response(404)
+        return httpx.Response(
+            200,
+            json={
+                "jobs": [
+                    {**job, "city": "Athens", "country": "Greece"},
+                    {**job, "city": "Sofia", "country": "Bulgaria"},
+                ]
+            },
+        )
+
+    async with PublicHTTP(Settings(http_retries=1), transport=httpx.MockTransport(handler)) as client:
+        results = await ADAPTERS["workable_widget"].collect(client, source)
+    assert results.partial_reason is None
+    assert len(results.postings) == 1
+    assert "Sofia" in results.postings[0].location
+    assert geography(results.postings[0])[0] != GREECE_BASED
+
+
 async def test_html_list_uses_location_from_the_matching_job_row(policy, no_dns):
     source = policy.model_copy(
         update={

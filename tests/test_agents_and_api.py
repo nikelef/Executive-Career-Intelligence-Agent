@@ -8,6 +8,7 @@ from agents.base_agent import Assessment, Reply
 from agents.providers import HTTPProvider, ProviderUnavailable
 from agents.service import analyse
 from app.config import Settings
+from app.db import utcnow
 from app.profile import Profile, save_profile
 from app.vacancies import ingest
 from collectors.base_collector import Posting
@@ -113,6 +114,7 @@ def test_api_health_auth_and_csrf(engine, monkeypatch, session, source):
             url="https://example.com/job/1",
             application_url="https://example.com/job/1/apply",
             location="Athens",
+            published_at=utcnow(),
         ),
         source,
         {},
@@ -131,6 +133,7 @@ def test_api_health_auth_and_csrf(engine, monkeypatch, session, source):
             title="Senior Accountant",
             url="https://example.com/job/3",
             location="Athens",
+            published_at=utcnow(),
         ),
         source,
         {},
@@ -160,6 +163,9 @@ def test_api_health_auth_and_csrf(engine, monkeypatch, session, source):
         assert (
             client.post("/api/runs", auth=auth, json={"source_id": source.source_id}).status_code == 202
         )
+        queued = client.post("/api/search", auth=auth).json()
+        assert queued["selected"] == 1
+        assert client.post("/api/search", auth=auth).json()["run_id"] == queued["run_id"]
         assert client.post("/api/report", auth=auth).status_code == 200
         assert "Detailed source coverage audit" in client.get("/api/report/html", auth=auth).text
 

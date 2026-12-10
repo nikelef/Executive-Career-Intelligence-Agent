@@ -1,5 +1,22 @@
 # ECIA implementation status
 
+## Daily search and three-day reporting on 10 December 2026
+
+The Windows scheduler starts one full-register search every 24 hours while ECIA is running. Executive Overview has a **Search now** button and displays the most recent full search. The explorer, exports and executive report show Greece-based profile matches with a publisher date in the preceding 72 hours and recent active listing evidence. Older, undated and closed postings remain in the database.
+
+| Live run | Registered | Attempted | Completed | Partial | Access restricted | Skipped |
+|---|---:|---:|---:|---:|---:|---:|
+| Automatic, run 14 | 1,254 | 29 | 24 | 3 | 2 | 1,225 |
+| Manual, run 15 | 1,254 | 29 | 27 | 0 | 2 | 1,225 |
+
+Nine sources were enabled and checked live, including Marine CareerNet, Randstad Greece, HRPartners and the public Workable listings for JUST ONE, Navarino, European Dynamics, Sunlight Group, Fraport Greece and Heraklion International Airport. The automatic run added 912 distinct records. The manual run logged 1,086 Greece-based observations and added zero new vacancy records. It completed 25 sources with listings and two with no eligible listings. The OpenAI board returned an authentication restriction for robots.txt and the Bosch board disallowed the configured path.
+
+The local database contained 1,110 Greece-based vacancy records, 23 validated employer records and 27 operational source records after the runs. The rolling shortlist and generated report contained nine Greece-based profile matches with recent recruiter evidence. All nine vacancy pages were checked individually and retained recruiter-listed status. Source Coverage records why each of the 1,225 skipped entries remains outside live collection. Many have a researched website and still need a reviewed jobs page or collection method.
+
+Local SQLite and deterministic matching ran with zero AI calls or stored AI analyses. No paid provider was enabled. The installed Ollama model uses a cloud route, and ECIA left it unused. The AI Recruitment Agents page contains 16 external platform records. It has no activated external integration.
+
+The regression suite passed 113 tests. Ruff and mypy passed. The test runner reported a Starlette TestClient deprecation warning. The Windows dashboard and search worker were checked with the live SQLite database.
+
 ## Current search scope
 
 ECIA now collects and shows vacancies with Greece as the advertised work base. Greece-based on-site, hybrid and remote work qualify. The vacancy explorer, application views, alerts, direct verification, exports and executive reports apply the same scope. The historical database retains previously observed international listings for provenance.

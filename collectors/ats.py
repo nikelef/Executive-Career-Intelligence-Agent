@@ -23,6 +23,38 @@ def composite_location(value: dict) -> str | None:
     )
 
 
+def widget_locations(row: dict) -> list:
+    return row.get("locations") or [
+        {"country": row.get("country"), "city": row.get("city"), "region": row.get("state")}
+    ]
+
+
+def combine_widget_rows(rows: list) -> list:
+    combined = []
+    seen: dict[tuple[str, str], dict] = {}
+    for row in rows:
+        if not isinstance(row, dict):
+            combined.append(row)
+            continue
+        code = row.get("shortcode")
+        url = row.get("url") or row.get("shortlink")
+        if (
+            not isinstance(code, str)
+            or not isinstance(url, str)
+            or (row.get("locations") and not isinstance(row["locations"], list))
+        ):
+            combined.append(row)
+            continue
+        key = (code, url)
+        if earlier := seen.get(key):
+            earlier["locations"] = widget_locations(earlier) + widget_locations(row)
+            continue
+        copy = dict(row)
+        seen[key] = copy
+        combined.append(copy)
+    return combined
+
+
 def parse_posting(adapter: str, row: dict, employer: str) -> Posting:
     data: dict[str, Any] = {"company": employer, "evidence": row}
     if adapter == "greenhouse":
@@ -213,6 +245,10 @@ class ATSCollector:
                     result.response_status = exc.status
                 return result
             result.pages += 1
+            if adapter == "workable_widget":
+                grouped = combine_widget_rows(rows)
+                result.skipped += len(rows) - len(grouped)
+                rows = grouped
             for row in rows:
                 try:
                     if adapter == "ashby" and row.get("isListed") is False:

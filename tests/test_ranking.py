@@ -190,3 +190,16 @@ def test_overseas_site_assignment_is_held_even_if_the_office_is_in_greece():
         update={"title": "New Buildings Site Supervisor for China NB projects"}
     )
     assert geography(posting)[0] == "greece_needs_verification"
+
+
+def test_cybersecurity_leadership_requires_specific_candidate_experience():
+    posting = advertisement().model_copy(
+        update={
+            "title": "Chief Information Security Officer",
+            "description": "Conduct audits and lead cybersecurity controls.",
+        }
+    )
+    profile = {"experience": [{"skills": ["audits"]}]}
+    assert not rank(posting, "greece_based", {}, profile).criteria["profile_relevant"]
+    profile["experience"][0]["skills"].append("information security")
+    assert rank(posting, "greece_based", {}, profile).criteria["profile_relevant"]

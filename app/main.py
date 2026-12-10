@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
+from agents.local_evidence import evidence_rows
 from app.config import VACANCY_SCOPE_HEADER, Settings, SourceSpec
 from app.db import engine_for
 from app.intelligence import validate_employer
@@ -251,6 +252,9 @@ def vacancy_detail(session: DB, vacancy_id: int):
         "description": vacancy.description,
         "mandatory": vacancy.mandatory_qualifications,
         "gaps": vacancy.qualification_gaps,
+        "role_evidence": evidence_rows(session, [vacancy], settings.local_evidence_model).get(
+            vacancy.id
+        ),
         "evidence": [
             {"status": record.status, "url": record.url, "at_utc": record.at, **record.evidence}
             for record in session.scalars(
@@ -582,14 +586,14 @@ def export(session: DB, table: Literal["vacancies", "sources"], kind: Literal["c
 
 @api.post("/api/report", dependencies=protected)
 def produce_report(session: DB):
-    report = generate(session, settings.timezone)
+    report = generate(session, settings.timezone, local_model=settings.local_evidence_model)
     session.commit()
     return {"date": report.day}
 
 
 @api.get("/api/report/{kind}", dependencies=protected)
 def read_report(session: DB, kind: Literal["md", "html"]):
-    report = generate(session, settings.timezone, save=False)
+    report = generate(session, settings.timezone, save=False, local_model=settings.local_evidence_model)
     return Response(
         report.html if kind == "html" else report.markdown,
         media_type="text/html" if kind == "html" else "text/markdown",

@@ -31,6 +31,8 @@ class Settings(BaseSettings):
     compatible_api_key: SecretStr = SecretStr("")
     compatible_base_url: str = ""
     ollama_base_url: str = "http://127.0.0.1:11434"
+    local_evidence_model: str = ""
+    local_evidence_limit: int = Field(30, ge=1, le=60)
     notification_enabled: bool = False
     smtp_host: str = ""
     smtp_port: int = 465

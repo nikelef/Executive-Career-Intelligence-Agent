@@ -18,7 +18,7 @@ from app.config import ROOT, Settings
 from app.db import engine_for
 from app.mail import MAX_MESSAGE, authorized_mail
 from app.models import Employer, Execution, Match, SearchRun, Source, Vacancy
-from app.operations import scheduler, store_alerts
+from app.operations import review_shortlist, scheduler, store_alerts
 from app.orchestration import acquire, enqueue, release, reverify, run_collection
 from app.profile import get_profile, import_profile
 from app.ranking import GREECE_BASED
@@ -83,6 +83,7 @@ def parser() -> argparse.ArgumentParser:
     )
     websites.add_argument("--save-snapshot", action="store_true")
     commands.add_parser("discover-careers")
+    commands.add_parser("review-shortlist")
     commands.add_parser("reconcile-careernet")
     for name in ("collect", "validate"):
         collect = commands.add_parser(name)
@@ -185,6 +186,8 @@ def main() -> None:
             release(engine, "collection", owner)
     elif args.command == "scheduler":
         asyncio.run(scheduler(engine, settings, args.once))
+    elif args.command == "review-shortlist":
+        print(json.dumps(asyncio.run(review_shortlist(engine, settings)), indent=2))
     elif args.command == "verify":
         print(
             f"Verification attempts: {asyncio.run(reverify(engine, settings, min(200, max(1, args.limit))))}"
@@ -237,7 +240,7 @@ def main() -> None:
                     run.cancel_requested = True
                     print(f"Cancellation requested for run {run.id}")
             elif args.command == "report":
-                report = generate(session, settings.timezone)
+                report = generate(session, settings.timezone, local_model=settings.local_evidence_model)
                 args.output.mkdir(parents=True, exist_ok=True)
                 for extension, content in (("md", report.markdown), ("html", report.html)):
                     path = args.output / f"executive-{report.day}.{extension}"

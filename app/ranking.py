@@ -259,13 +259,29 @@ def skill_hits(profile_items: list[dict], text: str) -> list[str]:
 
 
 def relevance_reason(
-    title: str, *, priority: bool, senior: bool, experience: list[str], projects: list[str]
+    title: str,
+    *,
+    priority: bool,
+    senior: bool,
+    experience: list[str],
+    projects: list[str],
+    profile: dict,
 ) -> str | None:
     focus = title_config()["profile_focus"]
     if any(re.search(rf"\b(?:{pattern})\b", title) for pattern in focus["excluded"]):
         return None
     if priority:
         return "Matches a target leadership title"
+    for constraint in focus.get("requires_domain_evidence", []):
+        if not re.search(constraint["title"], title):
+            continue
+        if not any(
+            re.search(constraint["candidate_skill"], normalize(str(skill)))
+            for group in ("experience", "independent_projects")
+            for item in profile.get(group, [])
+            for skill in item.get("skills", [])
+        ):
+            return None
     if any(re.search(rf"\b(?:{pattern})\b", title) for pattern in focus["direct"]):
         return "Role aligns with an engineering or environmental specialism"
     if senior and any(
@@ -303,6 +319,7 @@ def rank(
             senior=executive or managerial,
             experience=experience,
             projects=projects,
+            profile=profile,
         )
     )
     legal = [

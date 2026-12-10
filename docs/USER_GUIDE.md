@@ -42,6 +42,10 @@ Generate a Markdown and HTML report via the dashboard or `app.cli report`. Sourc
 
 ## Optional processing
 
+To highlight job evidence with a local Ollama model, set `ECIA_LOCAL_EVIDENCE_MODEL` to an installed tag such as `smollm:135m` and restart ECIA. The search worker reviews up to 30 current matches after collection. The report and **Vacancy Explorer → Vacancy evidence** show the original posting excerpt and how it was selected. If there are insufficient excerpts or the model cannot make a clear choice, ECIA displays a keyword-selected excerpt when available. Run `python -m app.cli review-shortlist` to review the current shortlist immediately.
+
+This mode sends public job excerpts to loopback Ollama. Stored CVs, private candidate records and job applications stay outside the prompt. Vacancy status, Greece eligibility and numeric matching scores are evaluated by the existing source and profile rules.
+
 Run `ollama list` to see models already installed. Use a locally installed, locally executed model if you want local inference. Set `ECIA_AI_ROUTES` to JSON keyed by task and configure the provider and model. For example, use the actual locally installed name in `{"career":{"provider":"ollama","model":"INSTALLED_MODEL"}}`. Request an assessment with `python -m app.cli analyse VACANCY_ID --task career`. It is stored as advisory JSON. API billing is separate from signed-in Codex usage. [OpenAI billing documentation](https://help.openai.com/en/articles/9039756-managing-billing-for-chatgpt-and-the-api-platform)
 
 Import a dedicated alert through Settings or `app.cli import-eml PATH`. For an authorised mailbox use `app.cli mail gmail --folder Label_ID`, `app.cli mail graph --folder FOLDER_ID` or `app.cli mail imap --folder JobAlerts`. Start with local EML to verify extraction against its format. A parsed alert is indexed evidence until directly verified.

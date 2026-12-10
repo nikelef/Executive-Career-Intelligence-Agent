@@ -156,7 +156,7 @@ def search_summary():
         "published_base_salary_with_eur_minimum": "Published base in EUR",
         "new_directory_records": "New directory records",
         "intelligence_signals": "Recruitment signals",
-        "ai_calls": "AI calls today",
+        "ai_calls": "AI inference requests today",
         "ai_cost_recorded_eur": "Recorded AI costs (EUR)",
     }
     for index, (field, label) in enumerate(fields.items()):
@@ -246,6 +246,10 @@ def vacancy_explorer(sector=None):
                 st.link_button("Open application", record["application_url"])
             if record["profile_match_reason"]:
                 st.caption(record["profile_match_reason"])
+            if evidence := record.get("role_evidence"):
+                method = evidence.get("model") or "Keyword match"
+                st.caption(f"Posting excerpt · {evidence['topic']} · {method}")
+                st.text(evidence["excerpt"])
             if record["description"]:
                 st.text(record["description"])
             else:
@@ -407,7 +411,9 @@ def candidate_profile():
 
 def ai_platforms():
     st.caption("This register tracks external recruitment platforms and authorised integrations.")
-    if not SETTINGS.ai_routes:
+    if SETTINGS.local_evidence_model:
+        st.info(f"Local vacancy evidence uses {SETTINGS.local_evidence_model}. See Vacancy Explorer.")
+    elif not SETTINGS.ai_routes:
         st.info("AI vacancy analysis is off. The vacancy search and matching use local Python rules.")
     rows = get("/platforms")
     table(rows)
@@ -478,6 +484,7 @@ def settings_page():
             "global_http_concurrency": SETTINGS.http_concurrency,
             "domain_http_concurrency": SETTINGS.domain_concurrency,
             "routes_configured": list(SETTINGS.ai_routes),
+            "local_evidence_model": SETTINGS.local_evidence_model or "Off",
             "cloud_candidate_processing_enabled": SETTINGS.allow_cloud_profile,
             "notifications_enabled": SETTINGS.notification_enabled,
         }

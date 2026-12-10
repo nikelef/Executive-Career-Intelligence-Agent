@@ -4,9 +4,11 @@ from datetime import datetime, timedelta
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
+import httpx
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
+from agents.local_evidence import extract_candidate, refresh
 from app.career_discovery import DISCOVERY_ACTION, discover_career_pages
 from app.config import CONFIG, Settings, SourceSpec, load_yaml
 from app.db import utcnow
@@ -33,6 +35,38 @@ STATUSES = (
     "closed",
 )
 LOG = logging.getLogger(__name__)
+
+
+async def review_shortlist(engine: Engine, settings: Settings) -> dict[str, int]:
+    if not settings.local_evidence_model:
+        return {"reviewed": 0, "selected": 0, "abstained": 0, "cached": 0}
+    owner = uuid4().hex
+    lock = "local_role_evidence"
+    if not acquire(engine, lock, owner):
+        return {"reviewed": 0, "selected": 0, "abstained": 0, "cached": 0}
+    pulse = asyncio.create_task(heartbeat(engine, lock, owner, asyncio.current_task()))
+    try:
+        with Session(engine) as session:
+            candidates = [
+                candidate
+                for vacancy in session.scalars(
+                    select(Vacancy)
+                    .join(Match)
+                    .where(
+                        recent_active_vacancies(),
+                        Vacancy.eligibility == GREECE_BASED,
+                        profile_match_filter(),
+                    )
+                    .order_by(Vacancy.match_score.desc(), Vacancy.id)
+                    .limit(settings.local_evidence_limit)
+                )
+                if (candidate := extract_candidate(vacancy))
+            ]
+        return await refresh(engine, settings, candidates)
+    finally:
+        pulse.cancel()
+        await asyncio.gather(pulse, return_exceptions=True)
+        release(engine, lock, owner)
 
 
 def record_application(session: Session, vacancy_id: int, state: str, notes: str) -> Application:
@@ -137,7 +171,7 @@ async def tick(engine: Engine, settings: Settings) -> None:
                     session.merge(ScheduledAction(name="full_registry_search", last_completed=now))
                 else:
                     session.delete(run)
-        await run_collection(engine, settings)
+        run_id = await run_collection(engine, settings)
         with Session(engine) as session:
             previous_verification = last_action(session, "vacancy_reverification")
             previous_discovery = last_action(session, DISCOVERY_ACTION)
@@ -148,6 +182,11 @@ async def tick(engine: Engine, settings: Settings) -> None:
             await reverify(engine, settings)
             with Session(engine) as session, session.begin():
                 session.merge(ScheduledAction(name="vacancy_reverification", last_completed=utcnow()))
+        if run_id is not None and settings.local_evidence_model:
+            try:
+                await review_shortlist(engine, settings)
+            except (httpx.HTTPError, ValueError):
+                LOG.warning("Local job evidence review was unavailable. Vacancy collection completed.")
         if not previous_discovery or previous_discovery + interval(DISCOVERY_ACTION) <= utcnow():
             await discover_career_pages(engine, settings)
         await alert_priority(engine, settings)
@@ -160,7 +199,7 @@ async def tick(engine: Engine, settings: Settings) -> None:
             last_report = last_action(session, f"executive_report_{local_now.date()}")
             if last_report:
                 return
-            report = generate(session, settings.timezone)
+            report = generate(session, settings.timezone, local_model=settings.local_evidence_model)
             report_day, markdown = report.day, report.markdown
             session.merge(
                 ScheduledAction(name=f"executive_report_{local_now.date()}", last_completed=utcnow())

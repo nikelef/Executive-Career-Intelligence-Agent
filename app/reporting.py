@@ -8,6 +8,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import exists, func, or_, select
 from sqlalchemy.orm import Session
 
+from agents.local_evidence import evidence_rows
 from app.config import RECENT_VACANCY_DAYS
 from app.db import utcnow
 from app.models import (
@@ -372,7 +373,9 @@ def export_table(rows: list[dict], kind: str) -> bytes:
     return output.getvalue().encode("utf-8-sig")
 
 
-def generate(session: Session, timezone: str, *, save: bool = True) -> ExecutiveReport:
+def generate(
+    session: Session, timezone: str, *, save: bool = True, local_model: str = ""
+) -> ExecutiveReport:
     _, _, day = local_day(timezone)
     end = utcnow()
     start = end - timedelta(days=RECENT_VACANCY_DAYS)
@@ -389,6 +392,7 @@ def generate(session: Session, timezone: str, *, save: bool = True) -> Executive
         )
         .order_by(Vacancy.match_score.desc(), Vacancy.first_seen.desc())
     ).all()
+    role_evidence = evidence_rows(session, [job for job, _ in candidates], local_model)
     sections = [
         (
             "Verified active vacancies",
@@ -423,6 +427,14 @@ def generate(session: Session, timezone: str, *, save: bool = True) -> Executive
                 f"including {metrics['verified_active']} with direct vacancy verification.",
                 f"{metrics['priority']} geographically eligible priority opportunities.",
                 f"{metrics['operational']} operational sources across {metrics['discovered']} registered sources.",
+                *(
+                    [
+                        f"Local AI highlighted a source excerpt for "
+                        f"{sum(bool(row['model']) for row in role_evidence.values())} current matches."
+                    ]
+                    if local_model
+                    else []
+                ),
             ],
         )
     ]
@@ -448,6 +460,13 @@ def generate(session: Session, timezone: str, *, save: bool = True) -> Executive
                 ", ".join(job.qualification_gaps)
                 or "No mandatory gap confirmed by the deterministic rules"
             )
+            signal = role_evidence.get(job.id)
+            excerpt = (
+                f" Posting excerpt ({signal['model'] or 'keyword match'}) [{signal['topic']}] "
+                f"“{signal['excerpt']}”"
+                if signal
+                else ""
+            )
             rows.append(
                 f"{job.company_name} — {job.title}. {job.location or 'Location unknown'}. "
                 f"Eligibility {job.eligibility}. Verification {job.verification_status}. "
@@ -455,7 +474,7 @@ def generate(session: Session, timezone: str, *, save: bool = True) -> Executive
                 f"Match {job.match_score}, interval {match.lower}–{match.upper}. "
                 f"Compensation {salary}. Experience {experience}. Gaps {gaps}. "
                 f"Application {job.application_url or 'direct application link unavailable'}. "
-                f"Job description {job.source_url}."
+                f"Job description {job.source_url}.{excerpt}"
             )
             if save:
                 job.previously_reported = True

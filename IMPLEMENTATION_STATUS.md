@@ -1,5 +1,15 @@
 # ECIA implementation status
 
+## Local SmolLM evidence review on 10 December 2026
+
+ECIA uses the locally installed `smollm:135m` model through Ollama on loopback. A direct classification trial confused information security with engineering, so the model selects between excerpts already tied to the job description. Dates, availability, Greece eligibility and numeric matching scores still come from the deterministic workflow. A specialist cybersecurity leadership title now requires relevant candidate profile evidence to enter the shortlist. Rescoring 1,835 vacancy records removed the unrelated CISO listing and left 18 current profile matches.
+
+The worker's live TERNA Energy source run completed and automatically reviewed four shortlisted roles with two usable excerpts each. The model selected source excerpts for three roles and abstained on one. Other roles use keyword-selected excerpts when available. The executive report and Vacancy Explorer show the excerpt and the selection method. A repeat review reused all four cached decisions.
+
+The local database recorded 18 SmolLM inference requests across initial integration checks and the live worker review. All requests went to loopback Ollama with zero recorded fees. The evidence prompt includes public job excerpts and a generic technical topic. Candidate profiles, documents and application records are outside the prompt.
+
+The test suite passed 130 tests. Ruff and mypy passed.
+
 ## Daily public board expansion on 10 December 2026
 
 The registry still contains 1,254 entries. This release configured 22 previously unsearched entries, bringing the daily search list from 33 to 55. The 20 new Workable boards include Minerva Marine, Signal Group, TERNA Energy, Qualco, Uni Systems, Actionline and ICAP Outsourcing Solutions. Jobfind covers its national engineering category. IRIDA Labs publishes job-specific dates and work locations on its own careers pages.

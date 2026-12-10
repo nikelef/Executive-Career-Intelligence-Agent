@@ -21,6 +21,24 @@ reviewed_workable_boards:
   seed-agroapps: {tenant: agroapps-pc, sector: technology}
 
 sources:
+  - source_id: seed-thessaloniki-port-authority
+    name: Thessaloniki Port Authority
+    category: employer
+    sector: maritime
+    base_url: https://www.thpa.gr/
+    career_url: https://www.thpa.gr/career/
+    collection_method: Public employer vacancies page
+    adapter: html
+    priority: 88
+    enabled: true
+    schedule: maritime_direct_employers
+    access_policy: approved_public
+    allowed_hosts: [www.thpa.gr]
+    notes: The employer publishes the current vacancy list or an explicit empty state. A general CV submission link is present independently of vacancies.
+    options:
+      employer: Thessaloniki Port Authority
+      official_career_url: https://www.thpa.gr/career/
+      empty_selector: 'p:-soup-contains("Currently, there are no vacancies available")'
   - source_id: seed-castor-ships
     name: Castor Ships S.A.
     category: employer

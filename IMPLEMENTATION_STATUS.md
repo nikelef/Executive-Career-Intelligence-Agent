@@ -1,5 +1,13 @@
 # ECIA implementation status
 
+## Canonical website redirects on 10 December 2026
+
+ECIA now follows the exact `www` or bare hostname advertised by an approved source. The transport registers that hostname for the source within the collection and records the redirect in the audit. Public DNS, HTTPS, robots and rate limits still apply. The scheduler retries eligible homepage records blocked by the old hostname rule.
+
+Full search 31 reviewed 1,256 entries and attempted 36 homepages. Thirty-five responded with readable pages. Eleven of the twelve homepages previously blocked by the exact-host check were reached. Careers links were recorded for HERON, Miltech, Piraeus Container Terminal and Thessaloniki Port Authority. HERON was linked to the operational GEK TERNA feed after confirming two published HERON roles on that feed. Thessaloniki Port Authority publicly displayed an explicit empty vacancy list. Its vacancy route is configured and awaiting a repeatable successful worker run. The two worker attempts recorded a parser failure and a connection failure.
+
+Protergia's bare address redirected to the recorded `www` address. The destination rejected a direct robots request with HTTP 503. Protergia's registry entry now records the official METLEN portal as its careers lead, supported by a published Protergia advertisement there. The portal presents its job grid through JavaScript and remains pending automated collection. Streamlit displayed the saved Protergia redirect and careers lead. All 153 tests passed, with Ruff, mypy and the Alembic schema check.
+
 ## Direct vacancy verification and public feed expansion on 10 December 2026
 
 The verifier now retains verified status when a recruiter page confirms the vacancy identity and a job-specific application mechanism. Recruiter pages with vacancy evidence alone remain recruiter-listed, and indexed sources remain indexed. Collection triggers verification of recent matches that are new, changed or due for another check. A forced live pass checked 21 shortlist entries and directly verified ten. The public Workable pages that returned a JavaScript shell and vacancy metadata remained listed unless the application mechanism could be established.

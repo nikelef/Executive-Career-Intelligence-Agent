@@ -140,6 +140,8 @@ async def check_homepage(client: PublicHTTP, target: Target) -> dict:
             "homepage": page,
             "outcome": "leads_found" if leads else "no_link_found",
             "leads": leads,
+            "http_status": response.status_code,
+            "canonical_redirects": client.redirect_evidence(target.source_id),
         }
     except CollectionError as exc:
         return {
@@ -148,6 +150,8 @@ async def check_homepage(client: PublicHTTP, target: Target) -> dict:
             "outcome": exc.outcome,
             "reason": str(exc),
             "leads": [],
+            "http_status": exc.status,
+            "canonical_redirects": client.redirect_evidence(target.source_id),
         }
 
 

@@ -6199,13 +6199,13 @@ seed-project-connect:
   recorded_utc: '2026-12-09T20:56:21.144316'
   website: https://project-connect.gr
 seed-protergia:
-  careers_page: null
-  evidence_url: https://www.wikidata.org/wiki/Q22952859
-  kind: public_index
+  careers_page: https://careers.metlen.com/
+  evidence_url: https://careers.metlen.com/job/Retail-Store-Supervisor-Chalandri/5211-en_GB
+  kind: first_party
   name: Protergia
-  publisher: Wrenfield Entity Index / Wikidata
-  recorded_utc: '2026-12-09T21:21:02.336531'
-  website: https://protergia.gr/
+  publisher: METLEN Careers
+  recorded_utc: '2026-12-10T14:41:00'
+  website: https://www.protergia.gr/
 seed-ptc:
   careers_page: null
   evidence_url: https://www.wikidata.org/wiki/Q1760641

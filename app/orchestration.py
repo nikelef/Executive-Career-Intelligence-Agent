@@ -235,8 +235,9 @@ async def collect_one(engine: Engine, client: PublicHTTP, run_id: int, source_id
         result = SourceResult(exc.outcome, str(exc), exc.status)
     except (ValueError, KeyError, TypeError):
         result = SourceResult("configuration_missing", "Invalid adapter configuration")
+    redirects = client.redirect_evidence(source_id)
     try:
-        record_result(engine, execution_id, spec, result, data)
+        record_result(engine, execution_id, spec, result, data, redirects)
     except Exception as exc:
         LOG.error("Persistence failure source=%s error_type=%s", spec.source_id, type(exc).__name__)
         record_result(
@@ -247,11 +248,12 @@ async def collect_one(engine: Engine, client: PublicHTTP, run_id: int, source_id
                 "temporarily_unavailable", f"Persistence failed: {type(exc).__name__}", result.status
             ),
             None,
+            redirects,
         )
     return True
 
 
-def record_result(engine, execution_id, spec, result, data) -> None:
+def record_result(engine, execution_id, spec, result, data, redirects) -> None:
     with Session(engine) as session, session.begin():
         source = session.get(Source, spec.source_id)
         execution = session.get(Execution, execution_id)
@@ -280,6 +282,8 @@ def record_result(engine, execution_id, spec, result, data) -> None:
                     if execution.discovered
                     else "successful_with_no_vacancies"
                 )
+        if redirects:
+            execution.stats = {**execution.stats, "canonical_redirects": redirects}
         execution.outcome = result.outcome
         execution.error = result.error
         execution.response_status = result.status

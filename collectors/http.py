@@ -6,7 +6,7 @@ import socket
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import urldefrag, urljoin, urlsplit
 
 import httpx
 from protego import Protego
@@ -19,6 +19,17 @@ from app.models import HttpCache
 
 USER_AGENT = "ECIA/0.1 (public recruitment monitoring)"
 MAX_BODY = 32 * 1024 * 1024
+REDIRECT_STATUS = {301, 302, 303, 307, 308}
+
+
+def canonical_host_pair(first: str, second: str) -> bool:
+    first, second = sorted((first, second), key=len)
+    return (
+        "." in first
+        and not first.startswith("www.")
+        and not first.rpartition(".")[2].isdigit()
+        and second == f"www.{first}"
+    )
 
 
 class CollectionError(Exception):
@@ -68,6 +79,7 @@ class PublicHTTP:
         self.robots: dict[str, Protego | None] = {}
         self.robot_locks: dict[str, asyncio.Lock] = {}
         self.source_limits: dict[str, asyncio.Semaphore] = {}
+        self.canonical_redirects: dict[str, dict[tuple[str, str], dict[str, str | int]]] = {}
         self.client = httpx.AsyncClient(
             timeout=settings.http_timeout,
             trust_env=False,
@@ -84,29 +96,67 @@ class PublicHTTP:
     async def __aexit__(self, *_):
         await self.client.aclose()
 
-    def destination(self, url: str, spec: SourceSpec) -> tuple[str, str, int]:
+    @staticmethod
+    def _destination_parts(url: str) -> tuple[str, str, int]:
         try:
             if any(ord(char) <= 32 or ord(char) == 127 for char in url) or "\\" in url:
                 raise ValueError
             parts = urlsplit(url)
             host = (parts.hostname or "").rstrip(".").lower().encode("idna").decode("ascii")
-            port = parts.port or (443 if parts.scheme == "https" else 80)
+            port = parts.port if parts.port is not None else (443 if parts.scheme == "https" else 80)
         except (ValueError, UnicodeError) as exc:
             raise CollectionError("invalid_url", "Malformed destination URL") from exc
         if not host or parts.scheme not in {"http", "https"} or parts.username is not None:
             raise CollectionError("invalid_url", "Only HTTP(S) URLs without credentials are supported")
         if port != (443 if parts.scheme == "https" else 80):
             raise CollectionError("access_prohibited", "Non-standard destination port")
-        if host not in {entry.lower().rstrip(".") for entry in spec.allowed_hosts}:
+        return host, f"{parts.scheme}://{host}", port
+
+    def destination(self, url: str, spec: SourceSpec) -> tuple[str, str, int]:
+        host, origin, port = self._destination_parts(url)
+        allowed = {entry.lower().rstrip(".") for entry in spec.allowed_hosts}
+        if host not in allowed and not any(
+            target == host and previous in allowed
+            for previous, target in self.canonical_redirects.get(spec.source_id, {})
+        ):
             raise CollectionError(
                 "access_prohibited", f"Destination host {host} is outside source policy"
             )
-        return host, f"{parts.scheme}://{host}", port
+        return host, origin, port
+
+    def redirect_evidence(self, source_id: str) -> list[dict[str, str | int]]:
+        return list(self.canonical_redirects.get(source_id, {}).values())
+
+    def _redirect(self, response: httpx.Response, spec: SourceSpec, *, robots: bool = False) -> str:
+        if not (location := response.headers.get("location")):
+            raise CollectionError("invalid_url", "Redirect lacked a destination")
+        previous, origin, _ = self.destination(str(response.url), spec)
+        url, _ = urldefrag(urljoin(str(response.url), location))
+        target, target_origin, _ = self._destination_parts(url)
+        alias = canonical_host_pair(previous, target)
+        if not alias:
+            self.destination(url, spec)
+        if origin.startswith("https:") and target_origin.startswith("http:"):
+            raise CollectionError("access_prohibited", "Redirect attempted to downgrade HTTPS to HTTP")
+        if alias or (previous == target and origin != target_origin):
+            # Register only the exact destination advertised by the approved origin.
+            self.canonical_redirects.setdefault(spec.source_id, {}).setdefault(
+                (previous, target),
+                {
+                    "from": origin,
+                    "to": target_origin,
+                    "status": response.status_code,
+                    "phase": "robots" if robots else "page",
+                },
+            )
+        self.destination(url, spec)
+        return url
 
     async def _request(self, url: str, spec: SourceSpec, headers: dict[str, str], crawl_delay=0):
         host, _, port = self.destination(url, spec)
         domain = self.domains.setdefault(
-            host, Domain(asyncio.Semaphore(self.settings.domain_concurrency), asyncio.Lock())
+            host.removeprefix("www."),
+            Domain(asyncio.Semaphore(self.settings.domain_concurrency), asyncio.Lock()),
         )
         source_limit = self.source_limits.setdefault(
             spec.source_id, asyncio.Semaphore(spec.max_concurrency)
@@ -159,7 +209,7 @@ class PublicHTTP:
                 return response
             delay = retry_delay(response.headers.get("Retry-After"), attempt)
             host, _, _ = self.destination(url, spec)
-            domain = self.domains[host]
+            domain = self.domains[host.removeprefix("www.")]
             domain.next_request = max(domain.next_request, asyncio.get_running_loop().time() + delay)
             if delay > 60 or attempt + 1 == self.settings.http_retries:
                 return response
@@ -170,27 +220,18 @@ class PublicHTTP:
         lock = self.robot_locks.setdefault(origin, asyncio.Lock())
         async with lock:
             if origin not in self.robots:
-                response = await self._retry(origin + "/robots.txt", spec, {})
+                robots_url = origin + "/robots.txt"
+                for _ in range(6):
+                    response = await self._retry(robots_url, spec, {})
+                    if response.status_code not in REDIRECT_STATUS:
+                        break
+                    robots_url = self._redirect(response, spec, robots=True)
+                else:
+                    raise CollectionError("invalid_url", "robots.txt redirect limit exceeded")
                 if response.status_code in {404, 410}:
                     self.robots[origin] = None
                 elif response.status_code == 200 and not response.text.lstrip().startswith("<"):
                     self.robots[origin] = Protego.parse(response.text)
-                elif response.is_redirect:
-                    location = urljoin(str(response.url), response.headers.get("location", ""))
-                    _, redirect_origin, _ = self.destination(location, spec)
-                    if redirect_origin != origin:
-                        raise CollectionError("access_prohibited", "robots.txt redirects off origin")
-                    redirected = await self._retry(location, spec, {})
-                    if redirected.status_code in {404, 410}:
-                        self.robots[origin] = None
-                    elif redirected.status_code == 200 and not redirected.text.lstrip().startswith("<"):
-                        self.robots[origin] = Protego.parse(redirected.text)
-                    else:
-                        raise CollectionError(
-                            "temporarily_unavailable",
-                            "robots.txt redirect unresolved",
-                            redirected.status_code,
-                        )
                 else:
                     outcome = {
                         401: "authentication_required",
@@ -225,10 +266,8 @@ class PublicHTTP:
             if cached and cached.modified:
                 headers["If-Modified-Since"] = cached.modified
             response = await self._retry(url, spec, headers, delay)
-            if response.status_code in {301, 302, 303, 307, 308}:
-                if not response.headers.get("location"):
-                    raise CollectionError("invalid_url", "Redirect lacked a destination")
-                url = urljoin(url, response.headers["location"])
+            if response.status_code in REDIRECT_STATUS:
+                url = self._redirect(response, spec)
                 continue
             if response.status_code == 304 and cached:
                 return httpx.Response(

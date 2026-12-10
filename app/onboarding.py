@@ -13,7 +13,7 @@ from app.db import utcnow
 from app.models import OnboardingAttempt, ScheduledAction, SearchRun, Source, SourceOnboarding
 from app.registry import save_source, slug
 from app.source_websites import WebsiteLead, apply_website, website_host
-from collectors.http import CollectionError, PublicHTTP
+from collectors.http import CollectionError, PublicHTTP, canonical_host_pair
 from collectors.registry import ADAPTERS
 
 RESTRICTED = {"access_prohibited", "authentication_required", "subscription_required"}
@@ -175,6 +175,17 @@ def classify(
         return "feed_review", "Review the careers link, collection method and access policy"
     if source.category in NON_JOB_CATEGORIES and not entry.homepage_approval:
         return "review_source_type", "Identify a vacancy feed or classify this as an intelligence source"
+    if (
+        entry.status == "discovery_blocked"
+        and entry.homepage_approval
+        and "canonical_redirects" not in discovery
+    ):
+        host = urlsplit(entry.homepage_approval["url"]).hostname or ""
+        redirect = re.fullmatch(r"Destination host (\S+) is outside source policy", entry.reason)
+        if (
+            redirect and canonical_host_pair(host, redirect[1])
+        ) or entry.reason == "robots.txt redirects off origin":
+            return "discovery_ready", "Retry the reviewed homepage with canonical redirect support"
     if discovery and entry.status in {"discovery_checked", "discovery_blocked"}:
         return entry.status, entry.reason
     if entry.homepage_approval:
@@ -275,7 +286,14 @@ async def inspect(client: PublicHTTP, check: Check) -> tuple[str, str | None, di
     try:
         result = await ADAPTERS[check.spec.adapter].validate(client, check.spec)
     except CollectionError as exc:
-        return exc.outcome, str(exc), {"http_status": exc.status}
+        return (
+            exc.outcome,
+            str(exc),
+            {
+                "http_status": exc.status,
+                "canonical_redirects": client.redirect_evidence(check.spec.source_id),
+            },
+        )
     complete_metadata = sum(
         bool(job.published_at and (job.location or job.country) and job.url) for job in result.postings
     )
@@ -284,6 +302,7 @@ async def inspect(client: PublicHTTP, check: Check) -> tuple[str, str | None, di
         "postings": len(result.postings),
         "postings_with_date_location_url": complete_metadata,
         "pages": result.pages,
+        "canonical_redirects": client.redirect_evidence(check.spec.source_id),
     }
     if result.rejected or result.partial_reason:
         return "parser_failure", result.partial_reason or f"{result.rejected} invalid records", evidence

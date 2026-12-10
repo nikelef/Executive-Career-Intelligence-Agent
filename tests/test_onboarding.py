@@ -18,7 +18,12 @@ async def test_full_search_reviews_every_entry_and_collects_validated_feeds(
     engine, session, source, monkeypatch
 ):
     async def public_address(host, port):
-        assert host in {"apply.workable.com", "company.example", "careers.example.com"}
+        assert host in {
+            "apply.workable.com",
+            "company.example",
+            "www.company.example",
+            "careers.example.com",
+        }
         return "93.184.215.14"
 
     monkeypatch.setattr(safe_http, "public_address", public_address)
@@ -54,6 +59,8 @@ async def test_full_search_reviews_every_entry_and_collects_validated_feeds(
         if request.url.path == "/robots.txt":
             return httpx.Response(404)
         if request.headers["Host"] == "company.example":
+            return httpx.Response(301, headers={"Location": "https://www.company.example/"})
+        if request.headers["Host"] == "www.company.example":
             return httpx.Response(200, text='<a href="https://apply.workable.com/another/">Careers</a>')
         if request.headers["Host"] == "careers.example.com":
             return httpx.Response(200, json={"jobs": []})
@@ -108,6 +115,11 @@ async def test_full_search_reviews_every_entry_and_collects_validated_feeds(
     assert results["seed-north"].outcome == "successful_with_vacancies"
     assert results["seed-homepage"].outcome == "not_attempted"
     assert len(session.scalars(select(OnboardingAttempt)).all()) == 3
+    homepage_check = session.scalar(
+        select(OnboardingAttempt).where(OnboardingAttempt.phase == "homepage")
+    )
+    assert homepage_check.details["homepage"] == "https://www.company.example/"
+    assert homepage_check.details["canonical_redirects"][0]["to"] == "https://www.company.example"
     assert (
         "latest full search reviewed 5 registry entries"
         in generate(session, "Europe/Athens", save=False).markdown
@@ -138,3 +150,26 @@ def test_board_approval_uses_exact_supported_hosts_and_scope(session):
             board_spec(item, bad, evidence)
     assert not item.enabled
     assert sync_registry(session)[0].status == "find_website"
+
+
+@pytest.mark.parametrize(
+    ("reason", "redirects_reviewed", "status"),
+    [
+        ("Destination host www.company.example is outside source policy", False, "discovery_ready"),
+        ("Destination host www.company.example is outside source policy", True, "discovery_blocked"),
+        ("Destination host unrelated.example is outside source policy", False, "discovery_blocked"),
+        ("robots.txt disallows this path", False, "discovery_blocked"),
+    ],
+)
+def test_reviewed_homepages_retry_legacy_alias_blocks_only(session, reason, redirects_reviewed, status):
+    source = save_source(session, SourceSpec(source_id="seed-alias", name="Alias"))
+    entry = approve_homepage(session, source, "https://company.example/", "https://company.example/")
+    entry.status, entry.reason = "discovery_blocked", reason
+    discovery = {"approval_at_utc": entry.homepage_approval["at_utc"], "reason": reason}
+    if redirects_reviewed:
+        discovery["canonical_redirects"] = []
+    source.settings = {
+        **source.settings,
+        "options": {**source.settings["options"], "career_discovery": discovery},
+    }
+    assert sync_registry(session)[0].status == status

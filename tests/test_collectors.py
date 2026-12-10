@@ -400,6 +400,90 @@ async def test_robots_and_redirect_restrictions(policy, no_dns):
             await client.get(policy.career_url, policy)
 
 
+@pytest.mark.parametrize(
+    "original,canonical", [("example.com", "www.example.com"), ("www.example.com", "example.com")]
+)
+async def test_canonical_redirect_registers_only_the_observed_sender_and_destination(
+    policy, no_dns, original, canonical
+):
+    settings = Settings(http_retries=1)
+    spec = policy.model_copy(update={"allowed_hosts": [original]})
+    requests = []
+
+    def handler(request):
+        host, path = request.headers["Host"], request.url.path
+        requests.append((host, path))
+        if path == "/robots.txt":
+            return httpx.Response(404)
+        if host == original:
+            return httpx.Response(308, headers={"Location": f"https://{canonical}/jobs"})
+        return httpx.Response(200)
+
+    async with PublicHTTP(settings, transport=httpx.MockTransport(handler)) as client:
+        with pytest.raises(CollectionError, match="outside source policy"):
+            await client.get(f"https://{canonical}/jobs", spec)
+        result = await client.get(f"http://{original}/", spec)
+        assert str(result.url) == f"https://{canonical}/jobs"
+        assert requests == [
+            (original, "/robots.txt"),
+            (original, "/"),
+            (canonical, "/robots.txt"),
+            (canonical, "/jobs"),
+        ]
+        assert (await client.get(f"https://{canonical}/next", spec)).status_code == 200
+        assert client.redirect_evidence(spec.source_id) == [
+            {"from": f"http://{original}", "to": f"https://{canonical}", "status": 308, "phase": "page"}
+        ]
+        with pytest.raises(CollectionError, match="outside source policy"):
+            await client.get(
+                f"https://{canonical}/jobs", spec.model_copy(update={"source_id": "another"})
+            )
+
+
+async def test_canonical_robots_redirect_respects_destination_rules(policy, no_dns):
+    spec = policy.model_copy(update={"allowed_hosts": ["example.com"]})
+    requested = []
+
+    def handler(request):
+        host = request.headers["Host"]
+        requested.append((host, request.url.path))
+        if host == "example.com":
+            return httpx.Response(301, headers={"Location": "https://www.example.com/robots.txt"})
+        return httpx.Response(200, text="User-agent: *\nDisallow: /jobs")
+
+    async with PublicHTTP(Settings(http_retries=1), transport=httpx.MockTransport(handler)) as client:
+        with pytest.raises(CollectionError, match="robots.txt disallows"):
+            await client.get("https://example.com/jobs", spec)
+        assert client.redirect_evidence(spec.source_id)[0]["phase"] == "robots"
+    assert requested == [("example.com", "/robots.txt"), ("www.example.com", "/robots.txt")]
+
+
+@pytest.mark.parametrize(
+    ("target", "message"),
+    [
+        ("https://example.com.third-party.net/jobs", "outside source policy"),
+        ("https://careers.example.com/jobs", "outside source policy"),
+        ("https://www.example.com:0/jobs", "Non-standard destination port"),
+        ("http://www.example.com/jobs", "downgrade HTTPS"),
+    ],
+)
+async def test_unapproved_or_unsafe_redirect_never_sends_destination_request(
+    policy, no_dns, target, message
+):
+    spec = policy.model_copy(update={"allowed_hosts": ["example.com"]})
+
+    def handler(request):
+        assert request.headers["Host"] == "example.com"
+        if request.url.path == "/robots.txt":
+            return httpx.Response(404)
+        return httpx.Response(301, headers={"Location": target})
+
+    async with PublicHTTP(Settings(http_retries=1), transport=httpx.MockTransport(handler)) as client:
+        with pytest.raises(CollectionError, match=message):
+            await client.get("https://example.com/jobs", spec)
+        assert not client.redirect_evidence(spec.source_id)
+
+
 async def test_http_cache(policy, no_dns, engine):
     hits = 0
 

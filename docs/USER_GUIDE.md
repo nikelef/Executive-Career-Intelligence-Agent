@@ -16,6 +16,8 @@ In Source Coverage, choose **Website identified** or **Careers page identified**
 
 **Source Onboarding** opens on **Matching jobs**, with the exact title, job description link and separate application link for each active Greece-based profile match posted in the past 72 hours. Choose **Full registry** to review sources by organisation or status. Select a source to see its matching jobs, next action and previous checks. A website inspection records careers links for review. A transient failure gets a retry time. The queue retains access restrictions, shared feeds and manual alert decisions. Use `python -m app.cli onboarding-status` for a summary from the project directory.
 
+When a reviewed site redirects between its bare address and its `www` address, ECIA follows the exact destination and records it in the check history. A redirect to a different domain requires an approved route. Robots restrictions and the response at the final page determine whether the check can complete.
+
 The local installation imports the recorded links from `config/resolved_websites.yaml`. Run `python -m app.cli source-websites` to refresh the named public directories and write `data/exports/source-websites.csv`. The refresh matches exact organisation names and reviewed aliases from `config/website_research.yaml`. The December research audit in `data/exports/source-website-research-audit.csv` records the results for each remaining seed checked in that pass, including ambiguous names, candidates awaiting confirmation and entries that describe a group of sources.
 
 After a local code update, restart the API, Streamlit dashboard and scheduler so they load the same version. Streamlit checks that the API advertises the Greece-only vacancy policy before displaying results.

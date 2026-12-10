@@ -143,36 +143,49 @@ def executive_overview():
 
 @st.fragment(run_every=timedelta(seconds=30))
 def search_summary():
+    runs = get("/runs")
     last_search = next(
         (
             row
-            for row in get("/runs")
+            for row in runs
             if row.get("full_registry")
-            and not (
-                row.get("source_id") or row.get("sector") or row.get("due_only") or row.get("retry_run")
-            )
+            and not any(row.get(scope) for scope in ("source_id", "sector", "due_only", "retry_run"))
         ),
         None,
     )
     if last_search:
         st.caption(
-            f"Search {last_search['id']} · {last_search['status'].capitalize()} · "
-            f"{last_search['completed']} successful · {last_search['failed_or_partial']} failed or partial · "
-            f"{last_search['not_searched']} not searched."
+            f"Latest full search #{last_search['id']} · {last_search['status'].capitalize()} · "
+            f"{last_search['completed']:,} completed · "
+            f"{last_search['failed_or_partial']:,} failed or partial · "
+            f"{last_search['not_searched']:,} outside vacancy collection for this run."
         )
         if onboarding := last_search.get("onboarding"):
-            st.caption(
-                f"Onboarding reviewed {onboarding['registry_reviewed']:,} registry entries, "
-                f"attempted {onboarding['homepages_checked']} approved websites and "
-                f"validated {onboarding['feeds_validated']} of {onboarding['feeds_checked']} feeds."
-            )
+            checked = onboarding["homepages_checked"]
+            feeds = onboarding["feeds_checked"]
+            if checked or feeds:
+                details = []
+                if checked:
+                    details.append(f"{checked:,} approved homepages checked for careers links")
+                if feeds:
+                    details.append(f"{onboarding['feeds_validated']:,} of {feeds:,} feeds validated")
+                st.caption("Source onboarding · " + " · ".join(details))
+    if runs and runs[0] != last_search:
+        targeted = runs[0]
+        st.caption(
+            f"Latest targeted search #{targeted['id']} · {targeted['status'].capitalize()} · "
+            f"{targeted['completed']:,} of {targeted['sources']:,} selected sources completed · "
+            f"{targeted['failed_or_partial']:,} failed or partial."
+        )
+    st.subheader("Current coverage")
+    st.caption("Today's completion totals include full and targeted searches.")
     data = get("/overview")
     fields = {
         "discovered": "Registered sources",
         "enabled": "Configured for daily search",
         "successful_enabled": "Daily sources completed today",
         "registry_backlog": "Entries outside daily search",
-        "coverage_registry_pct": "Full registry completed today",
+        "coverage_registry_pct": "Share of all registered sources completed today",
         "new_vacancies": "Active matches posted in 3 days",
         "verified_active": "Directly verified in this window",
         "priority": "Priority opportunities",

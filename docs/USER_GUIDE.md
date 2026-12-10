@@ -6,6 +6,8 @@ Click **Search now** on Executive Overview or Source Onboarding to run a full-re
 
 Greek job boards and recruiters are first in the vacancy collection queue, followed by other Greek sources. Jobfind's engineering, maritime, management and IT categories are checked under one registry entry. The execution details record the page count by category. Kariera Recruitment Services Greece is a separate staffing board from the Kariera.gr marketplace.
 
+Executive Overview labels the latest full search and any newer targeted search with their own run numbers. **Current coverage** combines today's completed collections across runs. **Entries outside daily search** counts registry entries without an enabled vacancy collection configuration.
+
 Use Vacancy Explorer to filter Greece-based roles by sector, title, score and verification. The explorer, exports and executive report show active profile matches with a published date in the past 72 hours and recent direct verification or a current listing. Undated postings and historical records remain in the database. Remote roles qualify when the posting specifies Greece as the work base. The provisional score is the midpoint of the displayed interval. Use Application Tracker for private notes and status history.
 
 After collection, ECIA checks recent matches for the exact vacancy and its application mechanism on the employer or recruiter page. **Directly verified in this window** counts those checks that establish both. Indexed results remain indexed. `python -m app.cli verify --force --limit 30` repeats the direct checks ahead of schedule.

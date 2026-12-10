@@ -135,6 +135,138 @@ sources:
       location_separator: '|'
       employer: THEON
       official_career_url: https://theon.com/en/people/open-vacancies
+  - source_id: seed-space-hellas
+    name: Space Hellas
+    category: employer
+    sector: aerospace
+    country: GR
+    base_url: https://www.space.gr/
+    career_url: https://apply.smartcv.co/spacehellas
+    collection_method: Public SmartCV board and vacancy details
+    adapter: html
+    priority: 96
+    enabled: true
+    schedule: aerospace_defence_space
+    access_policy: approved_public
+    allowed_hosts: [apply.smartcv.co]
+    notes: The employer links this current vacancy board from its own career page. Publication dates remain unknown when the board omits them.
+    options:
+      employer: Space Hellas
+      official_career_url: https://www.space.gr/en/career
+      entry_selector: *smartcv_rows
+      link_selector: *smartcv_link
+      location_selector: *smartcv_location
+      location_separator: '|'
+      detail_description_selector: .job-description-content
+      detail_application_selector: 'a[href^="/spacehellas/apply/"]'
+  - source_id: seed-ohb-hellas
+    name: OHB Hellas
+    category: employer
+    sector: aerospace
+    country: GR
+    base_url: https://www.ohb-hellas.gr/
+    career_url: https://www.ohb-hellas.gr/career/
+    collection_method: Public career listings with posting and closing dates
+    adapter: html
+    priority: 96
+    enabled: true
+    schedule: aerospace_defence_space
+    access_policy: approved_public
+    allowed_hosts: [www.ohb-hellas.gr]
+    notes: Read the employer's advertised closing date even when a card remains visible or labels itself open.
+    options:
+      employer: OHB Hellas
+      official_career_url: https://www.ohb-hellas.gr/career/
+      entry_selector: .category-job-position .elementor-flip-box
+      link_selector: 'a.elementor-flip-box__back[href]'
+      title_selector: .elementor-flip-box__front h2
+      detail_publication_selector: '.elementor-icon-box-content:has(h3:-soup-contains("Posted on")) p'
+      detail_publication_format: '%d/%m/%Y'
+      detail_closing_selector: '.elementor-icon-box-content:has(h3:-soup-contains("Closing Date")) p'
+      detail_closing_format: '%d/%m/%Y'
+      detail_closing_timezone: Europe/Athens
+      detail_location_selector: '.elementor-icon-box-content:has(h3:-soup-contains("Location")) p'
+      detail_description_selector: 'main .elementor-widget-text-editor'
+  - source_id: seed-isd
+    name: ISD
+    category: employer
+    sector: aerospace
+    country: GR
+    base_url: https://www.isd.gr/
+    career_url: https://www.isd.gr/vacancies/
+    collection_method: Public aerospace and engineering vacancies and detail pages
+    adapter: html
+    priority: 94
+    enabled: true
+    schedule: aerospace_defence_space
+    access_policy: approved_public
+    allowed_hosts: [www.isd.gr]
+    notes: Read location text from each detail page. The publisher does not show dates on the checked listings.
+    options:
+      employer: ISD
+      official_career_url: https://www.isd.gr/vacancies/
+      entry_selector: '.bde-grid .bde-column:has(a[href*="/vacancies/"])'
+      title_selector: h3.bde-heading
+      link_selector: 'a[href*="/vacancies/"]'
+      detail_location_selector: '.bde-rich-text p:-soup-contains("Location:")'
+      detail_description_selector: .bde-rich-text
+  - source_id: seed-forth
+    name: Foundation for Research and Technology Hellas
+    category: employer
+    sector: aerospace
+    country: GR
+    base_url: https://www.forth.gr/
+    career_url: https://www.forth.gr/en/jobs/
+    collection_method: Public research vacancy announcements and application deadlines
+    adapter: html
+    priority: 93
+    enabled: true
+    schedule: aerospace_defence_space
+    access_policy: approved_public
+    allowed_hosts: [www.forth.gr, jobs.ics.forth.gr]
+    notes: Use each announcement's publication and closing dates. Retain the advertised work location only when the listing provides it.
+    options:
+      employer: Foundation for Research and Technology Hellas
+      official_career_url: https://www.forth.gr/en/jobs/
+      entry_selector: '.news-item-wrapper:has(a[href*="/jobs/show/"])'
+      link_selector: 'a.news-item-title[href*="/jobs/show/"]'
+      publication_selector: '.jobs-item-date:-soup-contains("Announcement Date") + span'
+      publication_format: '%d.%m.%Y'
+      closing_selector: '.jobs-item-date:-soup-contains("Closing Date") + span'
+      closing_format: '%d.%m.%Y'
+      closing_timezone: Europe/Athens
+      detail_description_selector: .news-page-wrapper > .contentText
+      detail_application_selector: '.viewmore_job a[href^="https://jobs.ics.forth.gr/apply.php"]'
+      next_selector: 'a[href*="/jobs/list/"]:-soup-contains("Next")'
+      chronological_lookback_days: 14
+      detail_lookback_days: 14
+      max_pages: 12
+  - source_id: seed-star-bulk
+    name: Star Bulk
+    category: employer
+    sector: maritime
+    country: GR
+    base_url: https://www.starbulk.com/
+    career_url: https://www.starbulk.com/gr/en/on-shore/
+    collection_method: Public shore-based vacancy accordion and publication dates
+    adapter: html
+    priority: 96
+    enabled: true
+    schedule: maritime_direct_employers
+    access_policy: approved_public
+    allowed_hosts: [www.starbulk.com]
+    notes: Read the employer's shore-based vacancy descriptions. The country selector for the website does not prove a specific job's location.
+    options:
+      employer: Star Bulk
+      official_career_url: https://www.starbulk.com/gr/en/on-shore/
+      entry_selector: '#careers-accordion > div.careers'
+      title_selector: '.careers-header li:nth-of-type(2)'
+      link_selector: '.careers-header[data-target]'
+      link_attribute: data-target
+      description_selector: .careers-details
+      publication_selector: '.careers-header li:first-of-type'
+      publication_format: '%b %d, %Y'
+      inline_descriptions: true
   - source_id: seed-thessaloniki-port-authority
     name: Thessaloniki Port Authority
     category: employer

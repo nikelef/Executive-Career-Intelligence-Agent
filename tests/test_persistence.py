@@ -214,6 +214,24 @@ def test_vacancy_update_and_reopen(session, source):
     assert rescore(session, {"experience": []}) == 1
 
 
+def test_unchanged_listing_expires_at_its_published_deadline(session, source, monkeypatch):
+    observed = utcnow()
+    deadline = observed + timedelta(hours=1)
+    advert = posting(closing_at=deadline)
+    vacancy, event = ingest(session, advert, source, {})
+    assert event == "new" and vacancy.status == "active"
+
+    monkeypatch.setattr(vacancies, "utcnow", lambda: deadline + timedelta(seconds=1))
+    vacancy, event = ingest(session, advert, source, {})
+    assert event == "expired"
+    assert vacancy.status == vacancy.verification_status == "expired"
+
+    _, event = ingest(session, advert, source, {})
+    assert event == "unchanged"
+    _, event = ingest(session, posting(closing_at=deadline + timedelta(days=1)), source, {})
+    assert event == "reopened"
+
+
 @pytest.mark.parametrize(
     ("http_status", "html", "expected"),
     [

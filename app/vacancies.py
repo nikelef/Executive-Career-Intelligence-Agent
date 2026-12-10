@@ -46,7 +46,7 @@ def canonical(url: str) -> str:
             parts.netloc.lower(),
             parts.path.rstrip("/") or "/",
             urlencode(sorted(query)),
-            parts.fragment if parts.fragment.startswith(":~:text=") else "",
+            parts.fragment if ":~:text=" in parts.fragment else "",
         )
     )
 
@@ -194,6 +194,10 @@ def ingest(
     identity = digest(posting.requisition or canonical(posting.url))
     payload = posting.model_dump(mode="json")
     payload_hash = json_digest(payload)
+    deadline_passed = posting.closing_at is not None and posting.closing_at < now
+    deadline_transition = (
+        deadline_passed and not is_new and vacancy.status not in {"expired", "withdrawn"}
+    )
     previous = session.scalar(
         select(Observation).filter_by(
             source_id=spec.source_id, identity=identity, payload_hash=payload_hash
@@ -202,8 +206,13 @@ def ingest(
     if previous:
         previous.last_seen = now
         vacancy.last_seen = now
+        already_current = (
+            vacancy.status in {"expired", "withdrawn"} if deadline_passed else vacancy.status == "active"
+        )
+        needs_deadline_update = deadline_transition and vacancy.source_id == spec.source_id
+        can_keep_status = vacancy.status == "active" or authority(spec.category) < 3
         if vacancy.eligibility == eligibility and (
-            vacancy.status == "active" or authority(spec.category) < 3
+            already_current or (can_keep_status and not needs_deadline_update)
         ):
             return vacancy, "unchanged"
     existing_source = session.get(Source, vacancy.source_id) if not is_new else None
@@ -261,15 +270,31 @@ def ingest(
                     "after": value.isoformat() if isinstance(value, datetime) else value,
                 }
             setattr(vacancy, field, value)
-        if is_new or changes or (authority(spec.category) == 3 and vacancy.status != "active"):
+        if (
+            is_new
+            or changes
+            or deadline_transition
+            or (not deadline_passed and authority(spec.category) == 3 and vacancy.status != "active")
+        ):
             was_closed = vacancy.status in {"expired", "withdrawn"}
-            vacancy.verification_status = {
-                3: "employer_listed",
-                2: "recruiter_listed",
-                1: "indexed_only",
-            }[authority(spec.category)]
-            vacancy.status = "active"
-            event = "new" if is_new else "reopened" if was_closed else "updated"
+            previous_status = vacancy.status
+            if deadline_passed:
+                status = "withdrawn" if previous_status == "withdrawn" else "expired"
+                vacancy.verification_status = status
+                event = "expired" if deadline_transition else "updated"
+            else:
+                status = "active"
+                vacancy.verification_status = {
+                    3: "employer_listed",
+                    2: "recruiter_listed",
+                    1: "indexed_only",
+                }[authority(spec.category)]
+                event = "reopened" if was_closed else "updated"
+            vacancy.status = status
+            if is_new:
+                event = "new"
+            elif status != previous_status:
+                changes["status"] = {"before": previous_status, "after": status}
             published = changes.get("published_at", {})
             if (
                 event == "updated"

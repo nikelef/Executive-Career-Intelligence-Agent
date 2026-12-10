@@ -407,7 +407,7 @@ async def run_collection(
         with Session(engine) as session, session.begin():
             run = session.get(SearchRun, active_id)
             if run:
-                if full_registry:
+                if sources:
                     from app.onboarding import sync_registry
 
                     sync_registry(session, set(sources))

@@ -1,5 +1,13 @@
 # ECIA implementation status
 
+## Coverage dashboard and Greek employer follow-up on 10 December 2026
+
+Executive Overview labels the latest full search and any newer targeted run separately. The current coverage cards aggregate completed sources across the local reporting day. Onboarding reports approved homepage checks and feed validations only when those checks occurred. Targeted collection now refreshes the selected sources' onboarding status.
+
+Search 37 checked five additional employers. Space Hellas, OHB Hellas, FORTH and Star Bulk completed. ISD returned partial results because of an incomplete listing card and two unreadable detail pages. The run added 32 distinct Greece-based vacancy records. FORTH and Star Bulk returned public advertisements without confirmed Greek work locations. Undated Space Hellas and ISD ads remain outside the rolling 72-hour shortlist. HTML collector deadlines use the employer's published local closing date through the end of that day. A repeated advert with an elapsed closing date is stored as expired.
+
+The local dashboard showed 87 completed sources out of 93 configured and 6.88% coverage of the 1,265 registered entries. The remaining 1,172 entries were outside daily collection. The 72-hour shortlist held 25 Greece-based matches, including ten directly verified. Search 38 rechecked OHB and recorded two vacancies as expired from their published dates. Archirodon's publicly linked platform remains pending because its automated routes were restricted by robots policy. All 163 tests passed along with Ruff, mypy and the Alembic schema check.
+
 ## Greek job boards and recruiters on 10 December 2026
 
 Manual and scheduled full searches now put Greek career sites and recruiters first in the vacancy queue. Jobfind checked 15 pages across engineering, maritime, management and IT under one registry entry. It collected 261 Greece-based observations and added 61 distinct vacancies. Seven unavailable detail pages made the source partial. Two new Thessaloniki roles passed the profile and 72-hour filters. The dashboard links to their public descriptions.

@@ -219,3 +219,66 @@ def test_streamlit_refuses_api_without_greece_scope(monkeypatch):
     assert not app.exception
     assert not app.dataframe
     assert "Greece-only vacancy policy" in app.error[0].value
+
+
+def test_overview_distinguishes_full_and_targeted_runs_from_daily_totals(monkeypatch):
+    from streamlit.testing.v1 import AppTest
+
+    from app.config import ROOT
+
+    runs = [
+        {
+            "id": 36,
+            "status": "completed",
+            "sources": 5,
+            "completed": 5,
+            "failed_or_partial": 0,
+            "full_registry": False,
+        },
+        {
+            "id": 35,
+            "status": "completed",
+            "sources": 1264,
+            "completed": 78,
+            "failed_or_partial": 5,
+            "not_searched": 1181,
+            "full_registry": True,
+            "onboarding": {"homepages_checked": 31, "feeds_checked": 0, "feeds_validated": 0},
+        },
+    ]
+    daily = dict.fromkeys(
+        (
+            "new_vacancies",
+            "verified_active",
+            "priority",
+            "published_base_salary_with_eur_minimum",
+            "new_directory_records",
+            "intelligence_signals",
+            "ai_calls",
+            "ai_cost_recorded_eur",
+        ),
+        0,
+    )
+    daily.update(discovered=1265, enabled=88, successful_enabled=83, coverage_registry_pct=6.56)
+
+    def api(self, method, url, **kwargs):
+        return httpx.Response(
+            200,
+            headers={"X-ECIA-Vacancy-Scope": "greece_based"},
+            json=runs if url.endswith("/runs") else daily,
+        )
+
+    monkeypatch.setattr(httpx.Client, "request", api)
+    app = AppTest.from_file(ROOT / "dashboard" / "streamlit_app.py").run()
+    assert not app.exception
+    captions = [item.value for item in app.caption]
+    assert any("Latest full search #35" in text and "1,181" in text for text in captions)
+    assert any("Latest targeted search #36" in text and "5 of 5" in text for text in captions)
+    assert any(
+        "Today's completion totals include full and targeted searches." == text for text in captions
+    )
+    assert (
+        dict((metric.label, metric.value) for metric in app.metric)["Daily sources completed today"]
+        == "83 / 88"
+    )
+    assert all("0 of 0" not in text for text in captions)

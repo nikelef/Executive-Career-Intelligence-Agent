@@ -21,13 +21,15 @@ from collectors.http import CollectionError, PublicHTTP
 from collectors.parsing import clean, general_application, structured
 
 
-def listing_date(entry: Tag, options: dict, response_date: str | None = None) -> datetime | None:
-    selector = options.get("publication_selector")
+def listing_date(
+    entry: Tag, options: dict, response_date: str | None = None, *, field: str = "publication"
+) -> datetime | None:
+    selector = options.get(f"{field}_selector")
     if not selector or (label := entry.select_one(selector)) is None:
         return None
     value = str(label.get("datetime") or label.get("content") or label.get_text(" ", strip=True))
     value = value.replace("\u200b", "").strip()
-    if options.get("publication_relative_greek"):
+    if options.get(f"{field}_relative_greek"):
         if not response_date:
             return None
         athens = ZoneInfo("Europe/Athens")
@@ -41,17 +43,19 @@ def listing_date(entry: Tag, options: dict, response_date: str | None = None) ->
         days = int(ago[1]) if ago[1] else int(value.endswith("χθες"))
         start = datetime.combine(page_day - timedelta(days=days), time.min, athens)
         return start.astimezone(UTC).replace(tzinfo=None)
-    if options.get("publication_day_month"):
+    if options.get(f"{field}_day_month"):
         today = datetime.now(ZoneInfo("Europe/Athens")).date()
         try:
             day, month = map(int, value.split("/"))
             return datetime(today.year - ((month, day) > (today.month, today.day)), month, day)
         except ValueError:
             return None
-    if date_format := options.get("publication_format"):
+    if date_format := options.get(f"{field}_format"):
         try:
             published = datetime.strptime(value, date_format)
-            if timezone := options.get("publication_timezone"):
+            if field == "closing" and not any(code in date_format for code in ("%H", "%I", "%M")):
+                published = datetime.combine(published.date(), time.max)
+            if timezone := options.get(f"{field}_timezone"):
                 return published.replace(tzinfo=ZoneInfo(timezone)).astimezone(UTC).replace(tzinfo=None)
             return published
         except ValueError:
@@ -164,7 +168,7 @@ class WebCollector:
                     return result
                 if opts.get("detail_structured") or any(
                     opts.get(f"detail_{field}_selector")
-                    for field in ("publication", "location", "description", "application")
+                    for field in ("publication", "closing", "location", "description", "application")
                 ):
                     failures = await asyncio.gather(
                         *(
@@ -301,7 +305,8 @@ class WebCollector:
                         )
                         if link is None:
                             raise ValueError("Missing job link")
-                        url = urljoin(base, str(link["href"]))
+                        target = str(link[opts.get("link_attribute", "href")])
+                        url = urljoin(base, target)
                         group = (
                             entry.find_parent(class_=opts["location_group_class"])
                             if opts.get("location_group_class")
@@ -326,10 +331,12 @@ class WebCollector:
                         application_url = None
                         requisition = None
                         if opts.get("inline_descriptions"):
-                            application_url = url
-                            requisition = str(link["href"])
-                            # The page contains multiple distinct descriptions with no named anchors.
-                            url = f"{base}#:~:text={quote(title, safe='').replace('-', '%2D')}"
+                            requisition = target
+                            anchor = urlsplit(url).fragment if target.startswith("#") else ""
+                            if urlsplit(url).scheme in {"http", "https"} and not anchor:
+                                application_url = url
+                            # Scroll to the corresponding card even when its description is inline.
+                            url = f"{base}#{anchor}:~:text={quote(title, safe='').replace('-', '%2D')}"
                         elif (selector := opts.get("application_selector")) and (
                             application := entry.select_one(selector)
                         ) is not None:
@@ -369,6 +376,7 @@ class WebCollector:
                                 country=country,
                                 description=description.get_text(" ", strip=True) if description else "",
                                 published_at=listing_date(entry, opts, response.headers.get("date")),
+                                closing_at=listing_date(entry, opts, field="closing"),
                                 evidence={"text": title, "listing_url": base},
                             )
                         )
@@ -414,7 +422,7 @@ class WebCollector:
             posting.arrangement = job.arrangement or posting.arrangement
             posting.employment_type = job.employment_type or posting.employment_type
             posting.published_at = job.published_at or posting.published_at
-            posting.closing_at = job.closing_at
+            posting.closing_at = job.closing_at or posting.closing_at
             posting.salary = job.salary
             posting.mandatory = job.mandatory
             posting.evidence = {**posting.evidence, **job.evidence}
@@ -437,17 +445,13 @@ class WebCollector:
                 except CollectionError:
                     return 1
                 posting.application_url = application_url
-        if selector := opts.get("detail_publication_selector"):
-            published = listing_date(
-                soup,
-                {
-                    "publication_selector": selector,
-                    "publication_format": opts.get("detail_publication_format"),
-                    "publication_timezone": opts.get("detail_publication_timezone"),
-                },
-            )
-            if published:
-                posting.published_at = published
+        detail_dates = {
+            key.removeprefix("detail_"): value
+            for key, value in opts.items()
+            if key.startswith(("detail_publication_", "detail_closing_"))
+        }
+        posting.published_at = listing_date(soup, detail_dates) or posting.published_at
+        posting.closing_at = listing_date(soup, detail_dates, field="closing") or posting.closing_at
         return 0
 
     async def detail(self, client: PublicHTTP, source: SourceSpec, url: str) -> Posting | None:

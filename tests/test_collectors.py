@@ -35,6 +35,16 @@ def test_greek_publisher_date_with_local_time_is_stored_in_utc():
     assert listing_date(tag, options) == datetime(2026, 7, 14, 5, 15)
 
 
+def test_date_only_closing_deadline_includes_the_final_local_day():
+    tag = BeautifulSoup('<p class="deadline">31/10/2026</p>', "lxml")
+    options = {
+        "closing_selector": ".deadline",
+        "closing_format": "%d/%m/%Y",
+        "closing_timezone": "Europe/Athens",
+    }
+    assert listing_date(tag, options, field="closing") == datetime(2026, 10, 31, 21, 59, 59, 999999)
+
+
 def test_public_sap_tile_segments_validate_indices_and_expected_count():
     base = "https://jobs.example.com"
     endpoint = "/tile-search-results/category/partner/"

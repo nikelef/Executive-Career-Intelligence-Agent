@@ -146,10 +146,10 @@ def search_summary():
     data = get("/overview")
     fields = {
         "discovered": "Registered sources",
-        "operational": "Operational sources",
-        "attempted": "Attempted today",
-        "successful": "Successful today",
-        "coverage_registry_pct": "Registry completed today",
+        "enabled": "Configured for daily search",
+        "successful_enabled": "Daily sources completed today",
+        "registry_backlog": "Entries outside daily search",
+        "coverage_registry_pct": "Full registry completed today",
         "new_vacancies": "Active matches posted in 3 days",
         "verified_active": "Directly verified in this window",
         "priority": "Priority opportunities",
@@ -162,7 +162,12 @@ def search_summary():
     for index, (field, label) in enumerate(fields.items()):
         if index % 4 == 0:
             columns = st.columns(4)
-        value = data[field]
+        if field == "successful_enabled":
+            value = f"{data[field]} / {data['enabled']}"
+        elif field == "registry_backlog":
+            value = data["discovered"] - data["enabled"]
+        else:
+            value = data[field]
         columns[index % 4].metric(
             label,
             f"{value}%"
@@ -277,7 +282,7 @@ def source_coverage():
             "Website identified",
             "Needs website research",
             "Careers page identified",
-            "Weekly careers leads",
+            "Careers leads",
             "Needs careers URL",
             "Separately configured feed",
             "Not attempted",
@@ -293,9 +298,11 @@ def source_coverage():
         rows = [row for row in rows if row["id"].startswith("seed-") and not row.get("website_url")]
     elif filter_type == "Careers page identified":
         rows = [row for row in rows if row.get("published_careers_page")]
-    elif filter_type == "Weekly careers leads":
+    elif filter_type == "Careers leads":
         rows = [row for row in rows if row.get("candidate_careers_url") and not row["enabled"]]
-        st.caption("Links found on employer websites. Each needs a live listing check before activation.")
+        st.caption(
+            "Links found on employer websites. Each needs a live listing check before activation."
+        )
     elif filter_type == "Needs careers URL":
         rows = [
             row

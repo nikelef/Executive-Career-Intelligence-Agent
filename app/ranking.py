@@ -79,14 +79,16 @@ def geography(posting: Posting) -> tuple[str, str | None]:
             "greece_excluded" if arrangement == "remote" else "relocation_required",
             arrangement or None,
         )
-    locations = [normalize(part) for part in re.split(r"[|;/]", posting.location or "")]
+    locations = [
+        normalize(part) for part in re.split(r"[|;/]|\s+or\s+", posting.location or "", flags=re.I)
+    ]
     locations = [
         part for part in locations if part and part not in {"remote", "remote job", "hybrid", "on site"}
     ]
     conflicting_location = (
         re.search(ABROAD, location)
         or US_ATHENS.search(posting.location or "")
-        or re.search(r"\b(?:or|including|worldwide|anywhere|global|europe|emea)\b", location)
+        or re.search(r"\b(?:including|worldwide|anywhere|global|europe|emea)\b", location)
         or (len(locations) > 1 and any(not re.search(GREECE, part) for part in locations))
     )
     local = not conflicting_location and (

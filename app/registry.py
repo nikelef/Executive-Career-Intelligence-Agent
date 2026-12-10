@@ -47,15 +47,44 @@ def registry_specs() -> tuple[list[SourceSpec], dict[str, set[str]]]:
             sub_category=", ".join(memberships),
             notes="Discovery seed. Verify the organisation, URL and access terms before enabling.",
         )
-    configured = [
-        SourceSpec.model_validate(row) for row in load_yaml(CONFIG / "sources.yaml")["sources"]
-    ]
+    source_config = load_yaml(CONFIG / "sources.yaml")
+    configured = [SourceSpec.model_validate(row) for row in source_config["sources"]]
+    for source_id, board in source_config.get("reviewed_workable_boards", {}).items():
+        if source_id not in specs:
+            raise ValueError(f"Unknown reviewed Workable source: {source_id}")
+        tenant = board["tenant"]
+        if not isinstance(tenant, str) or not re.fullmatch(r"[a-z0-9][a-z0-9-]*", tenant):
+            raise ValueError(f"Invalid reviewed Workable tenant: {source_id}")
+        seed = specs[source_id]
+        public_board = f"https://apply.workable.com/{tenant}/"
+        configured.append(
+            SourceSpec(
+                source_id=source_id,
+                name=seed.name,
+                category=seed.category,
+                sector=board.get("sector", seed.sector),
+                base_url=public_board,
+                career_url=f"https://apply.workable.com/api/v1/widget/accounts/{tenant}",
+                collection_method="Published Workable job board",
+                adapter="workable_widget",
+                priority=board.get("priority", 85),
+                enabled=True,
+                schedule="priority_sources",
+                access_policy="approved_public",
+                allowed_hosts=["apply.workable.com"],
+                notes="Employer or recruiter public jobs board. Workable publishes open postings and descriptions.",
+                options={
+                    "employer": board.get("employer", seed.name),
+                    "official_career_url": public_board,
+                },
+            )
+        )
     if len({spec.source_id for spec in configured}) != len(configured):
         raise ValueError("Duplicate source IDs")
     for spec in configured:
-        seed = specs.get(spec.source_id)
-        if seed and not spec.sub_category:
-            spec = spec.model_copy(update={"sub_category": seed.sub_category})
+        previous = specs.get(spec.source_id)
+        if previous and not spec.sub_category:
+            spec = spec.model_copy(update={"sub_category": previous.sub_category})
         specs[spec.source_id] = spec
     return list(specs.values()), categories
 
@@ -126,7 +155,12 @@ def import_registry(session: Session) -> int:
             )
             if promote_seed and existing:
                 options = existing.settings.get("options", {})
-                spec = spec.model_copy(update={"options": {**options, **spec.options}})
+                spec = spec.model_copy(
+                    update={
+                        "base_url": existing.settings.get("base_url") or spec.base_url,
+                        "options": {**options, **spec.options},
+                    }
+                )
         save_source(session, spec, replace=ignore_discoveries or promote_seed)
         if ignore_discoveries:
             session.execute(

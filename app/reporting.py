@@ -130,6 +130,7 @@ def coverage(session: Session, start: datetime, end: datetime) -> dict[str, Any]
         "due": len(denominator),
         "attempted": len(attempted),
         "successful": len(successful),
+        "successful_enabled": len(successful & enabled),
         "partial": len(partial),
         "inaccessible": len(inaccessible),
         "not_attempted_enabled": len(enabled - attempted),

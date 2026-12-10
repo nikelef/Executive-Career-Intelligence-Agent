@@ -214,6 +214,8 @@ class ATSCollector:
         max_pages = min(100, max(1, int(source.options.get("max_pages", 100))))
         offset = 0
         url = httpx.URL(source.career_url)
+        if adapter == "workable_widget":
+            url = url.copy_merge_params({"details": "true"})
         seen = set()
         department_prefixes = tuple(
             prefix.casefold() for prefix in source.options.get("department_prefixes", [])

@@ -11,7 +11,7 @@ schedules:
   international_remote: {interval_hours: 24}
   corporate_intelligence: {interval_hours: 24}
   employer_discovery: {interval_hours: 24}
-  career_page_discovery: {interval_days: 7}
+  career_page_discovery: {interval_days: 1}
   vacancy_reverification: {interval_hours: 24}
   executive_report: {time: "08:00"}
 

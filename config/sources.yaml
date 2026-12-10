@@ -1,4 +1,77 @@
+reviewed_workable_boards:
+  seed-minerva-marine: {tenant: minerva-marine-official, priority: 97}
+  seed-signal-ocean: {tenant: thesignalgroup, employer: Signal Group, priority: 96}
+  seed-optimal-hr-group: {tenant: optimal-hr, priority: 97}
+  seed-qualco: {tenant: qualcogroup, employer: Qualco Group, sector: technology}
+  seed-uni-systems: {tenant: uni-systems}
+  seed-peoplecert: {tenant: peoplecert}
+  seed-yodeck: {tenant: yodeck}
+  seed-skroutz: {tenant: skroutz}
+  seed-hack-the-box: {tenant: hack-the-box-ltd}
+  seed-profile-software: {tenant: profile-sw}
+  seed-pharmathen: {tenant: pharmathen}
+  seed-vianex: {tenant: vianex}
+  seed-actionline: {tenant: actionline-ltd, priority: 94}
+  seed-manpowergroup: {tenant: manpowergroup-greece-1, employer: ManpowerGroup Greece, priority: 90}
+  seed-icap-employment-solutions: {tenant: icapes, employer: ICAP Outsourcing Solutions, priority: 93}
+  seed-terna-energy: {tenant: terna-energy-1, priority: 96}
+  seed-inttrust: {tenant: inttrust}
+  seed-xtm-international: {tenant: xtm}
+  seed-satori-analytics: {tenant: satori-analytics-1}
+  seed-agroapps: {tenant: agroapps-pc, sector: technology}
+
 sources:
+  - source_id: seed-irida-labs
+    name: IRIDA Labs
+    category: employer
+    sector: aerospace
+    base_url: https://iridalabs.com/
+    career_url: https://iridalabs.com/careers/
+    collection_method: Public employer careers page and dated job details
+    adapter: html
+    priority: 93
+    enabled: true
+    schedule: aerospace_defence_space
+    access_policy: approved_public
+    allowed_hosts: [iridalabs.com]
+    notes: Read the employer's visible Date Posted field on each vacancy detail page.
+    options:
+      employer: IRIDA Labs
+      official_career_url: https://iridalabs.com/careers/
+      entry_selector: 'h2.elementor-heading-title a[href^="https://iridalabs.com/careers/"]'
+      detail_publication_selector: '.elementor-icon-box-content:has(h3:-soup-contains("Date Posted")) p.elementor-icon-box-description'
+      detail_publication_format: '%d %B %Y'
+      detail_location_selector: '.elementor-icon-box-content:has(h3:-soup-contains("Location")) p.elementor-icon-box-description'
+      detail_description_selector: '.elementor-col-66'
+  - source_id: seed-jobfind
+    name: Jobfind
+    category: recruiter
+    sector: general
+    base_url: https://www.jobfind.gr/
+    career_url: https://www.jobfind.gr/JobAds/Mixanikoi_Texnikoi/all/GR/Theseis_Ergasias
+    collection_method: Public engineering listings and job detail pages
+    adapter: html
+    priority: 94
+    enabled: true
+    schedule: priority_sources
+    access_policy: approved_public
+    allowed_hosts: [www.jobfind.gr]
+    notes: Nationwide engineering category. Collect recent dated cards and read their published structured job descriptions.
+    options:
+      employer: Jobfind
+      official_career_url: https://www.jobfind.gr/JobAds/Mixanikoi_Texnikoi/all/GR/Theseis_Ergasias
+      entry_selector: '.jobitem:has(a[href^="/JobAd/View/"])'
+      title_selector: h3.title a
+      link_selector: 'a[href^="/JobAd/View/"]'
+      company_selector: '.details .company:has(a)'
+      location_selector: '.details .city'
+      publication_selector: '.datemob'
+      publication_format: '%d/%m/%Y'
+      detail_structured: true
+      detail_lookback_days: 3
+      chronological_lookback_days: 4
+      next_selector: 'a.gtnext[href]'
+      max_pages: 28
   - source_id: seed-hellenic-cables
     name: Hellenic Cables
     category: employer

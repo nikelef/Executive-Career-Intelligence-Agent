@@ -1,4 +1,5 @@
 import gzip
+import json
 from datetime import datetime
 from pathlib import Path
 
@@ -67,6 +68,52 @@ def no_dns(monkeypatch):
         return "93.184.215.14"
 
     monkeypatch.setattr(safe_http, "public_address", address)
+
+
+async def test_reviewed_job_card_enriches_from_its_own_structured_detail(policy, no_dns):
+    source = policy.model_copy(
+        update={
+            "adapter": "html",
+            "options": {
+                "employer": "Job publisher",
+                "entry_selector": "article",
+                "link_selector": "a",
+                "location_selector": "span.city",
+                "publication_selector": "time",
+                "detail_structured": True,
+            },
+        }
+    )
+    evidence = {
+        "@type": "JobPosting",
+        "title": "Project Director",
+        "description": "Set the programme budget and lead engineering delivery.",
+        "hiringOrganization": {"name": "Engineering firm"},
+        "jobLocation": {"address": {"addressLocality": "Athens", "addressCountry": "GR"}},
+        "datePosted": "2026-12-10",
+    }
+
+    def handler(request):
+        if request.url.path == "/robots.txt":
+            return httpx.Response(404)
+        if request.url.path == "/job/1":
+            return httpx.Response(
+                200, text=f'<script type="application/ld+json">{json.dumps(evidence)}</script>'
+            )
+        return httpx.Response(
+            200,
+            text='<article><a href="/job/1">Project Director</a><span class="city">Athens</span>'
+            '<time datetime="2026-12-10">10 December</time></article>',
+        )
+
+    async with PublicHTTP(Settings(http_retries=1), transport=httpx.MockTransport(handler)) as client:
+        result = await ADAPTERS["html"].collect(client, source)
+    assert result.partial_reason is None
+    job = result.postings[0]
+    assert job.company == "Engineering firm"
+    assert job.description.startswith("Set the programme budget")
+    assert job.evidence["job_posting"] == evidence
+    assert job.published_at == datetime(2026, 12, 10)
 
 
 async def test_invalid_selector_reports_a_source_parser_failure(policy, no_dns):
@@ -193,6 +240,7 @@ async def test_public_widget_applies_department_filter(policy, no_dns):
     def handler(request):
         if request.url.path == "/robots.txt":
             return httpx.Response(404)
+        assert request.url.params["details"] == "true"
         return httpx.Response(
             200,
             json={
@@ -203,6 +251,7 @@ async def test_public_widget_applies_department_filter(policy, no_dns):
                         "url": "https://example.com/jobs/1",
                         "country": "Greece",
                         "city": "Athens",
+                        "description": "<p>Manage grid infrastructure upgrades and procurement.</p>",
                     },
                     {
                         "title": "Project Manager",
@@ -220,6 +269,7 @@ async def test_public_widget_applies_department_filter(policy, no_dns):
     assert results.pages == 1
     assert results.skipped == 1
     assert len(results.postings) == 1
+    assert "grid infrastructure" in results.postings[0].description
     assert geography(results.postings[0])[0] == GREECE_BASED
 
 

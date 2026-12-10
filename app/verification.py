@@ -51,6 +51,20 @@ def inspect_response(vacancy: Vacancy, response: httpx.Response) -> tuple[str, d
         )
     ]
     vacancy_specific = title in headings or bool(matched)
+    if not vacancy_specific and response.url.host == "apply.workable.com" and vacancy.requisition_id:
+        og_url = soup.select_one('meta[property="og:url"][content]')
+        og_title = soup.select_one('meta[property="og:title"][content]')
+        og_description = soup.select_one('meta[property="og:description"][content]')
+        if og_url and og_title and og_description:
+            public_url = str(og_url["content"]).partition("?")[0].rstrip("/")
+            published_title = normalize(str(og_title["content"]))
+            vacancy_specific = (
+                public_url.startswith("https://apply.workable.com/")
+                and public_url.rsplit("/", 1)[-1] == vacancy.requisition_id
+                and response.url.path.rstrip("/").rsplit("/", 1)[-1] == vacancy.requisition_id
+                and bool(str(og_description["content"]).strip())
+                and (published_title == title or published_title.startswith(title + " "))
+            )
     if not vacancy_specific:
         return "verification_pending", {**evidence, "reason": "no vacancy identity on page"}
     if any(job.closing_at and job.closing_at < utcnow() for job in matched):
@@ -102,7 +116,11 @@ async def check(client: PublicHTTP, vacancy: Vacancy, spec: SourceSpec) -> Verif
             if status in {"verified_active", "employer_listed"} and (
                 spec.category != "employer" and not spec.category.endswith("_employer")
             ):
-                status = "recruiter_listed" if "recruit" in spec.category else "indexed_only"
+                status = (
+                    "recruiter_listed"
+                    if "recruit" in spec.category or spec.category == "executive_search"
+                    else "indexed_only"
+                )
         except CollectionError as exc:
             status = (
                 "requires_authentication"

@@ -142,7 +142,7 @@ def registry_skip(run_id: int, source: Source) -> Execution:
     elif research.get("careers_page"):
         reason = "Careers link recorded. Collector and access policy need review"
     elif (options.get("career_discovery") or {}).get("leads"):
-        reason = "Weekly discovery found a careers lead awaiting review"
+        reason = "Careers discovery found a link awaiting review"
     elif source.settings.get("base_url"):
         reason = "Website recorded. Find and review a vacancy listing"
     else:
@@ -164,15 +164,17 @@ class SourceResult:
     status: int | None = None
 
 
-async def collect_one(engine: Engine, client: PublicHTTP, run_id: int, source_id: str) -> None:
+async def collect_one(engine: Engine, client: PublicHTTP, run_id: int, source_id: str) -> bool:
     with Session(engine) as session, session.begin():
         source = session.get(Source, source_id)
         run = session.get(SearchRun, run_id)
-        if not source or not run or run.cancel_requested:
-            return
+        if not run or run.cancel_requested:
+            return False
+        if not source:
+            return True
         if run.scope.get("full_registry") and not source.enabled:
             session.add(registry_skip(run_id, source))
-            return
+            return True
         spec = source_spec(session, source)
         execution = Execution(run_id=run_id, source_id=source.id, outcome="running")
         session.add(execution)
@@ -220,6 +222,7 @@ async def collect_one(engine: Engine, client: PublicHTTP, run_id: int, source_id
             ),
             None,
         )
+    return True
 
 
 def record_result(engine, execution_id, spec, result, data) -> None:
@@ -344,18 +347,17 @@ async def run_collection(
                 session.add_all(registry_skip(run.id, source) for source in skipped)
                 completed.update(source.id for source in skipped)
         remaining = [source for source in sources if source not in completed]
+        source_queue = iter(remaining)
         async with client_factory(settings, engine) as client:
-            for index in range(0, len(remaining), settings.http_concurrency):
-                with Session(engine) as session:
-                    run = session.get(SearchRun, active_id)
-                    if not run or run.cancel_requested:
-                        break
-                await asyncio.gather(
-                    *(
-                        collect_one(engine, client, active_id, source_id)
-                        for source_id in remaining[index : index + settings.http_concurrency]
-                    )
-                )
+
+            async def collect_next_sources(current_run_id: int) -> None:
+                for source_id in source_queue:
+                    if not await collect_one(engine, client, current_run_id, source_id):
+                        return
+
+            async with asyncio.TaskGroup() as workers:
+                for _ in range(min(settings.http_concurrency, len(remaining))):
+                    workers.create_task(collect_next_sources(active_id))
         with Session(engine) as session, session.begin():
             run = session.get(SearchRun, active_id)
             if run:

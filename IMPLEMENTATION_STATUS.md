@@ -1,5 +1,19 @@
 # ECIA implementation status
 
+## Daily public board expansion on 10 December 2026
+
+The registry still contains 1,254 entries. This release configured 22 previously unsearched entries, bringing the daily search list from 33 to 55. The 20 new Workable boards include Minerva Marine, Signal Group, TERNA Energy, Qualco, Uni Systems, Actionline and ICAP Outsourcing Solutions. Jobfind covers its national engineering category. IRIDA Labs publishes job-specific dates and work locations on its own careers pages.
+
+Workable's public feeds now request the publisher's job descriptions. Earlier runs had used the shorter payload. ECIA matches using the expanded text and preserves the published job and application links. Vacancy pages from Workable are identified against the exact requisition and published metadata. The rolling shortlist still requires recent publication and active listing evidence.
+
+Source Coverage and Executive Overview show daily success against the configured list alongside completion against the full register. The independent careers discovery pass now checks up to 30 reviewed websites every 24 hours, with 72 listed in its queue. Its latest batch found 13 candidate careers links across 30 attempts. The registry held 22 candidates with links after the first two batches, with 21 remaining for review after AgroApps was enabled. Source workers fill available slots as sources finish, with existing HTTP pacing and collection locks.
+
+Full dashboard search 19 attempted 55 configured sources. It completed 52 sources, including six with no Greece-based listings. Jobfind was partial because one detail page could not be read. Two sources remained access-restricted. The run logged 1,800 Greece-based observations, inserted 532 distinct vacancy records and skipped 1,199 registered rows. Successful coverage was 94.55% of the enabled sources and 4.15% of the full registry. The 72-hour report contained 19 active Greece-based profile matches. The SQLite database held 650 current Greece-based Workable records, and 649 had descriptions longer than 150 characters.
+
+The live Windows setup used the public sources without paid credentials. There were zero AI API calls. The locally running Ollama service listed a cloud model only, so matching ran deterministically.
+
+The test suite passed 125 tests. Ruff and mypy passed. Live checks verified both dashboard coverage denominators, the careers leads filter, the full-search button and the report.
+
 ## Careers source onboarding and weekly discovery on 10 December 2026
 
 The first onboarding pass reviewed 30 existing careers links. Four feeds passed live validation and were enabled on their existing registry records. The registry stayed at 1,254 entries. The other reviewed pages include undated listings, general forms, links to external networks, and sources whose access restrictions prevented automated collection.

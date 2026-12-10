@@ -24,6 +24,8 @@ def advertisement(**updates):
         ({"location": "Athens, GA"}, "relocation_required"),
         ({"location": "Athens", "country": "US"}, "relocation_required"),
         ({"location": "Athens / Berlin"}, "relocation_required"),
+        ({"location": "Athens or Patras, Greece"}, "greece_based"),
+        ({"location": "Athens or Sofia"}, "greece_needs_verification"),
         ({"location": "Remote - Europe, including Greece"}, "europe_remote_ambiguous"),
         (
             {"location": "Athens, Greece", "description": "Candidates must be based in London."},

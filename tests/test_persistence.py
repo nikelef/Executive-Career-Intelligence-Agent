@@ -237,6 +237,29 @@ def test_verification_states(session, source, http_status, html, expected):
     assert vacancy.status == "active"
 
 
+def test_workable_page_metadata_verifies_the_publisher_job_identity(session, source):
+    url = "https://apply.workable.com/employer/j/784F3"
+    vacancy, _ = ingest(session, posting(url=url, requisition="784F3"), source, {})
+    html = (
+        f'<meta property="og:url" content="{url}">'
+        '<meta property="og:title" content="Technical Director - Employer">'
+        '<meta property="og:description" content="Direct fleet operations and project delivery.">'
+    )
+    assert (
+        inspect_response(vacancy, httpx.Response(200, text=html, request=httpx.Request("GET", url)))[0]
+        == "employer_listed"
+    )
+    assert (
+        inspect_response(
+            vacancy,
+            httpx.Response(
+                200, text=html, request=httpx.Request("GET", "https://apply.workable.com/employer/")
+            ),
+        )[0]
+        == "verification_pending"
+    )
+
+
 async def test_temporary_failure_and_closed_by_date(session, source):
     vacancy, _ = ingest(session, posting(), source, {})
     async with PublicHTTP(
@@ -422,6 +445,37 @@ async def test_full_registry_run_audits_source_that_cannot_be_searched(
     assert enqueue(session, retry_run=run.id).selected == []
 
 
+async def test_collection_fills_free_worker_slots_without_waiting_for_a_slow_source(
+    engine, session, monkeypatch
+):
+    from app import orchestration
+
+    for source_id, priority in (("slow", 100), ("first-fast", 80), ("second-fast", 60)):
+        save_source(
+            session, SourceSpec(source_id=source_id, name=source_id, enabled=True, priority=priority)
+        )
+    run = enqueue(session)
+    session.commit()
+    release_slow = asyncio.Event()
+    later_source_started = asyncio.Event()
+
+    async def simulate_collection(engine, client, run_id, source_id):
+        if source_id == "slow":
+            await release_slow.wait()
+        if source_id == "second-fast":
+            later_source_started.set()
+        return True
+
+    monkeypatch.setattr(orchestration, "collect_one", simulate_collection)
+    task = asyncio.create_task(run_collection(engine, Settings(http_concurrency=2), run.id))
+    try:
+        await asyncio.wait_for(later_source_started.wait(), timeout=5)
+        assert not task.done()
+    finally:
+        release_slow.set()
+        await task
+
+
 async def test_worker_starts_full_registry_search_every_24_hours(engine, session, source, monkeypatch):
     from app import operations
     from app.models import ScheduledAction
@@ -451,17 +505,15 @@ async def test_worker_starts_full_registry_search_every_24_hours(engine, session
     await operations.tick(engine, settings)
     now += timedelta(hours=23)
     await operations.tick(engine, settings)
+    assert len(discovery_runs) == 1
     now += timedelta(hours=1)
     await operations.tick(engine, settings)
 
     runs = session.scalars(select(SearchRun).order_by(SearchRun.id)).all()
     assert len(runs) == 2
     assert all(r.scope["mode"] == "daily_registry" and r.selected == [source.source_id] for r in runs)
-    assert len(discovery_runs) == 1
-    now += timedelta(days=6)
-    await operations.tick(engine, settings)
     assert len(discovery_runs) == 2
-    assert discovery_runs[1] - discovery_runs[0] == timedelta(days=7)
+    assert discovery_runs[1] - discovery_runs[0] == timedelta(days=1)
 
 
 def test_registry_retires_helmepa_membership_queue(session):

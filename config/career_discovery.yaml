@@ -1,6 +1,6 @@
 # Review each first-party homepage and its access terms before adding it here.
 # Discovery reads the listed URL and its robots policy and records links for review.
-batch_size: 20
+batch_size: 30
 recheck_after_days: 42
 sites:
   seed-capital-ship-management: https://www.capitalship.gr/
@@ -49,3 +49,29 @@ sites:
   seed-sidenor: https://sidenor.gr/
   seed-nrg: https://www.nrg.gr/el
   seed-zenith: https://zenith.gr/
+  seed-aegean-bulk: https://www.aegeanbulk.gr
+  seed-eastern-mediterranean-maritime: https://www.eastmed.gr
+  seed-epe: https://www.epe.gr/
+  seed-delta-tankers: http://www.deltatankers.gr/
+  seed-pleiades: http://www.pleiades.gr/
+  seed-piraeus-container-terminal: https://pct.com.gr/
+  seed-piraeus-port-authority: https://olp.gr/
+  seed-thessaloniki-port-authority: https://thpa.gr/
+  seed-aeroservices: https://www.aeroservices.gr/
+  seed-eas: https://www.eas.gr/
+  seed-miltech: https://www.miltech.gr/
+  seed-farad: https://www.farad.gr/
+  seed-spirit-aeronautical-systems: https://sas-tech.gr/
+  seed-heron-engineering: https://www.heron-engineering.gr/
+  seed-lykomitros-steel: https://www.lykomitros-steel.gr/
+  seed-elkak: https://www.elkak.gr/
+  seed-esa-bic-greece: https://esa-bic.gr/
+  seed-eyath: https://eyath.gr/
+  seed-eydap: https://eydap.gr/
+  seed-corinth-pipeworks: https://cpw.gr/
+  seed-polyeco: https://polyeco.gr/
+  seed-ppc-renewables: https://www.ppcr.gr/el/
+  seed-protergia: https://protergia.gr/
+  seed-hellenic-train: https://hellenictrain.gr/
+  seed-tuv-hellas: https://www.hellascert.gr/
+  seed-rafarm: https://www.rafarmgroup.gr/

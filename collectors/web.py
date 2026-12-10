@@ -14,6 +14,7 @@ from soupsieve import SelectorSyntaxError
 
 from app.config import SourceSpec
 from app.db import utcnow
+from app.registry import normalize
 from collectors.ats import personio_postings
 from collectors.base_collector import Collected, Posting, date_value
 from collectors.http import CollectionError, PublicHTTP
@@ -25,6 +26,7 @@ def listing_date(entry: Tag, options: dict, response_date: str | None = None) ->
     if not selector or (label := entry.select_one(selector)) is None:
         return None
     value = str(label.get("datetime") or label.get("content") or label.get_text(" ", strip=True))
+    value = value.replace("\u200b", "").strip()
     if options.get("publication_relative_greek"):
         if not response_date:
             return None
@@ -89,6 +91,8 @@ class WebCollector:
         page_limit = min(100, max(1, int(opts.get("max_pages", 10))))
         lookback = opts.get("chronological_lookback_days")
         earliest = utcnow() - timedelta(days=lookback) if lookback else None
+        detail_days = opts.get("detail_lookback_days")
+        detail_cutoff = utcnow() - timedelta(days=detail_days) if detail_days else None
         tile_offset, tile_total = 0, None
         seen: set[str] = set()
         for count in range(page_limit):
@@ -117,12 +121,17 @@ class WebCollector:
                     result.skipped += len(page_postings)
                     del result.postings[first_posting:]
                     return result
-                if any(
+                if opts.get("detail_structured") or any(
                     opts.get(f"detail_{field}_selector")
                     for field in ("publication", "location", "description", "application")
                 ):
                     failures = await asyncio.gather(
-                        *(self.enrich_listing(client, source, job) for job in page_postings)
+                        *(
+                            self.enrich_listing(client, source, job)
+                            for job in page_postings
+                            if not detail_cutoff
+                            or (job.published_at and job.published_at >= detail_cutoff)
+                        )
                     )
                     failed = sum(failures)
                     if failed:
@@ -320,8 +329,26 @@ class WebCollector:
             response = await client.get(posting.url, source)
         except CollectionError:
             return 1
-        soup = BeautifulSoup(response.text, "lxml")
         opts = source.options
+        if opts.get("detail_structured"):
+            entries, _ = structured(response.text, str(response.url), posting.company)
+            job = next(
+                (item for item in entries if normalize(item.title) == normalize(posting.title)),
+                None,
+            )
+            if not job:
+                return 1
+            posting.company = job.company
+            posting.description = job.description or posting.description
+            posting.location = job.location or posting.location
+            posting.country = job.country or posting.country
+            posting.arrangement = job.arrangement or posting.arrangement
+            posting.published_at = job.published_at or posting.published_at
+            posting.closing_at = job.closing_at
+            posting.salary = job.salary
+            posting.evidence = {**posting.evidence, **job.evidence}
+            return 0
+        soup = BeautifulSoup(response.text, "lxml")
         if locator := opts.get("detail_location_selector"):
             location = soup.select_one(locator)
             if location:

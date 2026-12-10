@@ -286,6 +286,8 @@ class WebCollector:
                             else None
                         )
                         location_text = location.get_text(" ", strip=True) if location else None
+                        if location_text and (separator := opts.get("location_separator")):
+                            location_text = location_text.split(separator, 1)[0].strip() or None
                         country = None
                         if location_text and (pattern := opts.get("location_country_pattern")):
                             if match := re.search(pattern, location_text):

@@ -519,6 +519,41 @@ async def test_malformed_html_and_missing_fields(policy, no_dns):
     assert decoded == [] and rejected == 1
 
 
+async def test_smartcv_listing_keeps_work_location_and_leaves_publication_unknown(policy, no_dns):
+    html = """<div class="card-body pt-0">
+      <div class="mb-3"><a href="/sample/job/123"><h3>Project Manager</h3></a>
+        <div>Neo Psychiko, Attiki, Greece | Programme Management</div></div>
+      <div class="mb-3"><a href="/sample/job/124"><h3>Technical Director</h3></a>
+        <div>Wetzlar, Germany | Engineering</div></div>
+      <div class="mb-3"><a href="/sample/job/pool"><h3>Submit your CV for future openings</h3></a>
+        <div>Athens, Greece</div></div>
+    </div>"""
+    spec = policy.model_copy(
+        update={
+            "adapter": "html",
+            "options": {
+                "employer": "Fixture",
+                "entry_selector": 'div.card-body.pt-0 > div.mb-3:has(> a[href*="/job/"])',
+                "link_selector": ':scope > a[href*="/job/"]',
+                "location_selector": ":scope > div",
+                "location_separator": "|",
+            },
+        }
+    )
+
+    def handler(request):
+        return (
+            httpx.Response(404) if request.url.path == "/robots.txt" else httpx.Response(200, text=html)
+        )
+
+    async with PublicHTTP(Settings(http_retries=1), transport=httpx.MockTransport(handler)) as client:
+        result = await ADAPTERS["html"].collect(client, spec)
+    assert len(result.postings) == 2
+    assert result.postings[0].location == "Neo Psychiko, Attiki, Greece"
+    assert all(job.published_at is None for job in result.postings)
+    assert [geography(job)[0] for job in result.postings] == [GREECE_BASED, "relocation_required"]
+
+
 def test_personio_and_teamtailor(policy):
     xml = Path("tests/fixtures/personio.xml").read_bytes()
     options = {"employer": "Fixture", "job_url_template": "https://example.jobs.personio.de/job/{id}"}

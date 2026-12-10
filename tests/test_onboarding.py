@@ -140,6 +140,12 @@ def test_board_approval_uses_exact_supported_hosts_and_scope(session):
     spec = board_spec(item, "https://jobs.eu.lever.co/test/", evidence)
     assert spec.career_url == "https://api.eu.lever.co/v0/postings/test"
     assert spec.allowed_hosts == ["api.eu.lever.co", "jobs.eu.lever.co"]
+    european_greenhouse = board_spec(item, "https://job-boards.eu.greenhouse.io/test", evidence)
+    assert (
+        european_greenhouse.career_url
+        == "https://boards-api.greenhouse.io/v1/boards/test/jobs?content=true"
+    )
+    assert "job-boards.eu.greenhouse.io" in european_greenhouse.allowed_hosts
     for bad in (
         "https://apply.workable.com.example.net/test",
         "https://apply.workable.com/a/j/job",

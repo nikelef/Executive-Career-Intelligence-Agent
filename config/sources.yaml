@@ -21,6 +21,120 @@ reviewed_workable_boards:
   seed-agroapps: {tenant: agroapps-pc, sector: technology}
 
 sources:
+  - source_id: seed-agt-group
+    name: AGT Group
+    category: employer
+    sector: energy
+    base_url: https://www.agtgroup.gr/career/
+  - source_id: seed-gep
+    name: GEP Health and Safety
+    category: employer
+    sector: energy
+    base_url: https://apply.workable.com/gep-4/
+  - source_id: seed-las-solutions
+    name: LAS Solutions
+    category: employer
+    sector: technology
+    base_url: https://apply.workable.com/las-solutions-2/
+  - source_id: seed-ob-streem
+    name: OB Streem
+    category: employer
+    sector: maritime
+    base_url: https://apply.workable.com/ob-streem/
+  - source_id: seed-priority-quality
+    name: PRIORITY Quality Consultants
+    category: employer
+    sector: energy
+    base_url: https://apply.workable.com/priorityquality/
+  - source_id: seed-volton
+    name: Volton Hellenic Energy
+    category: employer
+    sector: energy
+    base_url: https://apply.workable.com/volton/
+  - source_id: seed-aktor
+    name: AKTOR
+    category: employer
+    sector: energy
+    base_url: https://aktor.gr/en/careers/
+    career_url: https://apply.smartcv.co/aktor/
+    collection_method: Public SmartCV vacancy listings
+    adapter: html
+    priority: 89
+    enabled: true
+    schedule: energy_environment
+    access_policy: approved_public
+    allowed_hosts: [apply.smartcv.co]
+    notes: The publisher supplies locations and posting links. The reviewed public listing does not publish posting dates.
+    options:
+      entry_selector: &smartcv_rows 'div.card-body.pt-0 > div.mb-3:has(> a[href*="/job/"])'
+      link_selector: &smartcv_link ':scope > a[href*="/job/"]'
+      location_selector: &smartcv_location ':scope > div'
+      location_separator: '|'
+      employer: AKTOR
+      official_career_url: https://aktor.gr/en/careers/
+  - source_id: seed-avax
+    name: AVAX
+    category: employer
+    sector: energy
+    base_url: https://avax.gr/o-omilos/anthropino-dynamiko/efkeries-stadiodromias/
+    career_url: https://apply.smartcv.co/avax-sa/
+    collection_method: Public SmartCV vacancy listings
+    adapter: html
+    priority: 89
+    enabled: true
+    schedule: energy_environment
+    access_policy: approved_public
+    allowed_hosts: [apply.smartcv.co]
+    notes: The publisher supplies locations and posting links. The reviewed public listing does not publish posting dates.
+    options:
+      entry_selector: *smartcv_rows
+      link_selector: *smartcv_link
+      location_selector: *smartcv_location
+      location_separator: '|'
+      employer: AVAX
+      official_career_url: https://avax.gr/o-omilos/anthropino-dynamiko/efkeries-stadiodromias/
+  - source_id: seed-kafkas
+    name: Kafkas
+    category: employer
+    sector: energy
+    base_url: https://corporate.kafkas.gr/en/career/
+    career_url: https://apply.smartcv.co/kafkas/
+    collection_method: Public SmartCV vacancy listings
+    adapter: html
+    priority: 89
+    enabled: true
+    schedule: energy_environment
+    access_policy: approved_public
+    allowed_hosts: [apply.smartcv.co]
+    notes: The publisher supplies locations and posting links. The reviewed public listing does not publish posting dates.
+    options:
+      entry_selector: *smartcv_rows
+      link_selector: *smartcv_link
+      location_selector: *smartcv_location
+      location_separator: '|'
+      employer: Kafkas
+      official_career_url: https://corporate.kafkas.gr/en/career/
+  - source_id: seed-theon
+    name: THEON
+    category: employer
+    sector: aerospace
+    base_url: https://theon.com/en/people/open-vacancies
+    career_url: https://apply.smartcv.co/theon-sensors/
+    collection_method: Public SmartCV vacancy listings
+    adapter: html
+    priority: 89
+    enabled: true
+    schedule: aerospace_defence_space
+    access_policy: approved_public
+    allowed_hosts: [apply.smartcv.co]
+    notes: The publisher supplies locations and posting links. The reviewed public listing does not publish posting dates.
+    options:
+      entry_selector: *smartcv_rows
+      link_selector: *smartcv_link
+      location_selector: *smartcv_location
+      location_separator: '|'
+      employer: THEON
+      official_career_url: https://theon.com/en/people/open-vacancies
   - source_id: seed-thessaloniki-port-authority
     name: Thessaloniki Port Authority
     category: employer

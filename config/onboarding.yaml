@@ -1,6 +1,36 @@
 # Each entry is an individually reviewed, published jobs board.
 # ECIA validates the board via its supported public feed before enabling it.
 approved_boards:
+  seed-agt-group:
+    board_url: https://apply.workable.com/agt-group-1/
+    evidence_url: https://www.agtgroup.gr/career/
+  seed-alumil:
+    board_url: https://apply.workable.com/alumil/
+    evidence_url: https://apply.workable.com/alumil/
+  seed-gep:
+    board_url: https://apply.workable.com/gep-4/
+    evidence_url: https://apply.workable.com/gep-4/
+  seed-las-solutions:
+    board_url: https://apply.workable.com/las-solutions-2/
+    evidence_url: https://apply.workable.com/las-solutions-2/
+  seed-lavipharm:
+    board_url: https://apply.workable.com/lavipharm/
+    evidence_url: https://apply.workable.com/lavipharm/
+  seed-ob-streem:
+    board_url: https://apply.workable.com/ob-streem/
+    evidence_url: https://apply.workable.com/ob-streem/
+  seed-priority-quality:
+    board_url: https://apply.workable.com/priorityquality/
+    evidence_url: https://apply.workable.com/priorityquality/
+  seed-pwc:
+    board_url: https://apply.workable.com/pricewaterhousecoopers-business-solutions-s-dot-a/
+    evidence_url: https://apply.workable.com/pricewaterhousecoopers-business-solutions-s-dot-a/
+  seed-stark:
+    board_url: https://job-boards.eu.greenhouse.io/skdse
+    evidence_url: https://job-boards.eu.greenhouse.io/skdse/jobs/5072109101
+  seed-volton:
+    board_url: https://apply.workable.com/volton/
+    evidence_url: https://apply.workable.com/volton/
   seed-castor-ships:
     board_url: https://apply.workable.com/castor-ships-s-dot-a/
     evidence_url: https://apply.workable.com/castor-ships-s-dot-a/

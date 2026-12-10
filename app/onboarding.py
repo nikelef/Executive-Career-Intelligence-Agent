@@ -50,7 +50,10 @@ def board_spec(source: Source, board_url: str, evidence_url: str) -> SourceSpec:
     elif host in {"jobs.lever.co", "jobs.eu.lever.co"} and is_tenant:
         api_host = host.replace("jobs.", "api.", 1)
         adapter, endpoint = "lever", f"https://{api_host}/v0/postings/{tenant}"
-    elif host in {"boards.greenhouse.io", "job-boards.greenhouse.io"} and is_tenant:
+    elif (
+        host in {"boards.greenhouse.io", "job-boards.greenhouse.io", "job-boards.eu.greenhouse.io"}
+        and is_tenant
+    ):
         adapter, endpoint = (
             "greenhouse",
             f"https://boards-api.greenhouse.io/v1/boards/{tenant}/jobs?content=true",

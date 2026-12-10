@@ -122,5 +122,7 @@ def general_application(title: str) -> bool:
         "general application",
         "talent pool",
         "submit your cv",
+        "submit your cv for future openings",
         "submit your resume for future consideration",
+        "στείλτε το βιογραφικό σας",
     }

@@ -1,5 +1,13 @@
 # ECIA implementation status
 
+## Greece-based employer coverage expansion on 10 December 2026
+
+Fourteen additional employers completed live vacancy collection. Ten published feeds offered dated Greece-based posts. They were AGT Group, ALUMIL, GEP, LAS Solutions, Lavipharm, OB Streem, PRIORITY Quality Consultants, PwC Greece, STARK and Volton. Four official SmartCV boards supplied job titles, locations and vacancy links for AKTOR, AVAX, Kafkas and THEON. Their publication dates remain unknown. Generic CV submissions are excluded and the location is read separately from the department.
+
+The new sources added 322 distinct Greece-based vacancy records. Of those, 190 had no publication date and 18 had a publisher date in the past 72 hours. None of those 18 passed the profile filter. All 154 automated tests passed, including Greece filtering for mixed-location SmartCV pages and validation of the European Greenhouse route. Ruff, mypy and the Alembic schema check passed.
+
+Full search 34 completed 75 of 78 configured sources, including the first successful scheduled check of Thessaloniki Port Authority's empty vacancy page. Full registry coverage was 5.94% of 1,262 entries. Of the 23 active Greece-based profile matches, ten had direct verification. Kariera and Skywalker returned HTTP 403 during separate public access checks.
+
 ## Canonical website redirects on 10 December 2026
 
 ECIA now follows the exact `www` or bare hostname advertised by an approved source. The transport registers that hostname for the source within the collection and records the redirect in the audit. Public DNS, HTTPS, robots and rate limits still apply. The scheduler retries eligible homepage records blocked by the old hostname rule.

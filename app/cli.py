@@ -101,6 +101,7 @@ def parser() -> argparse.ArgumentParser:
     scheduling.add_argument("--once", action="store_true")
     verify = commands.add_parser("verify")
     verify.add_argument("--limit", type=int, default=20)
+    verify.add_argument("--force", action="store_true", help="Recheck recent matches ahead of schedule")
     cancellation = commands.add_parser("cancel")
     cancellation.add_argument("run", type=int)
     report = commands.add_parser("report")
@@ -196,9 +197,10 @@ def main() -> None:
     elif args.command == "review-shortlist":
         print(json.dumps(asyncio.run(review_shortlist(engine, settings)), indent=2))
     elif args.command == "verify":
-        print(
-            f"Verification attempts: {asyncio.run(reverify(engine, settings, min(200, max(1, args.limit))))}"
+        attempts = asyncio.run(
+            reverify(engine, settings, min(200, max(1, args.limit)), force=args.force)
         )
+        print(f"Verification attempts: {attempts}")
     elif args.command == "backup":
         sqlite_backup(engine, args.destination)
         print(args.destination)

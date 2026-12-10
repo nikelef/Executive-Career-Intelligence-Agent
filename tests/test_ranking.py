@@ -1,6 +1,6 @@
 import pytest
 
-from app.ranking import geography, normalize_salary, parse_amount, rank, title_key
+from app.ranking import geography, normalize_salary, parse_amount, rank, title_config, title_key
 from collectors.base_collector import Posting
 
 
@@ -197,7 +197,11 @@ def test_profile_scope(title, expected):
         ("CSO", "A shipping company is expanding.", False),
     ],
 )
-def test_maritime_safety_leadership_matches_with_role_evidence(title, description, expected):
+def test_maritime_safety_leadership_matches_with_role_evidence(
+    title, description, expected, monkeypatch
+):
+    rules = {**title_config(), "priority": ["Designated Person Ashore"]}
+    monkeypatch.setattr("app.ranking.title_config", lambda: rules)
     posting = advertisement().model_copy(update={"title": title, "description": description})
     result = rank(posting, "greece_based", {}, {})
     assert result.criteria["profile_relevant"] is expected

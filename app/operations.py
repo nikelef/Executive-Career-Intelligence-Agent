@@ -176,7 +176,8 @@ async def tick(engine: Engine, settings: Settings) -> None:
             previous_verification = last_action(session, "vacancy_reverification")
             previous_discovery = last_action(session, DISCOVERY_ACTION)
         if (
-            not previous_verification
+            run_id is not None
+            or not previous_verification
             or previous_verification + interval("vacancy_reverification") <= utcnow()
         ):
             await reverify(engine, settings)

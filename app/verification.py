@@ -116,11 +116,12 @@ async def check(client: PublicHTTP, vacancy: Vacancy, spec: SourceSpec) -> Verif
             if status in {"verified_active", "employer_listed"} and (
                 spec.category != "employer" and not spec.category.endswith("_employer")
             ):
-                status = (
-                    "recruiter_listed"
-                    if "recruit" in spec.category or spec.category == "executive_search"
-                    else "indexed_only"
-                )
+                if "recruit" in spec.category or spec.category == "executive_search":
+                    evidence["publisher_type"] = "recruiter"
+                    if status == "employer_listed":
+                        status = "recruiter_listed"
+                else:
+                    status = "indexed_only"
         except CollectionError as exc:
             status = (
                 "requires_authentication"

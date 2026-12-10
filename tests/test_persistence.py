@@ -274,6 +274,33 @@ async def test_temporary_failure_and_closed_by_date(session, source):
     assert vacancy.status == "active"
 
 
+@pytest.mark.parametrize(
+    ("category", "application", "expected"),
+    [
+        ("recruiter", "<a href='/jobs/123/apply'>Apply now</a>", "verified_active"),
+        ("recruiter", "", "recruiter_listed"),
+        ("job_board", "<a href='/jobs/123/apply'>Apply now</a>", "indexed_only"),
+    ],
+)
+async def test_job_verification_respects_publisher_authority(
+    session, source, monkeypatch, category, application, expected
+):
+    async def public_address(host, port):
+        return "93.184.215.14"
+
+    def handler(request):
+        if request.url.path == "/robots.txt":
+            return httpx.Response(404)
+        return httpx.Response(200, text=f"<h1>Technical Director</h1>{application}")
+
+    monkeypatch.setattr(safe_http, "public_address", public_address)
+    vacancy, _ = ingest(session, posting(), source, {})
+    spec = source.model_copy(update={"category": category})
+    async with PublicHTTP(Settings(), transport=httpx.MockTransport(handler)) as client:
+        result = await check(client, vacancy, spec)
+    assert result.status == expected
+
+
 def test_exclusive_lease(engine):
     assert acquire(engine, "test", "worker-a") is True
     assert acquire(engine, "test", "worker-b") is False
@@ -483,6 +510,7 @@ async def test_worker_starts_full_registry_search_every_24_hours(engine, session
 
     now = utcnow()
     discovery_runs = []
+    verification_runs = []
     monkeypatch.setattr(operations, "utcnow", lambda: now)
 
     async def finish_queued_run(engine, settings):
@@ -490,8 +518,10 @@ async def test_worker_starts_full_registry_search_every_24_hours(engine, session
             run = db.scalar(select(SearchRun).where(SearchRun.status == "queued"))
             if run:
                 run.status = "completed"
+                return run.id
 
     async def mock_verification(engine, settings):
+        verification_runs.append(now)
         return 0
 
     async def record_discovery(engine, settings):
@@ -505,14 +535,17 @@ async def test_worker_starts_full_registry_search_every_24_hours(engine, session
     settings = Settings(notification_enabled=False)
     await operations.tick(engine, settings)
     now += timedelta(hours=23)
+    with Session(engine) as db, db.begin():
+        enqueue(db, full_registry=True, mode="manual_registry")
     await operations.tick(engine, settings)
     assert len(discovery_runs) == 1
     now += timedelta(hours=1)
     await operations.tick(engine, settings)
 
     runs = session.scalars(select(SearchRun).order_by(SearchRun.id)).all()
-    assert len(runs) == 2
-    assert all(r.scope["mode"] == "daily_registry" and r.selected == [source.source_id] for r in runs)
+    assert [r.scope["mode"] for r in runs] == ["daily_registry", "manual_registry", "daily_registry"]
+    assert all(r.selected == [source.source_id] for r in runs)
+    assert verification_runs == [now - timedelta(days=1), now - timedelta(hours=1), now]
     assert len(discovery_runs) == 2
     assert discovery_runs[1] - discovery_runs[0] == timedelta(days=1)
 

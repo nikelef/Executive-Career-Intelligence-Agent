@@ -21,6 +21,16 @@ reviewed_workable_boards:
   seed-agroapps: {tenant: agroapps-pc, sector: technology}
 
 sources:
+  - source_id: seed-castor-ships
+    name: Castor Ships S.A.
+    category: employer
+    sector: maritime
+    base_url: https://www.castorships.com/
+  - source_id: seed-gelasakis-group
+    name: Gelasakis Group of Companies
+    category: employer
+    sector: maritime
+    base_url: https://apply.workable.com/gelasakis-group-of-companies/
   - source_id: seed-irida-labs
     name: IRIDA Labs
     category: employer

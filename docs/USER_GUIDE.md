@@ -6,6 +6,8 @@ Click **Search now** on Executive Overview or Source Onboarding to run a full-re
 
 Use Vacancy Explorer to filter Greece-based roles by sector, title, score and verification. The explorer, exports and executive report show active profile matches with a published date in the past 72 hours and recent direct verification or a current listing. Undated postings and historical records remain in the database. Remote roles qualify when the posting specifies Greece as the work base. The provisional score is the midpoint of the displayed interval. Use Application Tracker for private notes and status history.
 
+After collection, ECIA checks recent matches for the exact vacancy and its application mechanism on the employer or recruiter page. **Directly verified in this window** counts those checks that establish both. Indexed results remain indexed. `python -m app.cli verify --force --limit 30` repeats the direct checks ahead of schedule.
+
 The HELMEPA source contained only organisation membership records. Its review queue is archived and the source is disabled. Upgrading an existing local database with the installer or the CLI init command applies the revised source policy and reassesses the saved listings.
 
 Vacancy Explorer and reports also apply the profile relevance rules in `config/job_titles.yaml`. The table shows the reason for a match and separate links for the employer's job description and the application page when both are available. Source Coverage lists every registry entry and identifies names that need a verified careers URL or already have a separately configured feed.

@@ -1,12 +1,27 @@
 # Each entry is an individually reviewed, published jobs board.
 # ECIA validates the board via its supported public feed before enabling it.
 approved_boards:
+  seed-castor-ships:
+    board_url: https://apply.workable.com/castor-ships-s-dot-a/
+    evidence_url: https://apply.workable.com/castor-ships-s-dot-a/
   seed-deepsea:
     board_url: https://deepsea.recruitee.com/
     evidence_url: https://www.deepsea.ai/careers
+  seed-delian:
+    board_url: https://jobs.ashbyhq.com/delian
+    evidence_url: https://jobs.ashbyhq.com/delian
+  seed-elpedison-enerwave:
+    board_url: https://apply.workable.com/enerwave/
+    evidence_url: https://apply.workable.com/enerwave/
+  seed-gelasakis-group:
+    board_url: https://apply.workable.com/gelasakis-group-of-companies/
+    evidence_url: https://apply.workable.com/gelasakis-group-of-companies/
   seed-humani:
     board_url: https://apply.workable.com/human-intelligence/
     evidence_url: https://apply.workable.com/human-intelligence/
+  seed-rafarm:
+    board_url: https://apply.workable.com/rafarm/
+    evidence_url: https://apply.workable.com/rafarm/
   seed-viva-com:
     board_url: https://apply.workable.com/viva/
     evidence_url: https://www.viva.com/en-gr/about/careers

@@ -409,7 +409,7 @@ async def run_collection(
         release(engine, key, owner)
 
 
-async def reverify(engine: Engine, settings: Settings, limit: int = 20) -> int:
+async def reverify(engine: Engine, settings: Settings, limit: int = 30, *, force: bool = False) -> int:
     owner = uuid4().hex
     key = "collection"
     if not acquire(engine, key, owner):
@@ -427,11 +427,18 @@ async def reverify(engine: Engine, settings: Settings, limit: int = 20) -> int:
                     Vacancy.eligibility == GREECE_BASED,
                     Vacancy.published_at.between(now - timedelta(days=RECENT_VACANCY_DAYS), now),
                     profile_match_filter(),
-                    or_(Vacancy.last_verified.is_(None), Vacancy.last_verified <= cutoff),
                 )
                 .order_by(Vacancy.previously_reported.desc(), Vacancy.match_score.desc().nulls_last())
                 .limit(limit)
             )
+            if not force:
+                query = query.where(
+                    or_(
+                        Vacancy.last_verified.is_(None),
+                        Vacancy.last_verified <= cutoff,
+                        Vacancy.updated_at > Vacancy.last_verified,
+                    )
+                )
             tasks = [
                 (vacancy, source_spec(session, source))
                 for vacancy in session.scalars(query)

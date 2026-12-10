@@ -1,5 +1,13 @@
 # ECIA implementation status
 
+## Direct vacancy verification and public feed expansion on 10 December 2026
+
+The verifier now retains verified status when a recruiter page confirms the vacancy identity and a job-specific application mechanism. Recruiter pages with vacancy evidence alone remain recruiter-listed, and indexed sources remain indexed. Collection triggers verification of recent matches that are new, changed or due for another check. A forced live pass checked 21 shortlist entries and directly verified ten. The public Workable pages that returned a JavaScript shell and vacancy metadata remained listed unless the application mechanism could be established.
+
+Four public boards passed live validation and completed daily collection. Enerwave returned 25 Greece-based vacancies, Gelasakis Group 16, RAFARM 12 and Castor Ships three. Fraport Greece was already covered by its existing feed. Delian's Ashby API could not be collected because the robots policy request returned HTTP 401. The onboarding queue records that outcome. All 142 tests passed, along with Ruff, mypy and the Alembic schema check.
+
+Full search 29 completed 60 of 63 configured sources. Jobfind was partial, and two sources remained access-restricted. Coverage was 4.78% of 1,256 registered entries. The run added 61 distinct Greece-based vacancy records, including 56 from the four new feeds. The dashboard showed 23 active matches in the rolling 72-hour window, including ten directly verified. The recorded AI cost was zero.
+
 ## Maritime safety and compliance matching on 10 December 2026
 
 CareerNet and Marine CareerNet had both collected advertisement 76957 for Deputy DPA / CSO in Athens. The title filter missed the abbreviations. The matching rules now recognise the paired DPA and CSO title and Company Security Officer when the advert supplies maritime evidence. Designated Person Ashore also matches by its full title. Published date and Greece eligibility rules still apply. The live dashboard showed the rescored listing once. All 139 tests passed, along with lint, type, and schema checks.

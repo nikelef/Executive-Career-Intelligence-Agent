@@ -1,4 +1,5 @@
 import json
+from datetime import timedelta
 
 import httpx
 import pytest
@@ -9,7 +10,9 @@ from agents.providers import HTTPProvider, ProviderUnavailable
 from agents.service import analyse
 from app.config import Settings
 from app.db import utcnow
+from app.models import Observation
 from app.profile import Profile, save_profile
+from app.registry import save_source
 from app.vacancies import ingest
 from collectors.base_collector import Posting
 
@@ -106,7 +109,7 @@ def test_api_health_auth_and_csrf(engine, monkeypatch, session, source):
     monkeypatch.setattr(main, "engine", engine)
     token = "a-private-authentication-token-of-test-length"
     monkeypatch.setattr(main, "settings", Settings(environment="production", auth_token=token))
-    ingest(
+    relevant, _ = ingest(
         session,
         Posting(
             company="Example",
@@ -115,6 +118,30 @@ def test_api_health_auth_and_csrf(engine, monkeypatch, session, source):
             application_url="https://example.com/job/1/apply",
             location="Athens",
             published_at=utcnow(),
+        ),
+        source,
+        {},
+    )
+    assert relevant is not None
+    second_board = source.model_copy(update={"source_id": "other-board"})
+    save_source(session, second_board)
+    session.add(
+        Observation(
+            vacancy_id=relevant.id,
+            source_id=second_board.source_id,
+            identity="other-listing",
+            payload_hash="fixture-payload",
+            evidence={},
+        )
+    )
+    ingest(
+        session,
+        Posting(
+            company="Older Example",
+            title="Engineering Director",
+            url="https://example.com/job/old",
+            location="Athens",
+            published_at=utcnow() - timedelta(days=4),
         ),
         source,
         {},
@@ -153,6 +180,11 @@ def test_api_health_auth_and_csrf(engine, monkeypatch, session, source):
         assert records[0]["company"] == "Example"
         assert records[0]["job_description_url"] == "https://example.com/job/1"
         assert records[0]["application_url"] == "https://example.com/job/1/apply"
+        matches = client.get("/api/onboarding/matches", auth=auth).json()
+        assert [row["position"] for row in matches] == ["Technical Director"]
+        assert matches[0]["job_description_url"] == "https://example.com/job/1"
+        assert matches[0]["application_url"] == "https://example.com/job/1/apply"
+        assert set(matches[0]["source_ids"]) == {source.source_id, second_board.source_id}
         assert "Senior Accountant" not in client.get("/api/exports/vacancies/csv", auth=auth).text
         assert (
             client.post(
@@ -164,7 +196,7 @@ def test_api_health_auth_and_csrf(engine, monkeypatch, session, source):
             client.post("/api/runs", auth=auth, json={"source_id": source.source_id}).status_code == 202
         )
         queued = client.post("/api/search", auth=auth).json()
-        assert queued["selected"] == 1
+        assert queued["selected"] == 2
         assert client.post("/api/search", auth=auth).json()["run_id"] == queued["run_id"]
         unscoped = client.post("/api/runs", auth=auth, json={}).json()
         by_id = {run["id"]: run for run in client.get("/api/runs", auth=auth).json()}

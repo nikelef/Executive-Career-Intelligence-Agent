@@ -1,5 +1,9 @@
 # ECIA implementation status
 
+## Matching jobs in Source Onboarding on 10 December 2026
+
+Source Onboarding opens with unique active Greece-based profile matches posted in the past 72 hours. The table shows the exact vacancy title and separate description and application links. Full registry retains source review and shows related matches for the selected source or its shared feed. The live Streamlit check confirmed 20 current matches and all 1,254 registry entries in the alternate view. All 132 tests passed, along with lint, type, and schema checks.
+
 ## Persistent full-register onboarding on 10 December 2026
 
 Every manual or scheduled full search now reviews all 1,254 registered entries. The database persists each entry's next action, scope, approved destinations, retries and evidence. Source Onboarding shows all entries and records review decisions. The worker inspects approved websites awaiting a careers link, validates reviewed public feeds and collects newly enabled sources in the same run. The report counts website checks and feed validations separately from completed vacancy collections.

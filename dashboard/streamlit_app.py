@@ -375,6 +375,16 @@ def source_coverage():
 
 def source_onboarding():
     rows = get("/onboarding")
+    jobs = get("/onboarding/matches")
+    names = {row["id"]: row["name"] for row in rows}
+    jobs_by_source: dict[str, list[dict]] = {}
+    for job in jobs:
+        job.pop("id")
+        source_ids = job.pop("source_ids")
+        primary_source = job.pop("source_id")
+        job["source"] = names.get(primary_source, primary_source)
+        for observed in source_ids:
+            jobs_by_source.setdefault(observed, []).append(job)
     enabled_states = ("daily_operational", "daily_configured", "daily_partial", "access_restricted")
     a, b, c = st.columns(3)
     a.metric("Registry entries reviewed", sum(bool(row["reviewed_utc"]) for row in rows))
@@ -386,10 +396,17 @@ def source_onboarding():
     st.caption(
         "A full search reviews the register and checks approved websites and feeds before collecting vacancies."
     )
-    st.caption("Status and check history show progress for each organisation.")
     if st.button("Search now", type="primary"):
         run = request("POST", "/search")
         st.success(f"Search {run['run_id']} requested.")
+    view = st.radio("View", ("Matching jobs", "Full registry"), horizontal=True)
+    if view == "Matching jobs":
+        st.caption("Active Greece-based profile matches posted in the past 72 hours.")
+        if jobs:
+            table(jobs, key="onboarding-matches")
+        else:
+            st.info("No active Greece-based profile matches were posted in the past 72 hours.")
+        return
     left, right = st.columns(2)
     term = left.text_input("Find a registry entry").casefold()
     state = right.selectbox(
@@ -411,6 +428,12 @@ def source_onboarding():
         return
     selected = choices[source_id]
     st.caption(selected["next_action"])
+    st.subheader("Matching jobs from this source")
+    related = jobs_by_source.get(selected["shared_source"] or source_id, [])
+    if related:
+        table(related, key="onboarding-source-matches")
+    else:
+        st.info("No active Greece-based profile matches from this source in the past 72 hours.")
     details = get(f"/onboarding/{source_id}")
     table(details["history"], key="onboarding-history")
     if selected["status"] in enabled_states:

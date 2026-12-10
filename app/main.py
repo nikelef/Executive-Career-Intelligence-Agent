@@ -7,12 +7,12 @@ from fastapi import Depends, FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, Response
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select, text
+from sqlalchemy import and_, func, select, text
 from sqlalchemy.orm import Session
 
 from agents.local_evidence import evidence_rows
-from app.config import VACANCY_SCOPE_HEADER, Settings, SourceSpec
-from app.db import engine_for
+from app.config import RECENT_VACANCY_DAYS, VACANCY_SCOPE_HEADER, Settings, SourceSpec
+from app.db import engine_for, utcnow
 from app.intelligence import validate_employer
 from app.mail import MAX_MESSAGE
 from app.models import (
@@ -24,6 +24,7 @@ from app.models import (
     Execution,
     Intelligence,
     Match,
+    Observation,
     OnboardingAttempt,
     RecruiterPlatform,
     SearchRun,
@@ -217,6 +218,38 @@ def onboarding_queue(session: DB):
             .order_by(Source.priority.desc(), Source.name, Source.id)
         )
     ]
+
+
+@api.get("/api/onboarding/matches", dependencies=protected)
+def onboarding_matches(session: DB):
+    cutoff = utcnow() - timedelta(days=RECENT_VACANCY_DAYS)
+    query = (
+        vacancy_query()
+        .add_columns(Observation.source_id)
+        .outerjoin(
+            Observation,
+            and_(Observation.vacancy_id == Vacancy.id, Observation.last_seen >= cutoff),
+        )
+    )
+    jobs = {}
+    for vacancy, match, observed_source in session.execute(query):
+        if vacancy.id not in jobs:
+            record = serialized_vacancy(vacancy, match)
+            jobs[vacancy.id] = {
+                "id": vacancy.id,
+                "company": record["company"],
+                "position": record["position"],
+                "job_description_url": record["job_description_url"],
+                "application_url": record["application_url"],
+                "location": record["location"],
+                "publication_date": record["publication_date"],
+                "verification": record["verification"],
+                "source_id": vacancy.source_id,
+                "source_ids": {vacancy.source_id},
+            }
+        if observed_source:
+            jobs[vacancy.id]["source_ids"].add(observed_source)
+    return list(jobs.values())
 
 
 @api.get("/api/onboarding/{source_id}", dependencies=protected)

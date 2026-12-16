@@ -9,9 +9,11 @@ from bs4 import BeautifulSoup
 
 from app.config import Settings, SourceSpec
 from app.ranking import GREECE_BASED, geography
+from app.registry import registry_specs
 from app.vacancies import canonical
 from collectors import http as safe_http
 from collectors.ats import parse_posting, personio_postings
+from collectors.base_collector import Collected
 from collectors.http import CollectionError, PublicHTTP, retry_delay
 from collectors.parsing import structured
 from collectors.registry import ADAPTERS
@@ -23,6 +25,118 @@ def test_greek_relative_posting_date_uses_publisher_day():
     options = {"publication_selector": ".posted", "publication_relative_greek": True}
     assert listing_date(tag, options) is None
     assert listing_date(tag, options, "Thu, 10 Dec 2026 22:30:00 GMT") == datetime(2026, 12, 8, 22)
+
+
+def test_day_month_badge_uses_local_publisher_day_across_new_year():
+    tag = BeautifulSoup('<span class="badge">31/12</span>', "lxml")
+    options = {"publication_selector": ".badge", "publication_day_month": True}
+    assert listing_date(tag, options, "Thu, 31 Dec 2026 22:30:00 GMT") == datetime(2026, 12, 30, 22)
+    tag.span.string = "01/01"
+    assert listing_date(tag, options, "Thu, 31 Dec 2026 22:30:00 GMT") == datetime(2026, 12, 31, 22)
+
+
+@pytest.fixture(scope="module")
+def reviewed_boards():
+    return {s.source_id: s for s in registry_specs()[0]}
+
+
+def parse_board(source, html):
+    response = httpx.Response(200, text=html, request=httpx.Request("GET", source.career_url))
+    result = Collected()
+    ADAPTERS["html"].parse(response, source, result, 0)
+    return result
+
+
+def test_marine_account_checks_selected_filters_and_card_company(reviewed_boards):
+    source = reviewed_boards["seed-seamar"]
+    filters = '<div class="clear-filters"><p class="list-group-item-text">Seamar Management SA</p></div>'
+    card = """
+        <h2 class="list-body-title">JOB</h2>
+        <article class="col-xs-12"><header>
+        <a href="/job/123/example"><h2 class="aggelia-title">Director</h2></a></header>
+        <ul class="info-list"><li class="visible-xs"><strong>Seamar Management  SA</strong></li>
+        <li><strong>Piraeus</strong></li></ul></article>"""
+    empty = '<section class="list-body"><div class="alert-warning">No jobs found with the selected search filters!</div></section>'
+    assert not parse_board(source, filters + empty).postings
+    result = parse_board(source, filters * 2 + card)
+    assert len(result.postings) == 1
+    assert result.postings[0].location == "Piraeus"
+    for html in (empty, card, filters + filters.replace("Seamar", "Other") + empty):
+        with pytest.raises(ValueError, match="filter"):
+            parse_board(source, html)
+    with pytest.raises(ValueError, match="advertisement does not match"):
+        parse_board(source, filters + card.replace("Seamar", "Other"))
+    with pytest.raises(ValueError, match="count does not match"):
+        parse_board(source, filters + card.replace("JOB", "2 JOBS"))
+
+
+def test_indexed_employer_requires_complete_matching_page(reviewed_boards):
+    source = reviewed_boards["seed-piraeus-port-authority"]
+    page = """
+        <h1>Jobs at OlpMigration</h1><p><strong>1 job</strong> open</p>
+        <li class="item job"><h3><a href="/job/olp-gr-example">Director</a></h3>
+        <div class="co">OlpMigration</div>
+        <div class="meta"><span>Piraeus, Greece</span><span>3 weeks ago</span></div></li>"""
+    result = parse_board(source, page)
+    assert result.postings[0].company == "Piraeus Port Authority"
+    assert result.postings[0].published_at is None
+    for change in (page.replace("1 job", "2 jobs"), page.replace("OlpMigration", "Other", 1)):
+        with pytest.raises(ValueError, match="Employer index"):
+            parse_board(source, change)
+
+
+@pytest.mark.parametrize("problem", [None, "wrong_company", "missing_board", "duplicate_board"])
+async def test_cenergy_requires_both_subsidiaries_and_preserves_employers(
+    reviewed_boards, no_dns, problem
+):
+    source = reviewed_boards["seed-cenergy"].model_copy(update={"rate_limit": 10})
+    seen = []
+
+    def handler(request):
+        if request.url.path == "/robots.txt":
+            return httpx.Response(404)
+        tenant = request.url.path.split("/")[1]
+        seen.append(tenant)
+        company = "CABLEL SA"
+        if tenant == "CorinthPipeworks":
+            if problem == "missing_board":
+                return httpx.Response(403)
+            if problem == "duplicate_board":
+                return httpx.Response(302, headers={"Location": source.career_url})
+            company = "" if problem == "wrong_company" else "CORINTH PIPEWORKS SA"
+        return httpx.Response(
+            200,
+            text=f"""
+                <table><tr class="data-row"><td><a class="jobTitle-link"
+                href="/{tenant}/job/Director/123/">Director</a></td>
+                <td class="colFacility"><span class="jobFacility">{company}</span></td>
+                <td class="colLocation"><span class="jobLocation">Athens, GR</span></td></tr></table>""",
+        )
+
+    async with PublicHTTP(Settings(http_retries=1), transport=httpx.MockTransport(handler)) as client:
+        result = await ADAPTERS["html"].collect(client, source)
+    assert seen[:2] == ["HellenicCables", "CorinthPipeworks"]
+    if problem:
+        assert result.rejected or result.partial_reason
+        assert [p.company for p in result.postings] == ["CABLEL SA"]
+    else:
+        assert [p.company for p in result.postings] == ["CABLEL SA", "Corinth Pipeworks"]
+        assert len(result.listing_pages) == 2 and result.pages == 2
+        assert result.rejected == 0 and not result.partial_reason
+
+
+def test_maran_board_excludes_officer_intake_and_preserves_individual_roles(reviewed_boards):
+    source = reviewed_boards["seed-maran-dry"]
+    page = """
+        <table><tr class="data-row"><td><a class="jobTitle-link"
+        href="/MaranDryManagement/job/Maran-Dry-Management/518158502/">Maran Dry Management</a></td></tr>
+        <tr class="data-row"><td><a class="jobTitle-link"
+        href="/MaranDryManagement/job/Fleet-Director/10/">Fleet Director</a></td></tr></table>"""
+    result = parse_board(source, page)
+    assert result.skipped == 1
+    assert [job.title for job in result.postings] == ["Fleet Director"]
+    with pytest.raises(ValueError, match="No structured postings"):
+        parse_board(source, "<p>Submit your CV here</p>")
 
 
 def test_greek_publisher_date_with_local_time_is_stored_in_utc():
@@ -43,6 +157,19 @@ def test_date_only_closing_deadline_includes_the_final_local_day():
         "closing_timezone": "Europe/Athens",
     }
     assert listing_date(tag, options, field="closing") == datetime(2026, 10, 31, 21, 59, 59, 999999)
+
+
+@pytest.mark.parametrize("month", ["Νοέμβριος", "Νοεμβρίου"])
+def test_listing_date_reads_published_greek_month_name(month):
+    tag = BeautifulSoup(f'<time datetime="09 {month} 2026">09 {month} 2026</time>', "lxml")
+    assert listing_date(
+        tag,
+        {
+            "publication_selector": "time",
+            "publication_format": "%d/%m/%Y",
+            "publication_greek_month": True,
+        },
+    ) == datetime(2026, 11, 9)
 
 
 def test_public_sap_tile_segments_validate_indices_and_expected_count():
@@ -91,7 +218,120 @@ def no_dns(monkeypatch):
     monkeypatch.setattr(safe_http, "public_address", address)
 
 
-async def test_reviewed_job_card_enriches_from_its_own_structured_detail(policy, no_dns):
+@pytest.mark.parametrize("second_page", [2, 1])
+async def test_facetwp_checks_the_server_page_before_marking_complete(no_dns, second_page):
+    source = SourceSpec(
+        source_id="fixture-recruiter",
+        name="Fixture recruiter",
+        adapter="html",
+        access_policy="approved_public",
+        career_url="https://jobs.example.com/jobs/",
+        allowed_hosts=["jobs.example.com"],
+        rate_limit=10,
+        options={
+            "employer": "Fixture recruiter",
+            "entry_selector": "article",
+            "link_selector": "a",
+            "location_selector": "span",
+            "facetwp_pagination": True,
+        },
+    )
+
+    def handler(request):
+        if request.url.path == "/robots.txt":
+            return httpx.Response(200, text="User-agent: *\nAllow: /")
+        page = second_page if request.url.params.get("_paged") == "2" else 1
+        pager = {"page": page, "per_page": 1, "total_rows": 2, "total_pages": 2}
+        state = {"prefix": "_", "preload_data": {"settings": {"pager": pager}}}
+        return httpx.Response(
+            200,
+            text=f'<article><a href="/job/{page}">Role {page}</a><span>Athens</span></article>'
+            f"<script>window.FWP_JSON = {json.dumps(state)};</script>",
+        )
+
+    async with PublicHTTP(Settings(http_retries=1), transport=httpx.MockTransport(handler)) as client:
+        result = await ADAPTERS["html"].collect(client, source)
+    assert result.pages == 2
+    assert bool(result.partial_reason) == (second_page == 1)
+
+
+@pytest.mark.parametrize("response_kind", ["empty", "wrong_total", "lost_filter"])
+async def test_recruiter_search_requires_the_reviewed_filter_and_result_count(no_dns, response_kind):
+    source = SourceSpec(
+        source_id="fixture-recruiter",
+        name="Fixture recruiter",
+        adapter="html",
+        access_policy="approved_public",
+        career_url="https://jobs.example.com/jobs/?location=Greece",
+        allowed_hosts=["jobs.example.com"],
+        rate_limit=10,
+        options={
+            "employer": "Fixture recruiter",
+            "entry_selector": "article",
+            "empty_selector": "p.empty",
+            "listing_total_selector": "p.total",
+            "listing_total_pattern": r"Found ([0-9]+) jobs",
+            "preserve_listing_scope": True,
+        },
+    )
+
+    def handler(request):
+        if request.url.path == "/robots.txt":
+            return httpx.Response(200, text="User-agent: *\nAllow: /")
+        if response_kind == "lost_filter" and request.url.query:
+            return httpx.Response(302, headers={"Location": "/jobs/"})
+        count = int(response_kind == "wrong_total")
+        return httpx.Response(
+            200, text=f'<p class="total">Found {count} jobs</p><p class="empty">No results</p>'
+        )
+
+    async with PublicHTTP(Settings(http_retries=1), transport=httpx.MockTransport(handler)) as client:
+        adapter = ADAPTERS["html"]
+        if response_kind == "empty":
+            assert not (await adapter.collect(client, source)).postings
+        else:
+            with pytest.raises(CollectionError) as error:
+                await adapter.collect(client, source)
+            assert error.value.outcome == "parser_failure"
+
+
+async def test_public_transport_preserves_non_ascii_response_headers(policy, no_dns):
+    def handler(request):
+        if request.url.path == "/robots.txt":
+            return httpx.Response(404)
+        return httpx.Response(
+            200, headers=[(b"x-publisher-label", "Career’s page".encode())], text="Vacancies"
+        )
+
+    async with PublicHTTP(Settings(http_retries=1), transport=httpx.MockTransport(handler)) as client:
+        response = await client.get(policy.career_url, policy)
+
+    assert response.text == "Vacancies"
+    assert response.headers["x-publisher-label"] == "Career’s page"
+
+
+async def test_verification_interstitial_does_not_count_as_an_empty_board(policy, no_dns):
+    def handler(request):
+        if request.url.path == "/robots.txt":
+            return httpx.Response(404)
+        return httpx.Response(
+            200,
+            text="<title>One moment, please...</title>Please wait while your request is being verified",
+        )
+
+    async with PublicHTTP(Settings(http_retries=1), transport=httpx.MockTransport(handler)) as client:
+        with pytest.raises(CollectionError) as exc:
+            await client.get(policy.career_url, policy)
+    assert exc.value.outcome == "temporarily_unavailable"
+
+
+@pytest.mark.parametrize(
+    ("title", "has_structured_detail"),
+    [("Project Director", True), ("Project Direc…", True), ("Project Director", False)],
+)
+async def test_reviewed_job_card_enriches_from_its_own_detail(
+    policy, no_dns, title, has_structured_detail
+):
     source = policy.model_copy(
         update={
             "adapter": "html",
@@ -99,9 +339,13 @@ async def test_reviewed_job_card_enriches_from_its_own_structured_detail(policy,
                 "employer": "Job publisher",
                 "entry_selector": "article",
                 "link_selector": "a",
+                "title_selector": "h2",
+                "title_by_path": {"/job/removed": "Removed vacancy"},
                 "location_selector": "span.city",
                 "publication_selector": "time",
                 "detail_structured": True,
+                "detail_fallback_title_selector": "h1",
+                "detail_fallback_description_selector": ".description",
             },
         }
     )
@@ -118,23 +362,118 @@ async def test_reviewed_job_card_enriches_from_its_own_structured_detail(policy,
         if request.url.path == "/robots.txt":
             return httpx.Response(404)
         if request.url.path == "/job/1":
+            if not has_structured_detail:
+                return httpx.Response(
+                    200,
+                    text='<h1>Project Director</h1><p class="description">Set the programme budget.</p>',
+                )
             return httpx.Response(
                 200, text=f'<script type="application/ld+json">{json.dumps(evidence)}</script>'
             )
+        if request.url.path == "/job/removed":
+            return httpx.Response(404)
         return httpx.Response(
             200,
-            text='<article><a href="/job/1">Project Director</a><span class="city">Athens</span>'
-            '<time datetime="2026-12-10">10 December</time></article>',
+            text=f'<article><h2>{title}</h2><a href="/job/1">Read more</a>'
+            '<span class="city">Athens</span>'
+            '<time datetime="2026-12-10">10 December</time></article>'
+            '<article><a href="/job/removed">Read more</a></article>',
         )
 
     async with PublicHTTP(Settings(http_retries=1), transport=httpx.MockTransport(handler)) as client:
         result = await ADAPTERS["html"].collect(client, source)
     assert result.partial_reason is None
+    assert result.unavailable_details == 1
+    assert len(result.postings) == 1
     job = result.postings[0]
-    assert job.company == "Engineering firm"
+    assert job.title == "Project Director"
+    assert job.company == ("Engineering firm" if has_structured_detail else "Job publisher")
     assert job.description.startswith("Set the programme budget")
-    assert job.evidence["job_posting"] == evidence
+    assert job.evidence.get("job_posting") == (evidence if has_structured_detail else None)
     assert job.published_at == datetime(2026, 12, 10)
+
+
+async def test_old_listing_badge_skips_card_and_preserves_recent_detail(policy, no_dns):
+    source = policy.model_copy(
+        update={
+            "adapter": "html",
+            "options": {
+                "employer": "Job publisher",
+                "entry_selector": "article",
+                "link_selector": "a",
+                "detail_description_selector": ".description",
+                "entry_skip_selector": 'span.age:-soup-contains-own("μήνες")',
+            },
+        }
+    )
+
+    def handler(request):
+        if request.url.path == "/robots.txt":
+            return httpx.Response(404)
+        if request.url.path == "/job/recent":
+            return httpx.Response(200, text='<p class="description">Lead the team.</p>')
+        assert request.url.path != "/job/old"
+        return httpx.Response(
+            200,
+            text='<article><a href="/job/recent">Programme Lead</a><span class="age">πριν 1 μήνα</span></article>'
+            '<article><a href="/job/old">Project Lead</a><span class="age">πριν 2 μήνες</span></article>',
+        )
+
+    async with PublicHTTP(Settings(http_retries=1), transport=httpx.MockTransport(handler)) as client:
+        result = await ADAPTERS["html"].collect(client, source)
+    assert result.partial_reason is None
+    assert result.skipped == 1
+    (recent,) = result.postings
+    assert recent.description == "Lead the team."
+
+
+@pytest.mark.parametrize(
+    "total, partial", [(1, None), (2, "The public page contains 1 of 2 Phenom results")]
+)
+async def test_public_phenom_jobs_use_embedded_dates_and_result_count(policy, no_dns, total, partial):
+    source = policy.model_copy(
+        update={
+            "adapter": "html",
+            "options": {
+                "employer": "Example",
+                "phenom_job_url_prefix": "/gb/en/job/",
+                "detail_structured": True,
+                "prefer_listing_publication": True,
+            },
+        }
+    )
+    job = {
+        "jobId": "123",
+        "title": "Technical Programme Manager",
+        "country": "Greece",
+        "location": "Athens, Greece",
+        "postedDate": "2026-12-10T09:30:00.000+0200",
+    }
+    content = {"eagerLoadRefineSearch": {"status": 200, "totalHits": total, "data": {"jobs": [job]}}}
+    detail = {
+        "@type": "JobPosting",
+        "title": job["title"],
+        "description": "Lead the engineering programme.",
+        "datePosted": "2026-12-11",
+    }
+
+    def handler(request):
+        if request.url.path == "/robots.txt":
+            return httpx.Response(404)
+        if request.url.path == "/gb/en/job/123":
+            return httpx.Response(
+                200, text=f'<script type="application/ld+json">{json.dumps(detail)}</script>'
+            )
+        return httpx.Response(200, text=f"<script>phApp.ddo = {json.dumps(content)};</script>")
+
+    async with PublicHTTP(Settings(http_retries=1), transport=httpx.MockTransport(handler)) as client:
+        result = await ADAPTERS["html"].collect(client, source)
+    assert result.partial_reason == partial
+    (posting,) = result.postings
+    assert posting.url.endswith("/gb/en/job/123")
+    assert posting.location == "Athens, Greece"
+    assert posting.published_at == datetime(2026, 12, 10, 7, 30)
+    assert posting.description == detail["description"]
 
 
 async def test_invalid_selector_reports_a_source_parser_failure(policy, no_dns):
@@ -151,6 +490,35 @@ async def test_invalid_selector_reports_a_source_parser_failure(policy, no_dns):
         with pytest.raises(CollectionError) as error:
             await ADAPTERS["html"].collect(client, source)
     assert error.value.outcome == "parser_failure"
+
+
+async def test_job_title_from_card_text_excludes_the_description_link_label(policy, no_dns):
+    source = policy.model_copy(
+        update={
+            "adapter": "html",
+            "options": {
+                "employer": "Example",
+                "entry_selector": "li",
+                "link_selector": "a",
+                "title_from_entry_text": True,
+            },
+        }
+    )
+
+    def handler(request):
+        if request.url.path == "/robots.txt":
+            return httpx.Response(404)
+        return httpx.Response(
+            200, text='<ul><li>Technical Manager · <a href="/job/1">Job Description</a></li></ul>'
+        )
+
+    async with PublicHTTP(Settings(http_retries=1), transport=httpx.MockTransport(handler)) as client:
+        result = await ADAPTERS["html"].collect(client, source)
+
+    assert result.partial_reason is None
+    assert [(posting.title, posting.url) for posting in result.postings] == [
+        ("Technical Manager", "https://jobs.example.com/job/1")
+    ]
 
 
 async def test_multiple_public_categories_keep_partial_failures_and_unique_vacancies(policy, no_dns):
@@ -230,7 +598,60 @@ async def test_teamtailor_follows_public_load_more_link(policy, no_dns):
     ]
 
 
-async def test_inline_descriptions_have_distinct_links_and_separate_applications(policy, no_dns):
+async def test_shore_board_after_closed_preamble_requires_explicit_evidence(no_dns):
+    source = next(s for s in registry_specs()[0] if s.source_id == "seed-marine-trust")
+    preamble = "<html><body><textarea></textarea></body></html>"
+    body = (
+        '<div class="wpb_wrapper"><p>At this moment there are no&nbsp;vacancies, '
+        "but please make sure to check this page regularly.</p></div>"
+    )
+
+    def handler(request):
+        if request.url.path == "/robots.txt":
+            return httpx.Response(404)
+        return httpx.Response(200, text=preamble + "<html><body>" + body + "</body></html>")
+
+    async with PublicHTTP(Settings(http_retries=1), transport=httpx.MockTransport(handler)) as client:
+        result = await ADAPTERS["html"].collect(client, source)
+        assert not result.postings and not result.partial_reason and not result.rejected
+        body = "<p>Submit your CV</p>"
+        with pytest.raises(CollectionError, match="explicit empty-state evidence"):
+            await ADAPTERS["html"].collect(client, source)
+        body = (
+            '<script type="application/ld+json">'
+            '{"@type":"JobPosting","title":"Fleet Technical Director","url":"/job/1"}'
+            "</script>"
+        )
+        result = await ADAPTERS["html"].collect(client, source)
+        assert [p.title for p in result.postings] == ["Fleet Technical Director"]
+
+
+async def test_shore_rows_do_not_reuse_an_unrelated_application_link(no_dns):
+    source = next(s for s in registry_specs()[0] if s.source_id == "seacon-shore-careers")
+    rows = "".join(
+        f'<div class="e-con"><div class="e-con"><h2>{title}</h2></div>'
+        '<div class="e-con"><h2>On Site</h2></div><div class="e-con">'
+        '<h2>Athens</h2><a href="/tp-career/accounts/">Apply Now</a></div></div>'
+        for title in ("Marine Superintendent", "Projects Engineer")
+    )
+
+    def handler(request):
+        if request.url.path == "/robots.txt":
+            return httpx.Response(404)
+        return httpx.Response(200, text=f'<div class="elementor-element-9848cf3">{rows}</div>')
+
+    async with PublicHTTP(Settings(http_retries=1), transport=httpx.MockTransport(handler)) as client:
+        result = await ADAPTERS["html"].collect(client, source)
+    assert len({canonical(p.url) for p in result.postings}) == 2
+    for posting in result.postings:
+        assert posting.location == "Athens" and posting.published_at is None
+        assert not posting.application_url and "accounts" not in posting.url
+
+
+@pytest.mark.parametrize("separate_applications", [True, False])
+async def test_inline_descriptions_have_distinct_links_and_separate_applications(
+    policy, no_dns, separate_applications
+):
     source = policy.model_copy(
         update={
             "adapter": "html",
@@ -238,7 +659,7 @@ async def test_inline_descriptions_have_distinct_links_and_separate_applications
                 "employer": "Maritime recruitment agency",
                 "entry_selector": "article",
                 "title_selector": "h2",
-                "link_selector": "a",
+                **({"link_selector": "a"} if separate_applications else {}),
                 "description_selector": "p",
                 "inline_descriptions": True,
             },
@@ -248,19 +669,23 @@ async def test_inline_descriptions_have_distinct_links_and_separate_applications
     def handler(request):
         if request.url.path == "/robots.txt":
             return httpx.Response(404)
+        dry_link = '<a href="/apply?job=dry">Apply</a>' if separate_applications else ""
+        engineering_link = '<a href="/apply?job=engineering">Apply</a>' if separate_applications else ""
         return httpx.Response(
             200,
-            text="<article><h2>Fleet Technical Director</h2><p>Lead a dry fleet.</p>"
-            '<a href="/apply?job=dry">Apply</a></article>'
-            "<article><h2>Engineering Director</h2><p>Lead an engineering team.</p>"
-            '<a href="/apply?job=engineering">Apply</a></article>',
+            text=(
+                f"<article><h2>Fleet Technical Director</h2><p>Lead a dry fleet.</p>{dry_link}</article>"
+                f"<article><h2>Engineering Director</h2><p>Lead an engineering team.</p>{engineering_link}</article>"
+            ),
         )
 
     async with PublicHTTP(Settings(http_retries=1), transport=httpx.MockTransport(handler)) as client:
         result = await ADAPTERS["html"].collect(client, source)
     first, second = result.postings
     assert first.description == "Lead a dry fleet."
-    assert first.application_url == "https://jobs.example.com/apply?job=dry"
+    assert first.application_url == (
+        "https://jobs.example.com/apply?job=dry" if separate_applications else None
+    )
     assert first.published_at is None
     assert canonical(first.url) != canonical(second.url)
 
@@ -510,7 +935,8 @@ async def test_lever_pagination_and_gzip(policy, no_dns):
     assert records.pages == 2
 
 
-async def test_retry_after_and_invalid_rows(policy, no_dns):
+@pytest.mark.parametrize("retry_status", [408, 429])
+async def test_retry_after_and_invalid_rows(policy, no_dns, retry_status):
     hits = 0
 
     def handler(request):
@@ -519,7 +945,7 @@ async def test_retry_after_and_invalid_rows(policy, no_dns):
             return httpx.Response(404)
         hits += 1
         if hits == 1:
-            return httpx.Response(429, headers={"Retry-After": "0"})
+            return httpx.Response(retry_status, headers={"Retry-After": "0"})
         if hits == 2:
             return httpx.Response(200, json=[{"id": "missing-fields"}])
         return httpx.Response(200, json=[])
@@ -668,13 +1094,18 @@ async def test_malformed_html_and_missing_fields(policy, no_dns):
     assert decoded == [] and rejected == 1
 
 
-async def test_smartcv_listing_keeps_work_location_and_leaves_publication_unknown(policy, no_dns):
-    html = """<div class="card-body pt-0">
+@pytest.mark.parametrize(
+    "intake_title", ["Submit your CV for future openings", "Express your interest", "Join us"]
+)
+async def test_smartcv_listing_keeps_work_location_and_leaves_publication_unknown(
+    policy, no_dns, intake_title
+):
+    html = f"""<div class="card-body pt-0">
       <div class="mb-3"><a href="/sample/job/123"><h3>Project Manager</h3></a>
         <div>Neo Psychiko, Attiki, Greece | Programme Management</div></div>
       <div class="mb-3"><a href="/sample/job/124"><h3>Technical Director</h3></a>
         <div>Wetzlar, Germany | Engineering</div></div>
-      <div class="mb-3"><a href="/sample/job/pool"><h3>Submit your CV for future openings</h3></a>
+      <div class="mb-3"><a href="/sample/job/pool"><h3>{intake_title}</h3></a>
         <div>Athens, Greece</div></div>
     </div>"""
     spec = policy.model_copy(
@@ -703,6 +1134,42 @@ async def test_smartcv_listing_keeps_work_location_and_leaves_publication_unknow
     assert [geography(job)[0] for job in result.postings] == [GREECE_BASED, "relocation_required"]
 
 
+async def test_teamtailor_rss_preserves_each_published_work_location(policy, no_dns):
+    source = policy.model_copy(
+        update={"adapter": "teamtailor", "options": {"employer": "Fixture employer"}}
+    )
+    xml = """
+        <rss version="2.0" xmlns:tt="https://teamtailor.com/locations">
+          <channel>
+            <title>Employer vacancies</title>
+            <link>https://jobs.example.com/</link>
+            <description>Current openings</description>
+            <item>
+              <title>Technical Director</title>
+              <link>https://jobs.example.com/job/1</link>
+              <tt:locations>
+                <tt:location><tt:city>Athens</tt:city><tt:country>Greece</tt:country></tt:location>
+                <tt:location><tt:city>London</tt:city><tt:country>United Kingdom</tt:country></tt:location>
+              </tt:locations>
+            </item>
+          </channel>
+        </rss>
+    """
+
+    def handler(request):
+        if request.url.path == "/robots.txt":
+            return httpx.Response(404)
+        return httpx.Response(200, text=xml)
+
+    async with PublicHTTP(Settings(http_retries=1), transport=httpx.MockTransport(handler)) as client:
+        result = await ADAPTERS["teamtailor"].collect(client, source)
+    assert result.partial_reason is None
+    assert len(result.postings) == 1
+    posting = result.postings[0]
+    assert posting.location == "Athens, Greece or London, United Kingdom"
+    assert posting.country is None
+
+
 def test_personio_and_teamtailor(policy):
     xml = Path("tests/fixtures/personio.xml").read_bytes()
     options = {"employer": "Fixture", "job_url_template": "https://example.jobs.personio.de/job/{id}"}
@@ -722,3 +1189,135 @@ async def test_non_public_dns_destination(monkeypatch):
     monkeypatch.setattr(asyncio.get_running_loop(), "getaddrinfo", resolve)
     with pytest.raises(CollectionError, match="non-public"):
         await safe_http.public_address("fixture.com", 443)
+
+
+@pytest.mark.parametrize(
+    ("source_id", "wrap"),
+    [
+        ("seed-eas", '<main><section id="content">{}</section></main>'),
+        ("seed-depa", '<div id="Content">{}</div>'),
+    ],
+)
+def test_empty_greek_boards_require_unchanged_notice(reviewed_boards, source_id, wrap):
+    spec = reviewed_boards[source_id]
+    notice = spec.options["verified_empty_text"]
+    assert not parse_board(spec, wrap.format(notice)).postings
+    for changed in ("", "Recruitment", notice + '<a href="/job"></a>', notice + " New vacancy"):
+        with pytest.raises(ValueError, match="notice changed"):
+            parse_board(spec, wrap.format(changed))
+
+
+def test_greek_inline_roles_keep_missing_evidence_unknown(reviewed_boards):
+    elvo = parse_board(
+        reviewed_boards["seed-elvo"],
+        """
+    <main><div class="news-accordion"><div class="accordion-item">
+    <button class="accordion-header"><span class="acc-title">Procurement specialist</span>
+    <span class="acc-date">1 Sep, 2026</span></button><div class="job-desc">Supplier evaluation</div>
+    </div></div></main><footer>Thessaloniki, Greece</footer>""",
+    ).postings[0]
+    assert elvo.published_at == datetime(2026, 8, 31, 21)
+    assert elvo.location is None and elvo.country is None
+    assert elvo.description == "Supplier evaluation"
+    for city, country in [("Φλώρινα", "GR"), ("Madrid", None)]:
+        role = parse_board(
+            reviewed_boards["seed-b-t-composites"],
+            f"""
+        <div class="elementor-widget-text-editor"><div class="elementor-widget-container">
+        <h2>Θέση: Υπεύθυνος</h2><p><strong>Τοποθεσία:</strong> {city}</p>
+        </div></div>""",
+        ).postings[0]
+        assert role.title == "Υπεύθυνος" and role.location == city
+        assert role.country == country and role.published_at is None
+
+
+def test_careernet_singular_greek_ad_still_requires_exact_advertiser(reviewed_boards):
+    spec = reviewed_boards["seed-delta-tankers"]
+    html = """
+    <div class="clear-filters"><span class="list-group-item-text">Delta Tankers</span></div>
+    <h2 class="list-body-title">ΘΕΣΗ ΕΡΓΑΣΙΑΣ</h2>
+    <article class="col-xs-12"><header><a href="/aggelia/100/operator">Operator</a></header>
+    <h2 class="aggelia-title">Operator</h2>
+    <div class="info-list"><strong class="meta-title">Delta Tankers</strong></div></article>"""
+    assert parse_board(spec, html).postings[0].company == "Delta Tankers"
+    for wrong in [
+        html.replace("Delta Tankers", "Other", 1),
+        html.replace(">Delta Tankers</strong>", ">Other</strong>"),
+        html + html,
+    ]:
+        with pytest.raises(ValueError, match="CareerNet"):
+            parse_board(spec, wrong)
+
+
+@pytest.mark.parametrize("valid", [True, False])
+async def test_esa_job_section_excludes_profiles_and_requires_odes_on_detail(
+    reviewed_boards, no_dns, valid
+):
+    source = reviewed_boards["seed-esa-bic-greece"].model_copy(update={"rate_limit": 10})
+
+    def handler(request):
+        if request.url.path == "/robots.txt":
+            return httpx.Response(404)
+        if request.url.path == "/start-ups/":
+            return httpx.Response(
+                200,
+                text="""
+            <div class="jet-posts"><h4 class="entry-title"><a href="/company/">Profile</a></h4></div>
+            <div class="jet-posts"><h4 class="entry-title">
+            <a href="https://esa-bic.gr/odes-job-openings-sw/">Software Engineer</a></h4></div>""",
+            )
+        assert request.url.path == "/odes-job-openings-sw/"
+        about = "About ODES" if valid else "About another company"
+        return httpx.Response(
+            200,
+            text=f"""
+        <div class="elementor-widget-text-editor"><p>Software Engineer, Full Stack</p>
+        <p>Function: Software</p><p>Location: Remote · Athens lab</p><p>Type: Full-time</p>
+        <p>{about}</p><p>Role details</p><a href="https://oodes.space/job?role=software">Link</a></div>""",
+        )
+
+    async with PublicHTTP(Settings(http_retries=1), transport=httpx.MockTransport(handler)) as client:
+        result = await ADAPTERS["html"].collect(client, source)
+    if not valid:
+        assert result.partial_reason and not result.postings
+        return
+    (job,) = result.postings
+    assert job.company == "ODES SPACE" and job.title == "Software Engineer, Full Stack"
+    assert job.country == "GR" and job.published_at is None
+
+
+@pytest.mark.parametrize("stamp", ["2026-12-11T19:11:33+02:00", None])
+async def test_stasy_requires_dated_named_hiring_notice(reviewed_boards, no_dns, monkeypatch, stamp):
+    monkeypatch.setattr("collectors.web.utcnow", lambda: datetime(2026, 12, 14))
+    source = reviewed_boards["seed-stasy"].model_copy(update={"rate_limit": 10})
+    title = "ΑΓΓΕΛΙΑ ΠΛΗΡΩΣΗΣ ΘΕΣΕΩΝ ΠΡΟΣΩΠΙΚΟΥ ΓΙΑ ΤΗ ΘΕΣΗ ΕΛΕΓΚΤΗ ΚΟΜΙΣΤΡΟΥ"
+
+    def handler(request):
+        if request.url.path == "/robots.txt":
+            return httpx.Response(404)
+        if request.url.path == "/νέα-ανακοινώσεις/":
+            cards = "".join(
+                f"""<article><h5 class="entry-title"><span class="light">{label}</span></h5>
+                <a class="gem-slider-blog-link" href="/{slug}/"></a></article>"""
+                for label, slug in [
+                    (title, "%CE%B1"),
+                    ("ΣΥΝΕΝΤΕΥΞΕΙΣ ΓΙΑ ΤΗΝ ΠΡΟΚΗΡΥΞΗ", "interview"),
+                    ("ΔΙΑΓΩΝΙΣΜΟΣ", "tender"),
+                ]
+            )
+            return httpx.Response(200, text=f'<div class="gem-blog-slider">{cards}</div>')
+        assert request.url.path == "/α/"
+        return httpx.Response(
+            200,
+            text=f"""<h1 class="elementor-heading-title">{title}</h1>
+            <meta property="article:published_time" content="{stamp}">""",
+        )
+
+    async with PublicHTTP(Settings(http_retries=1), transport=httpx.MockTransport(handler)) as client:
+        result = await ADAPTERS["html"].collect(client, source)
+    if stamp:
+        (job,) = result.postings
+        assert job.title == "ΕΛΕΓΚΤΗ ΚΟΜΙΣΤΡΟΥ"
+        assert job.published_at == datetime(2026, 12, 11, 17, 11, 33) and job.location is None
+    else:
+        assert result.partial_reason and not result.postings

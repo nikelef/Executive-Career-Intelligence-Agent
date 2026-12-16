@@ -1,4 +1,5 @@
 import json
+import re
 from typing import Any
 from urllib.parse import urljoin
 
@@ -6,6 +7,14 @@ from bs4 import BeautifulSoup
 from pydantic import ValidationError
 
 from collectors.base_collector import Posting, date_value
+
+
+def panel_position_code(title: str, target: str) -> str | None:
+    """Prefer the advertised position code when the accordion ID changes on reload."""
+    if not re.fullmatch(r"#acceluid[a-f0-9]+", target, re.I):
+        return None
+    match = re.search(r"\(Κωδικός\s+θέσης\s*:\s*([A-Z0-9_-]+)\s*\)", title, re.I)
+    return match[1] if match else None
 
 
 def clean(value: Any) -> str:
@@ -24,8 +33,10 @@ def nodes(value: Any):
             yield from nodes(item)
 
 
-def structured(html: str, url: str, company: str | None = None) -> tuple[list[Posting], int]:
-    soup = BeautifulSoup(html, "lxml")
+def structured(
+    html: str | BeautifulSoup, url: str, company: str | None = None
+) -> tuple[list[Posting], int]:
+    soup = html if isinstance(html, BeautifulSoup) else BeautifulSoup(html, "lxml")
     postings = []
     rejected = 0
     for script in soup.find_all("script", attrs={"type": "application/ld+json"}):
@@ -116,10 +127,16 @@ def structured(html: str, url: str, company: str | None = None) -> tuple[list[Po
 
 
 def general_application(title: str) -> bool:
+    if re.search(r"\btalent community(?:\s*\(open application\))?\s*$", title, re.I) or re.match(
+        r"stay connected\s*[-–—]\s*talent community\b", title.strip(), re.I
+    ):
+        return True
     return title.strip().casefold() in {
         "future openings",
         "open application",
         "general application",
+        "express your interest",
+        "join us",
         "talent pool",
         "submit your cv",
         "submit your cv for future openings",

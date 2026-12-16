@@ -9,13 +9,26 @@ from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
 from agents.local_evidence import extract_candidate, refresh
-from app.career_discovery import DISCOVERY_ACTION, discover_career_pages
-from app.config import CONFIG, Settings, SourceSpec, load_yaml
+from agents.local_fit import refresh_fit
+from app.config import CONFIG, RECENT_VACANCY_DAYS, Settings, SourceSpec, load_yaml
 from app.db import utcnow
 from app.mail import parse_email
-from app.models import Application, ApplicationHistory, Match, ScheduledAction, SearchRun, Vacancy
+from app.models import (
+    Application,
+    ApplicationHistory,
+    Match,
+    ScheduledAction,
+    SearchRun,
+    Vacancy,
+)
 from app.notifications import send
-from app.orchestration import acquire, enqueue, heartbeat, interval, release, reverify, run_collection
+from app.orchestration import (
+    acquire,
+    heartbeat,
+    release,
+    reverify,
+    run_collection,
+)
 from app.profile import get_profile
 from app.ranking import GREECE_BASED
 from app.registry import save_source
@@ -37,7 +50,9 @@ STATUSES = (
 LOG = logging.getLogger(__name__)
 
 
-async def review_shortlist(engine: Engine, settings: Settings) -> dict[str, int]:
+async def review_shortlist(
+    engine: Engine, settings: Settings, *, days: int | None = None
+) -> dict[str, int]:
     if not settings.local_evidence_model:
         return {"reviewed": 0, "selected": 0, "abstained": 0, "cached": 0}
     owner = uuid4().hex
@@ -46,23 +61,27 @@ async def review_shortlist(engine: Engine, settings: Settings) -> dict[str, int]
         return {"reviewed": 0, "selected": 0, "abstained": 0, "cached": 0}
     pulse = asyncio.create_task(heartbeat(engine, lock, owner, asyncio.current_task()))
     try:
+        now = utcnow()
+        cutoff = now - timedelta(days=RECENT_VACANCY_DAYS)
         with Session(engine) as session:
-            candidates = [
-                candidate
-                for vacancy in session.scalars(
-                    select(Vacancy)
-                    .join(Match)
-                    .where(
-                        recent_active_vacancies(),
-                        Vacancy.eligibility == GREECE_BASED,
-                        profile_match_filter(),
-                    )
-                    .order_by(Vacancy.match_score.desc(), Vacancy.id)
-                    .limit(settings.local_evidence_limit)
+            jobs = session.scalars(
+                select(Vacancy)
+                .join(Match)
+                .where(
+                    recent_active_vacancies(now, days=days or settings.local_review_days),
+                    Vacancy.eligibility == GREECE_BASED,
+                    profile_match_filter(),
                 )
-                if (candidate := extract_candidate(vacancy))
-            ]
-        return await refresh(engine, settings, candidates)
+                .order_by(
+                    (Vacancy.published_at >= cutoff).desc(), Vacancy.match_score.desc(), Vacancy.id
+                )
+                .limit(settings.local_evidence_limit)
+            ).all()
+            candidates = [candidate for job in jobs if (candidate := extract_candidate(job))]
+        totals = await refresh(engine, settings, candidates)
+        if settings.profile_review_model:
+            totals.update(await refresh_fit(engine, settings, jobs))
+        return totals
     finally:
         pulse.cancel()
         await asyncio.gather(pulse, return_exceptions=True)
@@ -152,44 +171,36 @@ async def alert_priority(engine: Engine, settings: Settings) -> None:
 
 
 async def tick(engine: Engine, settings: Settings) -> None:
+    with Session(engine) as session:
+        if (
+            session.scalar(
+                select(SearchRun.id).where(SearchRun.status.in_(("running", "queued"))).limit(1)
+            )
+            is None
+        ):
+            return
     owner = uuid4().hex
     if not acquire(engine, "scheduler", owner):
         return
     pulse = asyncio.create_task(heartbeat(engine, "scheduler", owner, asyncio.current_task()))
     try:
-        with Session(engine) as session, session.begin():
-            pending = session.scalar(
-                select(SearchRun.id).where(SearchRun.status.in_(("running", "queued")))
-            )
-            last_search = last_action(session, "full_registry_search")
-            now = utcnow()
-            if pending is None and (
-                last_search is None or last_search + interval("full_registry_search") <= now
-            ):
-                run = enqueue(session, full_registry=True, mode="daily_registry")
-                if run.selected:
-                    session.merge(ScheduledAction(name="full_registry_search", last_completed=now))
-                else:
-                    session.delete(run)
         run_id = await run_collection(engine, settings)
+        if run_id is None:
+            return
         with Session(engine) as session:
-            previous_verification = last_action(session, "vacancy_reverification")
-            previous_discovery = last_action(session, DISCOVERY_ACTION)
-        if (
-            run_id is not None
-            or not previous_verification
-            or previous_verification + interval("vacancy_reverification") <= utcnow()
-        ):
-            await reverify(engine, settings)
-            with Session(engine) as session, session.begin():
-                session.merge(ScheduledAction(name="vacancy_reverification", last_completed=utcnow()))
-        if run_id is not None and settings.local_evidence_model:
+            run = session.get(SearchRun, run_id)
+            if run is None or run.status != "completed":
+                return
+        await reverify(engine, settings)
+        with Session(engine) as session, session.begin():
+            session.merge(ScheduledAction(name="vacancy_reverification", last_completed=utcnow()))
+        if settings.local_evidence_model:
             try:
                 await review_shortlist(engine, settings)
             except (httpx.HTTPError, ValueError):
                 LOG.warning("Local job evidence review was unavailable. Vacancy collection completed.")
-        if not previous_discovery or previous_discovery + interval(DISCOVERY_ACTION) <= utcnow():
-            await discover_career_pages(engine, settings)
+        if not settings.notification_enabled:
+            return
         await alert_priority(engine, settings)
         zone = ZoneInfo(settings.timezone)
         local_now = datetime.now(zone)
@@ -200,7 +211,12 @@ async def tick(engine: Engine, settings: Settings) -> None:
             last_report = last_action(session, f"executive_report_{local_now.date()}")
             if last_report:
                 return
-            report = generate(session, settings.timezone, local_model=settings.local_evidence_model)
+            report = generate(
+                session,
+                settings.timezone,
+                local_model=settings.local_evidence_model,
+                profile_model=settings.profile_review_model,
+            )
             report_day, markdown = report.day, report.markdown
             session.merge(
                 ScheduledAction(name=f"executive_report_{local_now.date()}", last_completed=utcnow())
@@ -229,5 +245,5 @@ async def scheduler(engine: Engine, settings: Settings, once: bool) -> None:
             LOG.error("Scheduler cycle failed error_type=%s", type(exc).__name__)
         if once:
             return
-        # Dashboard manual jobs are picked up in the same worker loop.
+        # Wait for an explicit request. An idle cycle only checks the local queue.
         await asyncio.sleep(15)

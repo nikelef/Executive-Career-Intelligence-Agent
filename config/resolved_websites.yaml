@@ -1599,12 +1599,12 @@ seed-consortio:
   recorded_utc: '2026-12-09T21:21:02.522372'
   website: https://www.consortiorg.com/
 seed-constellr:
-  careers_page: null
-  evidence_url: https://www.constellr.com/article/constellr-secures-eu37-million-series-a-funding-to-deliver-defence-grade-thermal-intelligence
+  careers_page: https://job-boards.eu.greenhouse.io/constellrgmbh
+  evidence_url: https://www.constellr.com/
   kind: first_party
   name: Constellr
   publisher: Constellr
-  recorded_utc: '2026-12-09T21:21:02.495114'
+  recorded_utc: '2026-12-14T09:50:20.320978'
   website: https://www.constellr.com/
 seed-contrarian-ventures:
   careers_page: null
@@ -2912,12 +2912,12 @@ seed-eyath:
   website: https://eyath.gr/
 seed-eydap:
   careers_page: null
-  evidence_url: https://www.wikidata.org/wiki/Q15088495
-  kind: public_index
+  evidence_url: https://www.eydap.gr/
+  kind: first_party
   name: EYDAP
-  publisher: Wrenfield Entity Index / Wikidata
-  recorded_utc: '2026-12-09T21:21:02.348700'
-  website: https://eydap.gr/
+  publisher: EYDAP
+  recorded_utc: '2026-12-14T08:26:22.818911'
+  website: https://www.eydap.gr/
 seed-f6s:
   careers_page: null
   evidence_url: https://www.wikidata.org/wiki/Q30295124
@@ -3023,12 +3023,12 @@ seed-fincantieri:
   recorded_utc: '2026-12-09T21:21:02.301783'
   website: https://fincantieri.com/
 seed-firstengineer:
-  careers_page: https://firstengineer.work/careers/english-speaking
-  evidence_url: https://firstengineer.work/jobs
+  careers_page: https://firstengineer.work/careers/english-speaking/greece
+  evidence_url: https://firstengineer.work/careers/english-speaking/greece
   kind: first_party
   name: FirstEngineer
   publisher: FirstEngineer
-  recorded_utc: '2026-12-09T21:26:24.226677'
+  recorded_utc: '2026-12-14T09:42:27.756758'
   website: https://firstengineer.work/
 seed-flagship-management:
   careers_page: null
@@ -3327,13 +3327,13 @@ seed-gohire:
   recorded_utc: '2026-12-09T21:21:02.566589'
   website: https://gohire.io/
 seed-golden-star-ferries:
-  careers_page: null
-  evidence_url: https://www.wikidata.org/wiki/Q47461272
-  kind: public_index
+  careers_page: https://goldenstarferries.com/career-on-board-ferry-tickets-cyclades/
+  evidence_url: https://goldenstarferries.com/
+  kind: first_party
   name: Golden Star Ferries
-  publisher: Wrenfield Entity Index / Wikidata
-  recorded_utc: '2026-12-09T21:21:02.375311'
-  website: https://goldenstarferries.gr/
+  publisher: Golden Star Ferries
+  recorded_utc: '2026-12-14T08:26:22.806986'
+  website: https://goldenstarferries.com/
 seed-golden-union:
   careers_page: null
   evidence_url: https://www.goldenunion.gr/
@@ -3390,14 +3390,6 @@ seed-grant-thornton:
   publisher: Wrenfield Entity Index / Wikidata
   recorded_utc: '2026-12-09T21:21:02.431652'
   website: https://grantthornton.global/
-seed-grecomar:
-  careers_page: null
-  evidence_url: https://grecomaritime.gr/
-  kind: first_party
-  name: Grecomar
-  publisher: Grecomar
-  recorded_utc: '2026-12-09T21:25:01.143467'
-  website: https://grecomaritime.gr/
 seed-greek-shipowners-register:
   careers_page: null
   evidence_url: https://www.greekshipping.gr/Publications/Publication?ProductId=5
@@ -4302,6 +4294,14 @@ seed-isd:
   publisher: Hellenic Defence Industries Catalogue
   recorded_utc: '2026-12-09T21:21:02.451542'
   website: https://www.isd.gr/
+seed-isg-greece:
+  careers_page: https://www.isg.com/jobs/search/index.jsf
+  evidence_url: https://www.isg.com/en/office/greece/
+  kind: first_party
+  name: ISG Greece
+  publisher: ISG Greece
+  recorded_utc: '2026-12-12T17:14:03.285437'
+  website: https://www.isg.com/en/office/greece/
 seed-isg-international:
   careers_page: null
   evidence_url: https://www.isg.com/en
@@ -4927,13 +4927,13 @@ seed-lykomitros-steel:
   recorded_utc: '2026-12-09T20:56:21.144316'
   website: https://www.lykomitros-steel.gr/
 seed-m-maritime:
-  careers_page: null
-  evidence_url: https://www.intercargo.org/membership/member-directory/
-  kind: directory
+  careers_page: https://m-maritime.com/careers/
+  evidence_url: https://m-maritime.com/
+  kind: first_party
   name: M/Maritime
-  publisher: INTERCARGO
-  recorded_utc: '2026-12-09T20:56:21.144316'
-  website: https://www.m-maritime.com
+  publisher: M/Maritime
+  recorded_utc: '2026-12-12T17:14:03.285437'
+  website: https://m-maritime.com/
 seed-mackenzie-jones:
   careers_page: null
   evidence_url: https://www.mackenziejones.co.uk/
@@ -5759,12 +5759,12 @@ seed-onex:
   recorded_utc: '2026-12-09T21:21:02.478678'
   website: https://www.onexcompany.com/
 seed-open-cosmos-aegean:
-  careers_page: https://careers.open-cosmos.com/jobs
-  evidence_url: https://careers.open-cosmos.com/jobs
+  careers_page: https://www.open-cosmos.com/careers
+  evidence_url: https://www.open-cosmos.com/careers
   kind: first_party
   name: Open Cosmos Aegean
   publisher: Open Cosmos Aegean
-  recorded_utc: '2026-12-09T20:56:21.144316'
+  recorded_utc: '2026-12-14T09:27:32.859626'
   website: https://www.open-cosmos.com/
 seed-openai:
   careers_page: null
@@ -7536,12 +7536,12 @@ seed-talentlyft:
   website: https://www.talentlyft.com/
 seed-target-marine:
   careers_page: null
-  evidence_url: https://www.intercargo.org/membership/member-directory/
-  kind: directory
+  evidence_url: https://targetmarine.gr/
+  kind: first_party
   name: Target Marine S.A.
-  publisher: INTERCARGO
-  recorded_utc: '2026-12-09T20:56:21.144316'
-  website: https://www.targetmarine.gr
+  publisher: Target Marine S.A.
+  recorded_utc: '2026-12-14T08:30:11.954248'
+  website: https://targetmarine.gr/
 seed-tasc-outsourcing:
   careers_page: null
   evidence_url: https://www.tascoutsourcing.com/en-ae/contact
@@ -7855,13 +7855,13 @@ seed-tuv-austria:
   recorded_utc: '2026-12-09T21:21:02.353696'
   website: https://tuev.at/
 seed-tuv-hellas:
-  careers_page: null
-  evidence_url: https://www.hellascert.gr/en/members/tuv-hellas-tuv-nord-a-e
+  careers_page: https://www.tuv-nord.com/gr/el/organismos/kariera-stin-tuev-hellas/
+  evidence_url: https://www.tuv-nord.com/gr/el/
   kind: first_party
-  name: TÜV HELLAS
-  publisher: TÜV HELLAS
-  recorded_utc: '2026-12-09T21:21:02.513818'
-  website: https://www.hellascert.gr/
+  name: TÜV NORD HELLAS
+  publisher: TÜV NORD HELLAS
+  recorded_utc: '2026-12-14T08:30:49.987501'
+  website: https://www.tuv-nord.com/gr/el/
 seed-tuv-rheinland:
   careers_page: null
   evidence_url: https://tuv.com/gb-en

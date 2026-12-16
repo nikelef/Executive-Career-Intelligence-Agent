@@ -160,6 +160,8 @@ async def compare(
             json={
                 "model": model,
                 "stream": False,
+                # Reserve the short output budget for the structured A/B choice.
+                "think": False,
                 "messages": [{"role": "user", "content": prompt}],
                 "format": CHOICE_FORMAT,
                 "logprobs": True,
@@ -175,6 +177,20 @@ async def compare(
     return int(reverse > forward), replies
 
 
+async def installed_digest(client: httpx.AsyncClient, model: str) -> str:
+    response = await client.get("/api/tags")
+    response.raise_for_status()
+    for item in response.json().get("models") or []:
+        if (
+            item.get("name") == model
+            and item.get("digest")
+            and item.get("size", 0) > 1024 * 1024
+            and not (item.get("remote_host") or item.get("remote_model"))
+        ):
+            return str(item["digest"])
+    raise ValueError("Configured local model is not available in Ollama")
+
+
 async def refresh(
     engine: Engine, settings: Settings, candidates: Sequence[EvidenceCandidate]
 ) -> dict[str, int]:
@@ -185,22 +201,7 @@ async def refresh(
     async with httpx.AsyncClient(
         base_url=model_endpoint(settings), timeout=12, trust_env=False, follow_redirects=False
     ) as client:
-        response = await client.get("/api/tags")
-        response.raise_for_status()
-        models = response.json().get("models") or []
-        installed = next(
-            (
-                item
-                for item in models
-                if item.get("name") == model
-                and item.get("digest")
-                and item.get("size", 0) > 1024 * 1024
-                and not (item.get("remote_host") or item.get("remote_model"))
-            ),
-            None,
-        )
-        if not installed:
-            raise ValueError("Configured local model is not available in Ollama")
+        digest = await installed_digest(client, model)
         for candidate in candidates:
             if len(candidate.excerpts) != 2:
                 continue
@@ -209,7 +210,7 @@ async def refresh(
                     TASK,
                     POLICY_VERSION,
                     model,
-                    installed["digest"],
+                    digest,
                     candidate.vacancy_id,
                     candidate.title,
                     candidate.description_hash,

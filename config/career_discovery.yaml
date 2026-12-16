@@ -3,6 +3,12 @@
 batch_size: 30
 recheck_after_days: 42
 sites:
+  seed-euroseas: http://www.euroseas.gr/
+  seed-target-marine: https://targetmarine.gr/
+  seed-elefsis: https://elefsisport.gr/
+  seed-praxi: https://praxinetwork.gr/en/who-we-are/
+  seed-totalview: https://www.totalview.gr/
+  seed-oasa: https://www.oasa.gr/
   seed-capital-ship-management: https://www.capitalship.gr/
   seed-capital-gas: https://www.capitalgas.gr/
   seed-neda-maritime: https://nedamaritime.gr/
@@ -67,11 +73,11 @@ sites:
   seed-elkak: https://www.elkak.gr/
   seed-esa-bic-greece: https://esa-bic.gr/
   seed-eyath: https://eyath.gr/
-  seed-eydap: https://eydap.gr/
+  seed-eydap: https://www.eydap.gr/
   seed-corinth-pipeworks: https://cpw.gr/
   seed-polyeco: https://polyeco.gr/
   seed-ppc-renewables: https://www.ppcr.gr/el/
   seed-protergia: https://protergia.gr/
   seed-hellenic-train: https://hellenictrain.gr/
-  seed-tuv-hellas: https://www.hellascert.gr/
+  seed-tuv-hellas: https://www.tuv-nord.com/gr/el/
   seed-rafarm: https://www.rafarmgroup.gr/

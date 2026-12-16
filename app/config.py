@@ -32,6 +32,8 @@ class Settings(BaseSettings):
     compatible_base_url: str = ""
     ollama_base_url: str = "http://127.0.0.1:11434"
     local_evidence_model: str = ""
+    local_profile_review: bool = False
+    local_review_days: int = Field(RECENT_VACANCY_DAYS, ge=3, le=30)
     local_evidence_limit: int = Field(30, ge=1, le=60)
     notification_enabled: bool = False
     smtp_host: str = ""
@@ -47,6 +49,12 @@ class Settings(BaseSettings):
     imap_host: str = ""
     imap_user: str = ""
     imap_password: SecretStr = SecretStr("")
+
+    @property
+    def profile_review_model(self) -> str:
+        if self.environment != "local" or not self.local_profile_review:
+            return ""
+        return self.local_evidence_model.strip()
 
     @field_validator("timezone")
     @classmethod

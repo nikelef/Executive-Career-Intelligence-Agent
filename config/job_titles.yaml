@@ -83,15 +83,28 @@ profile_focus:
     - 'accountant|accounting|finance associate|financial analyst|insurance|claims officer|market(?:s)? (?:operator|analyst)|m a|trading support'
     - 'account (?:manager|executive)|business development representative|sales|product designer|procurement sap|it helpdesk|it operations|retail|recruiter|human resources'
     - 'technician|line operator|forklift|warehouse|driver|back office|assistant|associate|χειριστησ|εργατησ|ηλεκτροτεχνιτησ|τεχνικοσ παραγωγησ|τεχνικοσ καλωδιωσεων'
+    - 'internal audit|document control|indirect procurement|purchasing|baggage services|airfield services|hr operations|food (?:and )?beverage|restaurant|hotel|hospitality|housekeeping'
+    - 'hr (?:and )?esg|pay transparency|total rewards?|compensation (?:and )?benefits|people operations|payroll'
+    - '(?:sap|abap|erp|telco|payments)|(?:software|java|frontend|backend|full stack|web) developer'
   direct:
     - 'superintendent|drydock|newbuilding(?:s)?|plan approval|retrofit|shipbuilding|ship repair|fleet maintenance'
-    - 'environmental|sustainability|decarbonisation|hsqe|hseq|hse|ehs|esg|energy management|emissions'
+    - 'environmental|sustainability|decarbonisation|hsqe|hseq|qhse|hse|ehs|esg|energy management|energy analysis|emissions'
     - 'earth observation|geospatial|satellite|space business unit|mission management|computational fluid dynamics|computational mechanics|cfd|computer vision|robotics'
     - '(?:senior|lead|principal) (?:mechanical|aeronautical|aerospace|avionics|systems|commissioning|reliability)|(?:marine|vessel) (?:technical|engineering|operations)'
     - 'hydro plant supervisor|commissioning engineer|service engineer (?:propulsion|seals)|tactical communications product|μηχανικοσ ενεργειακων συστηματων'
   leadership_domains:
-    - 'engineering|technical|programme|project|commissioning|operations|product support|transformation|ai|r d|asset performance'
+    - 'engineering|technical|commissioning|product support|ai|r d|asset performance'
+  ambiguous_priority:
+    - 'managing director|country manager|general manager|business unit director|regional director|project director|programme director|senior programme manager'
+  leadership_context:
+    - 'ship management|vessel operations|fleet operations|marine operations|shipyard|newbuilding|propulsion|drydock|docking|maritime safety'
+    - 'energy (?:storage|efficiency|management|projects?)|renewable energy|power (?:generation|plant|grid)|wind farms?|photovoltaics?|solar (?:pv|power|plants?)|hydro(?:electric|power)|grid connection|high voltage|decarbonisation|environmental (?:management|compliance)'
+    - 'aircraft (?:engineering|maintenance)|aeronautical|aerospace|avionics|satellites?|earth observation|defence (?:systems|programmes?)|radar systems?'
+    - 'industrial (?:automation|engineering|expansion)|mechanical engineering|electrical engineering|engineering (?:projects?|design)|commissioning|artificial intelligence|machine learning|computer vision|robotics'
   contextual_leadership:
+    - title: '(?:head of operations|operations? manager (?:wet|dry|tanker|dry bulk) fleet)'
+      evidence: '\b(?:shipping company|ship management|vessel operations|tanker fleet|dry bulk fleet|container vessels?)\b'
+      reason: Shore-based leadership of shipping operations
     - title: '(?:deputy )?(?:dpa (?:and )?cso|cso (?:and )?dpa|company security officer)'
       evidence: '\b(?:shipping company|ship management|bulk carriers?|container vessels?|ism|isps|maritime safety|shipboard security)\b'
       reason: Shore-based maritime safety and compliance leadership

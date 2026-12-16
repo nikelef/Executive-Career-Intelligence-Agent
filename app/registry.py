@@ -1,6 +1,7 @@
 import re
 import unicodedata
 from datetime import timedelta
+from functools import cache
 
 from sqlalchemy import update
 from sqlalchemy.orm import Session
@@ -18,6 +19,26 @@ def normalize(value: str) -> str:
 
 def slug(value: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", normalize(value)).strip("-")
+
+
+def is_vacancy_publisher(source: Source) -> bool:
+    return (
+        source.adapter not in {"directory", "news_rss"}
+        and source.settings.get("access_policy") != "manual"
+        and (
+            source.category.endswith(("_employer", "_recruitment"))
+            or source.category in {"employer", "recruiter", "job_board", "executive_search", "indexed"}
+            or (source.category == "ai_recruiter" and source.enabled)
+        )
+    )
+
+
+@cache
+def excluded_source_ids() -> frozenset[str]:
+    config = load_yaml(CONFIG / "sources.yaml")
+    return frozenset(config.get("excluded_middle_east_sources", [])) | frozenset(
+        config.get("retired_corporate_sources", [])
+    )
 
 
 def registry_specs() -> tuple[list[SourceSpec], dict[str, set[str]]]:
@@ -90,6 +111,10 @@ def registry_specs() -> tuple[list[SourceSpec], dict[str, set[str]]]:
         if source_id not in specs:
             raise ValueError(f"Unknown Greece market source: {source_id}")
         specs[source_id] = specs[source_id].model_copy(update={"country": "GR"})
+    if unknown := set(source_config.get("excluded_middle_east_sources", [])) - specs.keys():
+        raise ValueError(f"Unknown excluded source IDs: {', '.join(sorted(unknown))}")
+    if retired := set(source_config.get("retired_corporate_sources", [])) & specs.keys():
+        raise ValueError(f"Retired source IDs cannot be registered: {', '.join(sorted(retired))}")
     return list(specs.values()), categories
 
 
@@ -123,7 +148,8 @@ def save_source(session: Session, spec: SourceSpec, *, replace: bool = True) -> 
     policy.allowed_hosts = spec.allowed_hosts
     policy.access = spec.access_policy
     policy.notes = spec.notes
-    policy.reviewed_at = utcnow() if spec.access_policy.startswith("approved_") else None
+    reviewed = spec.access_policy.startswith("approved_") or spec.access_policy == "restricted"
+    policy.reviewed_at = utcnow() if reviewed else None
     return source
 
 
@@ -145,11 +171,12 @@ def employer_for(session: Session, name: str, sector: str | None = None) -> Empl
 
 def import_registry(session: Session) -> int:
     specs, categories = registry_specs()
+    session.execute(update(Source).where(Source.id.in_(excluded_source_ids())).values(enabled=False))
     for spec in specs:
+        existing = session.get(Source, spec.source_id)
         ignore_discoveries = spec.options.get("ignore_discoveries") is True
         promote_seed = False
         if spec.source_id.startswith("seed-") and spec.enabled:
-            existing = session.get(Source, spec.source_id)
             promote_seed = bool(
                 existing
                 and not existing.enabled
@@ -165,7 +192,38 @@ def import_registry(session: Session) -> int:
                         "options": {**options, **spec.options},
                     }
                 )
-        source = save_source(session, spec, replace=ignore_discoveries or promote_seed)
+        if spec.source_id in excluded_source_ids():
+            spec = spec.model_copy(update={"enabled": False})
+        # A basic registry refresh normally preserves local configuration. Withdraw an
+        # obsolete permission for this exact public route, preserving independent feeds.
+        withdraw_access = bool(
+            existing
+            and spec.access_policy == "restricted"
+            and not spec.enabled
+            and existing.settings.get("access_policy") == "approved_public"
+            and existing.settings.get("career_url") == spec.career_url
+        )
+        if withdraw_access and existing:
+            spec = spec.model_copy(
+                update={"options": {**existing.settings.get("options", {}), **spec.options}}
+            )
+        replace_corporate_category = False
+        if existing and existing.category == "corporate_intelligence":
+            replace_corporate_category = spec.category == "sector_recruitment_signals"
+            if not replace_corporate_category:
+                existing.category = spec.category
+                existing.sector = spec.sector
+                existing.settings = {
+                    **existing.settings,
+                    "category": spec.category,
+                    "sector": spec.sector,
+                    "sub_category": spec.sub_category,
+                }
+        source = save_source(
+            session,
+            spec,
+            replace=ignore_discoveries or promote_seed or replace_corporate_category or withdraw_access,
+        )
         if spec.country and not source.settings.get("country"):
             source.settings = {**source.settings, "country": spec.country}
         if ignore_discoveries:

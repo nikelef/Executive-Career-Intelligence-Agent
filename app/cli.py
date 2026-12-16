@@ -26,7 +26,12 @@ from app.ranking import GREECE_BASED
 from app.registry import import_registry
 from app.reporting import export_table, generate, source_rows, summary
 from app.source_websites import import_website_snapshot, resolve_websites, save_website_snapshot
-from app.vacancies import ARCHIVED_VACANCY_STATUSES, reconcile_careernet_vacancies, rescore
+from app.vacancies import (
+    ARCHIVED_VACANCY_STATUSES,
+    reconcile_careernet_vacancies,
+    reconcile_position_panels,
+    rescore,
+)
 
 
 def migrate(engine: Engine) -> None:
@@ -86,8 +91,10 @@ def parser() -> argparse.ArgumentParser:
     websites.add_argument("--save-snapshot", action="store_true")
     commands.add_parser("discover-careers")
     commands.add_parser("onboarding-status")
-    commands.add_parser("review-shortlist")
+    review = commands.add_parser("review-shortlist")
+    review.add_argument("--days", type=int, choices=(3, 7, 30))
     commands.add_parser("reconcile-careernet")
+    commands.add_parser("reconcile-position-panels")
     for name in ("collect", "validate"):
         collect = commands.add_parser(name)
         collect.add_argument("--source")
@@ -100,6 +107,7 @@ def parser() -> argparse.ArgumentParser:
     scheduling = commands.add_parser("scheduler")
     scheduling.add_argument("--once", action="store_true")
     verify = commands.add_parser("verify")
+    verify.add_argument("--days", type=int, choices=(3, 7, 30), default=3)
     verify.add_argument("--limit", type=int, default=20)
     verify.add_argument("--force", action="store_true", help="Recheck recent matches ahead of schedule")
     cancellation = commands.add_parser("cancel")
@@ -182,23 +190,27 @@ def main() -> None:
         print(
             json.dumps(discovery, indent=2) if discovery is not None else "Careers discovery is running."
         )
-    elif args.command == "reconcile-careernet":
+    elif args.command in {"reconcile-careernet", "reconcile-position-panels"}:
         owner = uuid4().hex
         if not acquire(engine, "collection", owner):
             raise SystemExit("A vacancy collection is running. Try again after it completes.")
         try:
             with Session(engine) as session, session.begin():
-                merged = reconcile_careernet_vacancies(session)
-            print(f"CareerNet duplicate records consolidated: {merged}")
+                merged = (
+                    reconcile_careernet_vacancies(session)
+                    if args.command == "reconcile-careernet"
+                    else reconcile_position_panels(session)
+                )
+            print(f"Duplicate records consolidated: {merged}")
         finally:
             release(engine, "collection", owner)
     elif args.command == "scheduler":
         asyncio.run(scheduler(engine, settings, args.once))
     elif args.command == "review-shortlist":
-        print(json.dumps(asyncio.run(review_shortlist(engine, settings)), indent=2))
+        print(json.dumps(asyncio.run(review_shortlist(engine, settings, days=args.days)), indent=2))
     elif args.command == "verify":
         attempts = asyncio.run(
-            reverify(engine, settings, min(200, max(1, args.limit)), force=args.force)
+            reverify(engine, settings, min(200, max(1, args.limit)), force=args.force, days=args.days)
         )
         print(f"Verification attempts: {attempts}")
     elif args.command == "backup":
@@ -263,7 +275,12 @@ def main() -> None:
                     run.cancel_requested = True
                     print(f"Cancellation requested for run {run.id}")
             elif args.command == "report":
-                report = generate(session, settings.timezone, local_model=settings.local_evidence_model)
+                report = generate(
+                    session,
+                    settings.timezone,
+                    local_model=settings.local_evidence_model,
+                    profile_model=settings.profile_review_model,
+                )
                 args.output.mkdir(parents=True, exist_ok=True)
                 for extension, content in (("md", report.markdown), ("html", report.html)):
                     path = args.output / f"executive-{report.day}.{extension}"

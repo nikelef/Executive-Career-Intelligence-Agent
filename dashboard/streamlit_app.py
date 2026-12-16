@@ -23,7 +23,6 @@ PAGES = (
     "Aerospace and Defence Intelligence",
     "Energy and Environmental Intelligence",
     "AI Recruitment Agents",
-    "Corporate Intelligence",
     "Candidate Profile",
     "Application Tracker",
     "Settings",
@@ -74,10 +73,17 @@ def table(rows, *, key=None):
     if "job_description_url" in frame:
         frame = frame.drop(columns=["source_url"], errors="ignore")
         primary = ["company", "position", "job_description_url", "application_url", "location"]
+        if "local_fit" in frame:
+            frame = frame.rename(columns={"local_fit": "CV fit", "assessed_scope": "Role scope"})
+            primary[2:2] = ["CV fit", "Role scope"]
         frame = frame[[*primary, *(column for column in frame if column not in primary)]]
     elif "website_url" in frame:
         primary = [
             "name",
+            "postings_fetched",
+            "greece_based_vacancies",
+            "postings_outside_scope",
+            "profile_matched_open",
             "website_url",
             "candidate_careers_url",
             "published_careers_page",
@@ -90,6 +96,14 @@ def table(rows, *, key=None):
                 *(column for column in frame if column not in primary),
             ]
         ]
+        frame = frame.rename(
+            columns={
+                "postings_fetched": "Ads checked",
+                "greece_based_vacancies": "Greece confirmed",
+                "postings_outside_scope": "Outside or unconfirmed",
+                "profile_matched_open": "Recent matches",
+            }
+        )
     for column in frame.columns:
         if column.endswith("_utc") or column in {"published_at", "publication_date", "last_interaction"}:
             values = pd.to_datetime(frame[column], format="mixed", utc=True, errors="coerce")
@@ -133,7 +147,7 @@ def executive_overview():
     if st.button("Search now", type="primary"):
         run = request("POST", "/search")
         st.success(f"Search {run['run_id']} requested. Results appear as each source finishes.")
-    st.caption("Automatic search runs every 24 hours while ECIA is running and the computer is awake.")
+    st.caption("Press Search now to start a full search.")
     search_summary()
     if st.button("Generate executive report"):
         st.success(f"Report generated for {request('POST', '/report')['date']}")
@@ -180,6 +194,11 @@ def search_summary():
     st.subheader("Current coverage")
     st.caption("Today's completion totals include full and targeted searches.")
     data = get("/overview")
+    if "weekly_matches" in data:
+        st.caption(
+            f"Vacancy Explorer · Past seven days · {data['weekly_matches']} active matches · "
+            f"{data['weekly_verified']} directly verified"
+        )
     if publishers := data.get("vacancy_publisher_coverage"):
         publisher_columns = st.columns(2)
         for column, key, label in zip(
@@ -189,13 +208,23 @@ def search_summary():
             strict=True,
         ):
             stats = publishers[key]
+            percent = stats.get("coverage_pct")
             column.metric(
-                f"{label} completed today", f"{stats['completed']:,} / {stats['registered']:,}"
+                f"{label} completed today",
+                f"{stats['completed']:,} / {stats['registered']:,}",
+                delta=f"{percent:.2f}%" if percent is not None else None,
+                delta_color="off",
             )
             column.caption(
-                f"{stats['enabled']:,} configured for daily search · "
-                f"{stats['outside_daily_search']:,} outside daily search"
+                f"{stats['enabled']:,} configured for search · "
+                f"{stats['enabled'] - stats['completed']:,} configured and still incomplete · "
+                f"{stats['outside_daily_search']:,} outside the configured search"
             )
+            if later_failures := stats.get("failed_after_success"):
+                column.caption(
+                    f"{later_failures:,} completed earlier today but failed or returned partial results "
+                    "on their latest check."
+                )
         st.caption(
             f"Tracked separately · {publishers['directories']:,} directories · "
             f"{publishers['ats_vendors']:,} ATS vendors · "
@@ -203,10 +232,9 @@ def search_summary():
         )
     fields = {
         "discovered": "Registered sources",
-        "enabled": "Configured for daily search",
-        "successful_enabled": "Daily sources completed today",
-        "registry_backlog": "Entries outside daily search",
-        "coverage_registry_pct": "Share of all registered sources completed today",
+        "enabled": "Configured for search",
+        "successful_enabled": "Configured sources completed today",
+        "registry_backlog": "Entries outside the configured search",
         "new_vacancies": "Active matches posted in 3 days",
         "verified_active": "Directly verified in this window",
         "priority": "Priority opportunities",
@@ -235,8 +263,41 @@ def search_summary():
         )
 
 
+def cv_review(review):
+    st.subheader("Local CV review")
+    st.caption(f"{review['model']} · Advisory only. Eligibility and scores use ECIA rules.")
+    st.write(f"**{review['fit'].capitalize()} fit** · {review['scope'].capitalize()} scope")
+    if review["fit"] == "direct":
+        st.caption(
+            "A work skill matches the title. Check sector experience and qualifications separately."
+        )
+    for key, label in (
+        ("work", "Employment"),
+        ("project", "Independent project"),
+        ("cv", "Other CV term"),
+    ):
+        if review[key]:
+            st.text(f"{label} · {review[key]}")
+    st.caption("Evidence from the posting")
+    st.text(review["evidence"])
+    if review["check"] and review["check"] != review["evidence"]:
+        st.caption("Requirement to check")
+        st.text(review["check"])
+    if review.get("other_requirements"):
+        st.caption("Additional experience or credential wording")
+        for line in review["other_requirements"]:
+            st.text(line)
+    for action in review["actions"]:
+        st.info(action)
+
+
+def show_weekly_vacancies():
+    st.session_state["vacancy-period"] = 7
+
+
 def vacancy_explorer(sector=None):
     params = {}
+    sector_page = sector is not None
     if sector is None:
         sectors = {
             "All sectors": None,
@@ -248,7 +309,14 @@ def vacancy_explorer(sector=None):
         sector = sectors[st.selectbox("Sector", list(sectors))]
     if sector:
         params["sector"] = sector
-    st.caption("Active Greece-based matches with a published date in the past 72 hours.")
+    st.caption("Active Greece-based vacancies that match your profile.")
+    params["days"] = st.selectbox(
+        "Posted in the past",
+        (3, 7, 30),
+        index=2 if sector_page else 0,
+        key="sector-period" if sector_page else "vacancy-period",
+        format_func=lambda days: f"{days} days",
+    )
     left, middle = st.columns(2)
     params["query"] = left.text_input("Company or position")
     params["minimum"] = middle.slider("Minimum provisional score", 0, 100, 0)
@@ -266,6 +334,29 @@ def vacancy_explorer(sector=None):
     page = st.number_input("Result page", min_value=1, value=1, step=1)
     params["offset"] = (page - 1) * 500
     rows = get("/vacancies", params=params)
+    if not rows and not sector_page and params["days"] == 3 and page == 1:
+        week = get("/vacancies", params={**params, "days": 7})
+        if week:
+            st.info("No matching vacancies were posted in the past 72 hours.")
+            count = f"{len(week)}" if len(week) < 500 else "500+"
+            st.button(
+                f"Show seven-day results ({count})", on_click=show_weekly_vacancies, type="primary"
+            )
+            return
+    if rows and "local_fit" in rows[0]:
+        assessed = sum(bool(row["local_fit"]) for row in rows)
+        st.caption(
+            f"Local CV review covers {assessed} of {len(rows)} results on this page. Select a vacancy below for evidence and next steps."
+        )
+        if assessed:
+            fit = st.selectbox(
+                "CV fit on this page", ["All", "Direct", "Transferable", "Weak", "Unclear", "Unreviewed"]
+            )
+            if fit != "All":
+                rows = [row for row in rows if (row["local_fit"] or "unreviewed") == fit.lower()]
+                if not rows:
+                    st.info("No vacancies on this page match that CV fit.")
+                    return
     if (
         not rows
         and sector
@@ -275,7 +366,11 @@ def vacancy_explorer(sector=None):
         and page == 1
     ):
         feeds = [
-            source for source in get("/sources") if source["enabled"] and source["sector"] == sector
+            source
+            for source in get("/sources")
+            if source["enabled"]
+            and source["sector"] == sector
+            and source["adapter"] not in {"directory", "news_rss"}
         ]
         operational = sum(source["operational"] for source in feeds)
         if not feeds:
@@ -290,7 +385,8 @@ def vacancy_explorer(sector=None):
             )
     else:
         table(rows)
-    downloads("vacancies")
+    if not sector_page and params["days"] == 3:
+        downloads("vacancies")
     if rows:
         choices = {row["id"]: f"{row['company']} · {row['position']}" for row in rows}
         selected = st.selectbox(
@@ -303,6 +399,12 @@ def vacancy_explorer(sector=None):
                 st.link_button("Open application", record["application_url"])
             if record["profile_match_reason"]:
                 st.caption(record["profile_match_reason"])
+            if record.get("gaps"):
+                st.warning("These mandatory qualifications need evidence.")
+                for gap in record["gaps"]:
+                    st.text(gap)
+            if review := record.get("profile_review"):
+                cv_review(review)
             if evidence := record.get("role_evidence"):
                 method = evidence.get("model") or "Keyword match"
                 st.caption(f"Posting excerpt · {evidence['topic']} · {method}")
@@ -340,6 +442,7 @@ def source_coverage():
         [
             "All",
             "Operational",
+            "Ads checked, none confirmed in Greece",
             "Website identified",
             "Needs website research",
             "Careers page identified",
@@ -353,6 +456,14 @@ def source_coverage():
     rows = [source for source in get("/sources") if term in source["name"].casefold()]
     if filter_type == "Operational":
         rows = [row for row in rows if row["operational"]]
+    elif filter_type == "Ads checked, none confirmed in Greece":
+        rows = [
+            row
+            for row in rows
+            if (row.get("postings_fetched") or 0) > 0
+            and row.get("greece_based_vacancies") == 0
+            and row["outcome"].startswith("successful")
+        ]
     elif filter_type == "Website identified":
         rows = [row for row in rows if row.get("website_url")]
     elif filter_type == "Needs website research":
@@ -381,6 +492,10 @@ def source_coverage():
             for row in rows
             if not row["outcome"].startswith("successful") and row["outcome"] != "not_attempted"
         ]
+    st.caption(
+        "Ad counts reflect each publisher’s latest search. A blank means no count was recorded. "
+        "Recent matches also have to pass the date and relevance filters."
+    )
     table(
         [
             {key: value for key, value in row.items() if key not in {"due", "next_due_utc"}}
@@ -420,20 +535,18 @@ def source_onboarding():
         for observed in source_ids:
             jobs_by_source.setdefault(observed, []).append(job)
     enabled_states = ("daily_operational", "daily_configured", "daily_partial", "access_restricted")
+    publishers = [row for row in rows if row["vacancy_publisher"]]
+    pending = [row for row in publishers if not row["enabled"]]
     a, b, c = st.columns(3)
-    a.metric("Registry entries reviewed", sum(bool(row["reviewed_utc"]) for row in rows))
-    b.metric("Configured for daily collection", sum(row["status"] in enabled_states for row in rows))
-    c.metric(
-        "Feeds ready for validation",
-        sum(row["status"] in ("validation_ready", "validation_retry") for row in rows),
-    )
-    st.caption(
-        "A full search reviews the register and checks approved websites and feeds before collecting vacancies."
-    )
+    a.metric("Vacancy publishers in scope", len(publishers))
+    b.metric("Configured vacancy publishers", len(publishers) - len(pending))
+    c.metric("Publishers awaiting a collection route", len(pending))
     if st.button("Search now", type="primary"):
         run = request("POST", "/search")
         st.success(f"Search {run['run_id']} requested.")
-    view = st.radio("View", ("Matching jobs", "Full registry"), horizontal=True)
+    view = st.radio(
+        "View", ("Publishers awaiting a route", "Matching jobs", "Full registry"), horizontal=True
+    )
     if view == "Matching jobs":
         st.caption("Active Greece-based profile matches posted in the past 72 hours.")
         if jobs:
@@ -441,6 +554,8 @@ def source_onboarding():
         else:
             st.info("No active Greece-based profile matches were posted in the past 72 hours.")
         return
+    if view == "Publishers awaiting a route":
+        rows = pending
     left, middle, right = st.columns(3)
     term = left.text_input("Find a registry entry").casefold()
     state = middle.selectbox(
@@ -478,7 +593,7 @@ def source_onboarding():
     phase = st.radio(
         "Approve a route",
         ("homepage", "feed"),
-        format_func=lambda x: {"homepage": "Official website", "feed": "Public ATS board"}[x],
+        format_func=lambda x: {"homepage": "Official website", "feed": "Public vacancy board"}[x],
         horizontal=True,
     )
     default_url = selected["website_url"] if phase == "homepage" else selected["candidate_careers_url"]
@@ -522,10 +637,20 @@ def source_onboarding():
 
 def employer_registry():
     overview = get("/overview")
-    st.metric("Validated Greek shipping employers", f"{overview['validated_greek_shipping']} / 700")
+    target = load_yaml(CONFIG / "settings.yaml")["discovery"]["validated_greek_shipping_target"]
+    st.metric("Validated Greek shipping employers", f"{overview['validated_greek_shipping']} / {target}")
+    st.caption(
+        "Includes ship operators, marine service providers and equipment suppliers with Greek operations. "
+        "Reviewed name variants count once. The registry retains each record and its evidence. "
+        "Careers pages may accept general applications. Check Source Onboarding for configured searches."
+    )
+    greek_shipping = st.toggle("Only show validated Greek shipping employers", value=True)
     query = st.text_input("Find employers")
     page = st.number_input("Result page", min_value=1, value=1, step=1)
-    rows = get("/employers", params={"query": query, "offset": (page - 1) * 500})
+    rows = get(
+        "/employers",
+        params={"query": query, "offset": (page - 1) * 500, "greek_shipping": greek_shipping},
+    )
     table(rows)
     names = {row["id"]: row for row in rows}
     selection = st.selectbox(
@@ -556,6 +681,11 @@ def employer_registry():
 
 def candidate_profile():
     data = get("/profile")
+    pinned = data["profile"].get("references", {}).get("cv_document_id")
+    if pinned:
+        st.caption(
+            f"CV document {pinned} is selected for local review. Other uploads are kept separately."
+        )
     with st.form("profile"):
         value = st.text_area(
             "Candidate profile YAML", yaml.safe_dump(data["profile"], sort_keys=False), height=460
@@ -580,13 +710,32 @@ def candidate_profile():
 
 
 def ai_platforms():
-    st.caption("This register tracks external recruitment platforms and authorised integrations.")
-    if SETTINGS.local_evidence_model:
-        st.info(f"Local vacancy evidence uses {SETTINGS.local_evidence_model}. See Vacancy Explorer.")
-    elif not SETTINGS.ai_routes:
-        st.info("AI vacancy analysis is off. The vacancy search and matching use local Python rules.")
     rows = get("/platforms")
-    table(rows)
+    view = st.radio("View", ("Public vacancies", "Platform directory"), horizontal=True)
+    if view == "Public vacancies":
+        feeds = {row["id"]: row for row in rows if row["collection_enabled"] and row["public_jobs_url"]}
+        if not feeds:
+            st.info("No recruitment platform has an approved public vacancy collection route.")
+            return
+        source_id = st.selectbox(
+            "Recruitment platform", list(feeds), format_func=lambda key: feeds[key]["platform"]
+        )
+        st.link_button("Open the publisher's job board", feeds[source_id]["public_jobs_url"])
+        st.caption(
+            "Active Greece-based vacancies published in the past 30 days that match your profile."
+        )
+        jobs = get("/vacancies", params={"source_id": source_id, "days": 30})
+        if jobs:
+            table(jobs, key="platform-jobs")
+        else:
+            st.info(
+                "No matching Greece-based postings from this publisher were found in the past 30 days."
+            )
+        return
+    st.caption(
+        "Platform profiles and integration records. Public listings are available in Public vacancies."
+    )
+    table(rows, key="platform-directory")
     names = {row["id"]: row for row in rows}
     key = st.selectbox(
         "Recruitment platform", list(names), format_func=lambda row: names[row]["platform"], index=None
@@ -611,6 +760,26 @@ def ai_platforms():
             if st.form_submit_button("Save platform record"):
                 request("PUT", f"/platforms/{key}", json=values)
                 st.success("Saved.")
+
+
+def recruitment_signals(sector):
+    st.caption("Published contracts, investments and other developments that may lead to hiring.")
+    rows = get("/intelligence", params={"sector": sector})
+    if not rows:
+        st.info("No hiring-related developments have been recorded from the monitored feeds.")
+        return
+    fields = ("headline", "event_type", "published_at", "publisher", "source_url")
+    table([{field: row.get(field) for field in fields} for row in rows], key="recruitment-signals")
+
+
+def sector_intelligence(sector):
+    view = st.radio(
+        "View", ("Vacancies", "Recruitment signals"), horizontal=True, key=f"sector-view-{sector}"
+    )
+    if view == "Vacancies":
+        vacancy_explorer(sector)
+    else:
+        recruitment_signals(sector)
 
 
 def applications():
@@ -655,6 +824,8 @@ def settings_page():
             "domain_http_concurrency": SETTINGS.domain_concurrency,
             "routes_configured": list(SETTINGS.ai_routes),
             "local_evidence_model": SETTINGS.local_evidence_model or "Off",
+            "local_cv_review": SETTINGS.profile_review_model or "Off",
+            "local_review_days": SETTINGS.local_review_days,
             "cloud_candidate_processing_enabled": SETTINGS.allow_cloud_profile,
             "notifications_enabled": SETTINGS.notification_enabled,
         }
@@ -683,15 +854,13 @@ try:
     elif page == "Employer Registry":
         employer_registry()
     elif page == "Maritime Intelligence":
-        vacancy_explorer("maritime")
+        sector_intelligence("maritime")
     elif page == "Aerospace and Defence Intelligence":
-        vacancy_explorer("aerospace")
+        sector_intelligence("aerospace")
     elif page == "Energy and Environmental Intelligence":
-        vacancy_explorer("energy")
+        sector_intelligence("energy")
     elif page == "AI Recruitment Agents":
         ai_platforms()
-    elif page == "Corporate Intelligence":
-        table(get("/intelligence"))
     elif page == "Candidate Profile":
         candidate_profile()
     elif page == "Application Tracker":

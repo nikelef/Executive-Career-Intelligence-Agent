@@ -11,18 +11,18 @@ from app.career_discovery import DISCOVERY_ACTION, Target, check_homepage
 from app.config import CONFIG, SourceSpec, load_yaml
 from app.db import utcnow
 from app.models import OnboardingAttempt, ScheduledAction, SearchRun, Source, SourceOnboarding
-from app.registry import save_source, slug
+from app.registry import excluded_source_ids, normalize, save_source, slug
 from app.source_websites import WebsiteLead, apply_website, website_host
-from collectors.http import CollectionError, PublicHTTP, canonical_host_pair
+from collectors.http import TRANSIENT, CollectionError, PublicHTTP, canonical_host_pair
+from collectors.jobfind import DIRECTORY, advertisers, employer_search
 from collectors.registry import ADAPTERS
 
 RESTRICTED = {"access_prohibited", "authentication_required", "subscription_required"}
-RETRYABLE = {"rate_limited", "temporarily_unavailable"}
 NON_JOB_CATEGORIES = {
     "ai_recruiter",
     "ats_provider",
     "source_discovery_service",
-    "corporate_intelligence",
+    "sector_recruitment_signals",
     "venture_directory",
     "maritime_directory",
     "aerospace_directory",
@@ -37,6 +37,50 @@ def public_url(value: str) -> str:
     return value
 
 
+def record_advertisers(
+    session: Session, run_id: int, listing: SourceSpec, links: set[tuple[str, str]]
+) -> None:
+    """Keep advertiser leads separate from the publisher's approval and daily execution."""
+    watch = load_yaml(CONFIG / "onboarding.yaml")["greek_advertisers"]
+    provider = "Jobfind" if listing.source_id == "seed-jobfind" else "CareerNet"
+    key = f"{provider.lower()}_candidate"
+    for sid, names in watch.items():
+        matches = {(name, url) for name in names for label, url in links if label == normalize(name)}
+        if len(matches) != 1 or sid in excluded_source_ids():
+            continue
+        name, url = matches.pop()
+        source = session.get(Source, sid)
+        if not source or source.enabled or source.settings.get("country") != "GR":
+            continue
+        entry = get_entry(session, source)
+        options = source.settings.get("options", {})
+        if (
+            entry.shared_source_id
+            or entry.feed_approval
+            or options.get("careernet_candidate")
+            or options.get("jobfind_candidate")
+        ):
+            continue
+        lead = {"employer": name, "url": url, "listing": listing.career_url}
+        source.settings = {**source.settings, "options": {**options, key: lead}}
+        entry.candidate_url = url
+        entry.reviewed_at = utcnow()
+        if not entry.disposition:
+            entry.status = "feed_review"
+        entry.reason = f"Review the newly observed {provider} advertiser account before approval"
+        session.add(
+            OnboardingAttempt(
+                source_id=sid,
+                run_id=run_id,
+                phase="advertiser_discovery",
+                outcome="route_pending_review",
+                reason=entry.reason,
+                url=url,
+                details=lead,
+            )
+        )
+
+
 def board_spec(source: Source, board_url: str, evidence_url: str) -> SourceSpec:
     board = urlsplit(public_url(board_url))
     public_url(evidence_url)
@@ -44,6 +88,81 @@ def board_spec(source: Source, board_url: str, evidence_url: str) -> SourceSpec:
         raise ValueError("Reviewed applicant tracking boards must use HTTPS")
     host = board.hostname or ""
     tenant = board.path.strip("/")
+    if host in {"www.careernet.gr", "marine.careernet.gr"}:
+        lead = source.settings.get("options", {}).get("careernet_candidate", {})
+        names = load_yaml(CONFIG / "onboarding.yaml")["greek_advertisers"].get(source.id, [])
+        path = "jobs" if host == "marine.careernet.gr" else "aggelies"
+        if (
+            board_url != lead.get("url")
+            or lead.get("employer") not in names
+            or board.netloc != host
+            or board.path != f"/{path}"
+            or not re.fullmatch(r"customer=[1-9][0-9]{0,9}", board.query)
+        ):
+            raise ValueError("Approve only this publisher's observed CareerNet advertiser account")
+        return SourceSpec.model_validate(
+            {
+                **source.settings,
+                "category": "indexed",
+                "career_url": board_url,
+                "collection_method": "Public CareerNet employer-filtered listings and page totals",
+                "adapter": "html",
+                "enabled": True,
+                "access_policy": "approved_public",
+                "allowed_hosts": [host],
+                "schedule": "priority_sources",
+                "notes": f"Reviewed CareerNet account for {lead['employer']} at {evidence_url}",
+                "options": {
+                    **source.settings.get("options", {}),
+                    **load_yaml(CONFIG / "sources.yaml")["careernet_accounts"][host],
+                    "employer": lead["employer"],
+                    "official_career_url": board_url,
+                },
+            }
+        )
+    if host == "www.jobfind.gr":
+        config = load_yaml(CONFIG / "onboarding.yaml")
+        reviewed = config["approved_boards"].get(source.id, {})
+        lead = source.settings.get("options", {}).get("jobfind_candidate", {})
+        if (
+            not reviewed
+            and lead.get("url") == board_url
+            and lead.get("listing") == DIRECTORY
+            and lead.get("employer") in config["greek_advertisers"].get(source.id, [])
+        ):
+            reviewed = {
+                "board_url": board_url,
+                "jobfind_company": lead["employer"],
+                "advertisers": [lead["employer"]],
+                "search_url": employer_search(board_url),
+            }
+        if reviewed.get("board_url") != board_url or not reviewed.get("jobfind_company"):
+            raise ValueError("This Jobfind employer account has not been reviewed for this source")
+        search_url = employer_search(board_url)
+        if reviewed.get("search_url") != search_url:
+            raise ValueError("This Jobfind search has not been approved for this account")
+        return SourceSpec.model_validate(
+            {
+                **source.settings,
+                "category": "indexed",
+                "career_url": search_url,
+                "collection_method": "Public Jobfind company search and advertiser on each job detail",
+                "adapter": "html",
+                "enabled": True,
+                "access_policy": "approved_public",
+                "allowed_hosts": [host],
+                "schedule": "priority_sources",
+                "notes": f"Review the filtered Jobfind account and named advertisers. Evidence at {evidence_url}",
+                "options": {
+                    **source.settings.get("options", {}),
+                    "employer": source.name,
+                    "official_career_url": search_url,
+                    "jobfind_profile": board_url,
+                    "jobfind_company": reviewed["jobfind_company"],
+                    "jobfind_advertisers": reviewed["advertisers"],
+                },
+            }
+        )
     is_tenant = bool(re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]*", tenant))
     if host == "apply.workable.com" and is_tenant:
         adapter, endpoint = "workable_widget", f"https://{host}/api/v1/widget/accounts/{tenant}"
@@ -111,7 +230,7 @@ def get_entry(session: Session, source: Source) -> SourceOnboarding:
 
 def approve_homepage(session: Session, source: Source, url: str, evidence: str) -> SourceOnboarding:
     if source.enabled:
-        raise ValueError("This source already has a daily collection configuration")
+        raise ValueError("This source is already configured for collection")
     public_url(url)
     public_url(evidence)
     entry = get_entry(session, source)
@@ -127,7 +246,7 @@ def approve_homepage(session: Session, source: Source, url: str, evidence: str) 
 
 def approve_feed(session: Session, source: Source, url: str, evidence: str) -> SourceOnboarding:
     if source.enabled:
-        raise ValueError("This source already has a daily collection configuration")
+        raise ValueError("This source is already configured for collection")
     board_spec(source, url, evidence)
     entry = get_entry(session, source)
     entry.feed_approval = {"board_url": url, "evidence_url": evidence, "at_utc": utcnow().isoformat()}
@@ -150,13 +269,13 @@ def classify(
         if source.verification_status in RESTRICTED:
             return (
                 "access_restricted",
-                f"Daily collection reports {source.verification_status.replace('_', ' ')}",
+                f"Latest collection reports {source.verification_status.replace('_', ' ')}",
             )
         if source.verification_status == "partial":
             return "daily_partial", "Review the partial collection outcome in Source Coverage"
         if source.operational_at:
             return "daily_operational", "A live vacancy or source collection has succeeded"
-        return "daily_configured", "Daily source is enabled and awaiting a completed collection"
+        return "daily_configured", "Source is enabled and awaiting a completed collection"
     if shared:
         return "shared_feed", "A separately configured source covers this organisation or board"
     if entry.disposition:
@@ -165,6 +284,8 @@ def classify(
         return entry.disposition["status"], entry.disposition["reason"]
     if source.id == "local-job-alerts" or source.settings.get("access_policy") == "manual":
         return "manual_alert", "Use the configured alert import or manual review workflow"
+    if source.settings.get("access_policy") == "restricted" and not entry.feed_approval:
+        return "manual_alert", source.settings.get("notes") or "Public automation is restricted"
     if entry.activated_at or source.settings.get("career_url"):
         return "disabled", "Review the existing disabled collection configuration"
     if entry.feed_approval:
@@ -204,7 +325,11 @@ def sync_registry(session: Session, selected: set[str] | None = None) -> list[So
     onboarding_config = load_yaml(CONFIG / "onboarding.yaml")
     approvals = onboarding_config["approved_boards"]
     shared_routes = onboarding_config.get("shared_routes", {})
-    sources = session.scalars(select(Source).order_by(Source.priority.desc(), Source.id)).all()
+    sources = session.scalars(
+        select(Source)
+        .where(Source.id.not_in(excluded_source_ids()))
+        .order_by(Source.priority.desc(), Source.id)
+    ).all()
     enabled_ids = {source.id for source in sources if source.enabled}
     existing = {row.source_id: row for row in session.scalars(select(SourceOnboarding))}
     mapped: dict[str, str] = {}
@@ -235,6 +360,8 @@ def sync_registry(session: Session, selected: set[str] | None = None) -> list[So
         entry.candidate_url = (
             (entry.feed_approval or {}).get("board_url")
             or options.get("official_career_url")
+            or (options.get("careernet_candidate") or {}).get("url")
+            or (options.get("jobfind_candidate") or {}).get("url")
             or research.get("careers_page")
             or (leads[0]["url"] if leads else None)
         )
@@ -271,7 +398,33 @@ def sync_registry(session: Session, selected: set[str] | None = None) -> list[So
                 entry.candidate_url = configured["board_url"]
                 entry.next_check_at = None
         entry.shared_source_id = shared if not source.enabled else None
+        review = onboarding_config.get("reviewed_links", {}).get(source.id)
+        use_review = (
+            review
+            and not source.enabled
+            and not shared
+            and not entry.feed_approval
+            and not entry.disposition
+            and not options.get("careernet_candidate")
+            and not options.get("jobfind_candidate")
+            and not (entry.homepage_approval or {}).get("at_utc")
+            and (not entry.candidate_url or entry.candidate_url.rstrip("/") == review["url"].rstrip("/"))
+        )
+        if use_review:
+            entry.candidate_url = public_url(review["url"])
         entry.status, entry.reason = classify(source, entry, discovery, entry.shared_source_id)
+        if use_review and entry.status == "feed_review":
+            entry.status = "manual_alert" if review.get("manual") else "feed_review"
+            entry.reason = review["reason"]
+        if (
+            (options.get("careernet_candidate") or options.get("jobfind_candidate"))
+            and not source.enabled
+            and not entry.feed_approval
+            and not entry.shared_source_id
+            and not entry.disposition
+        ):
+            provider = "Jobfind" if options.get("jobfind_candidate") else "CareerNet"
+            entry.reason = f"Review the newly observed {provider} advertiser account before approval"
         entry.reviewed_at = now
         entries.append(entry)
     session.flush()
@@ -291,6 +444,12 @@ async def inspect(client: PublicHTTP, check: Check) -> tuple[str, str | None, di
         evidence = await check_homepage(client, Target(check.spec.source_id, check.url, check.spec))
         return evidence["outcome"], evidence.get("reason"), evidence
     try:
+        if check.phase == "advertisers":
+            page = await client.get(check.url, check.spec)
+            if str(page.url) != DIRECTORY:
+                raise CollectionError("parser_failure", "Jobfind redirected away from its directory")
+            links = advertisers(page.text)
+            return "directory_checked", None, {"accounts": len(links), "links": links}
         result = await ADAPTERS[check.spec.adapter].validate(client, check.spec)
     except CollectionError as exc:
         return (
@@ -313,8 +472,6 @@ async def inspect(client: PublicHTTP, check: Check) -> tuple[str, str | None, di
     }
     if result.rejected or result.partial_reason:
         return "parser_failure", result.partial_reason or f"{result.rejected} invalid records", evidence
-    if result.postings and not complete_metadata:
-        return "missing_metadata", "No posting supplied a date, work location and a job URL", evidence
     return "validated", None, evidence
 
 
@@ -330,7 +487,28 @@ def pending_checks(session: Session, run: SearchRun) -> tuple[int, list[Check]]:
     }
     checks = []
     now = utcnow()
+    directory = load_yaml(CONFIG / "onboarding.yaml")["jobfind_directory"]
     for entry in entries:
+        if (
+            entry.source_id == directory["source_id"] == "seed-jobfind"
+            and directory["url"] == DIRECTORY
+            and (entry.source_id, "advertisers") not in attempted
+        ):
+            from app.orchestration import source_spec
+
+            listing = session.get(Source, entry.source_id)
+            if listing and listing.enabled:
+                approved = source_spec(session, listing)
+                if (
+                    approved.access_policy == "approved_public"
+                    and "www.jobfind.gr" in approved.allowed_hosts
+                    and not approved.requires_authentication
+                    and not approved.requires_subscription
+                ):
+                    spec = approved.model_copy(
+                        update={"career_url": DIRECTORY, "collection_method": directory["method"]}
+                    )
+                    checks.append(Check("advertisers", spec, DIRECTORY, directory))
         if entry.next_check_at and entry.next_check_at > now:
             continue
         source = session.get(Source, entry.source_id)
@@ -368,6 +546,11 @@ def store_check(
     entry = session.get(SourceOnboarding, check.spec.source_id)
     source = session.get(Source, check.spec.source_id)
     now = utcnow()
+    if check.phase == "advertisers":
+        links = details.pop("links", set())
+        current_run = session.get(SearchRun, run_id)
+        if links and source and source.enabled and current_run and not current_run.cancel_requested:
+            record_advertisers(session, run_id, check.spec, links)
     session.add(
         OnboardingAttempt(
             run_id=run_id,
@@ -405,7 +588,7 @@ def store_check(
         entry.reason = reason or (
             "Review the discovered careers link" if leads else "No careers link found"
         )
-        entry.next_check_at = now + timedelta(days=1) if outcome in RETRYABLE else None
+        entry.next_check_at = now + timedelta(days=1) if outcome in TRANSIENT else None
     else:
         approval = entry.feed_approval or {}
         if approval != check.approval or source.settings.get("career_url"):
@@ -435,9 +618,10 @@ def store_check(
             entry.reason = "Public feed validated and enabled for this search"
             entry.next_check_at = None
         else:
-            entry.status = "validation_retry" if outcome in RETRYABLE else "validation_blocked"
+            retry = outcome in TRANSIENT or outcome == "awaiting_advertisements"
+            entry.status = "validation_retry" if retry else "validation_blocked"
             entry.reason = f"{outcome.replace('_', ' ')}. {reason or 'Review the feed configuration'}"
-            entry.next_check_at = now + timedelta(days=1) if outcome in RETRYABLE else None
+            entry.next_check_at = now + timedelta(days=1) if retry else None
 
 
 async def advance_registry(engine: Engine, client: PublicHTTP, run_id: int) -> None:

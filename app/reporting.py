@@ -5,10 +5,11 @@ from html import escape
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import exists, func, or_, select
+from sqlalchemy import and_, exists, func, or_, select
 from sqlalchemy.orm import Session
 
 from agents.local_evidence import evidence_rows
+from agents.local_fit import review_rows
 from app.config import RECENT_VACANCY_DAYS
 from app.db import utcnow
 from app.models import (
@@ -28,13 +29,15 @@ from app.models import (
 )
 from app.orchestration import SUCCESS, validated_shipping_count, whole_registry_filter
 from app.ranking import GREECE_BASED
-from app.registry import slug
+from app.registry import excluded_source_ids, is_vacancy_publisher, slug
 from app.vacancies import profile_match_filter
 
 
-def recent_active_vacancies(now: datetime | None = None):
+def recent_active_vacancies(
+    now: datetime | None = None, days: int = RECENT_VACANCY_DAYS, *, indexed_source_id: str | None = None
+):
     now = now or utcnow()
-    cutoff = now - timedelta(days=RECENT_VACANCY_DAYS)
+    cutoff = now - timedelta(days=days)
     newer_listing = (
         exists()
         .where(
@@ -48,19 +51,23 @@ def recent_active_vacancies(now: datetime | None = None):
         exists()
         .where(
             Observation.vacancy_id == Vacancy.id,
-            Observation.source_id == Vacancy.source_id,
+            Observation.source_id == (indexed_source_id or Vacancy.source_id),
             Observation.last_seen >= cutoff,
             ~newer_listing,
         )
         .correlate(Vacancy)
     )
+    listing_statuses: tuple[str, ...] = ("employer_listed", "recruiter_listed")
+    if indexed_source_id:
+        listing_statuses += ("indexed_only",)
     return (
         (Vacancy.status == "active")
+        & Vacancy.source_id.not_in(excluded_source_ids())
         & Vacancy.published_at.between(cutoff, now)
         & or_(Vacancy.closing_at.is_(None), Vacancy.closing_at >= now)
         & or_(
             (Vacancy.verification_status == "verified_active") & (Vacancy.last_verified >= cutoff),
-            Vacancy.verification_status.in_(("employer_listed", "recruiter_listed")) & current_listing,
+            Vacancy.verification_status.in_(listing_statuses) & current_listing,
         )
     )
 
@@ -73,9 +80,9 @@ def visible_employer():
     return or_(~ignored, Employer.validated_at.is_not(None), greek_vacancy)
 
 
-def local_day(timezone: str) -> tuple[datetime, datetime, str]:
+def local_day(timezone: str, now: datetime | None = None) -> tuple[datetime, datetime, str]:
     zone = ZoneInfo(timezone)
-    day = datetime.now(zone).date()
+    day = (now or utcnow()).replace(tzinfo=UTC).astimezone(zone).date()
     start = datetime.combine(day, time.min, zone)
     end = datetime.combine(day + timedelta(days=1), time.min, zone)
     return (
@@ -86,7 +93,8 @@ def local_day(timezone: str) -> tuple[datetime, datetime, str]:
 
 
 def coverage(session: Session, start: datetime, end: datetime) -> dict[str, Any]:
-    sources = session.scalars(select(Source)).all()
+    sources = session.scalars(select(Source).where(Source.id.not_in(excluded_source_ids()))).all()
+    in_scope = {source.id for source in sources}
     enabled = {source.id for source in sources if source.enabled}
     now = utcnow()
     current_due = {
@@ -99,19 +107,32 @@ def coverage(session: Session, start: datetime, end: datetime) -> dict[str, Any]
         select(SearchRun).where(SearchRun.created_at >= start, SearchRun.created_at < end)
     ):
         if run.scope.get("due_only"):
-            due_selections.update(run.selected)
+            due_selections.update(in_scope.intersection(run.selected))
     attempts = session.scalars(
         select(Execution)
         .where(
-            Execution.started_at >= start,
-            Execution.started_at < end,
+            or_(
+                and_(Execution.started_at >= start, Execution.started_at < end),
+                and_(Execution.finished_at >= start, Execution.finished_at < end),
+            ),
             Execution.outcome != "not_attempted",
+            Execution.source_id.not_in(excluded_source_ids()),
         )
         .order_by(Execution.started_at, Execution.id)
     ).all()
     attempted = {item.source_id for item in attempts}
-    successful = {item.source_id for item in attempts if item.outcome in SUCCESS}
+    successful = {
+        item.source_id
+        for item in attempts
+        if item.outcome in SUCCESS and item.finished_at and start <= item.finished_at < end
+    }
     latest = {item.source_id: item.outcome for item in attempts}
+    last_finished = {
+        item.source_id: item.outcome
+        for item in attempts
+        if item.finished_at and start <= item.finished_at < end and item.outcome != "interrupted"
+    }
+    failed_after_success = {sid for sid in successful if last_finished.get(sid) not in SUCCESS}
     partial = {key for key, value in latest.items() if value == "partial_success"} - successful
     inaccessible = {
         key
@@ -130,18 +151,9 @@ def coverage(session: Session, start: datetime, end: datetime) -> dict[str, Any]
                 SourceOnboarding.status == "shared_feed"
             )
         )
-        if target_id in enabled
+        if target_id in enabled and source_id in in_scope
     }
-    vacancy_publishers = {
-        source.id
-        for source in sources
-        if source.settings.get("access_policy") != "manual"
-        and (
-            source.category.endswith(("_employer", "_recruitment"))
-            or source.category in {"employer", "recruiter", "job_board", "executive_search", "indexed"}
-            or (source.category == "ai_recruiter" and source.enabled)
-        )
-    } - shared
+    vacancy_publishers = {source.id for source in sources if is_vacancy_publisher(source)} - shared
     greek_publishers = {
         source.id
         for source in sources
@@ -154,6 +166,7 @@ def coverage(session: Session, start: datetime, end: datetime) -> dict[str, Any]
             "registered": len(publishers),
             "enabled": len(publishers & enabled),
             "completed": completed,
+            "failed_after_success": len(failed_after_success & publishers & enabled),
             "outside_daily_search": len(publishers - enabled),
             "coverage_pct": percent(completed, len(publishers)),
         }
@@ -236,14 +249,26 @@ def source_rows(session: Session) -> list[dict]:
             select(Execution).join(ranked, ranked.c.id == Execution.id).where(ranked.c.position == 1)
         )
     }
-    sources = session.scalars(select(Source).order_by(Source.priority.desc(), Source.name)).all()
+    sources = session.scalars(
+        select(Source)
+        .where(Source.id.not_in(excluded_source_ids()))
+        .order_by(Source.priority.desc(), Source.name)
+    ).all()
     mapped_seeds: dict[str, list[str]] = {}
+    enabled = {source.id for source in sources if source.enabled}
     for source in sources:
         company = source.settings.get("options", {}).get("employer")
         if company and source.settings.get("career_url"):
             seed_id = f"seed-{slug(company)}"
             if seed_id != source.id:
                 mapped_seeds.setdefault(seed_id, []).append(source.id)
+    for source_id, target_id in session.execute(
+        select(SourceOnboarding.source_id, SourceOnboarding.shared_source_id).where(
+            SourceOnboarding.status == "shared_feed"
+        )
+    ):
+        if target_id and target_id in enabled and source_id not in enabled:
+            mapped_seeds[source_id] = [target_id]
     relevant = dict(
         session.execute(
             select(Vacancy.source_id, func.count())
@@ -260,6 +285,7 @@ def source_rows(session: Session) -> list[dict]:
     now = utcnow()
     for source in sources:
         execution = latest.get(source.id)
+        job_stats = execution.stats if execution and is_vacancy_publisher(source) else {}
         links = mapped_seeds.get(source.id, [])
         options = source.settings.get("options", {})
         research = options.get("website_research") or {}
@@ -320,6 +346,8 @@ def source_rows(session: Session) -> list[dict]:
                 "due": source.enabled and (source.next_due is None or source.next_due <= now),
                 "outcome": execution.outcome if execution else "not_attempted",
                 "response_status": execution.response_status if execution else None,
+                "postings_fetched": job_stats.get("postings_fetched"),
+                "postings_outside_scope": job_stats.get("postings_outside_scope"),
                 "greece_based_vacancies": (
                     execution.discovered if execution and execution.stats.get("greece_only") else None
                 ),
@@ -332,6 +360,16 @@ def source_rows(session: Session) -> list[dict]:
 
 def summary(session: Session, timezone: str) -> dict:
     start, end, _ = local_day(timezone)
+    weekly_total, weekly_verified = session.execute(
+        select(func.count(), func.count().filter(Vacancy.verification_status == "verified_active"))
+        .select_from(Vacancy)
+        .join(Match)
+        .where(
+            Vacancy.eligibility == GREECE_BASED,
+            recent_active_vacancies(days=7),
+            profile_match_filter(),
+        )
+    ).one()
     active = (
         select(Vacancy)
         .outerjoin(Match)
@@ -349,6 +387,8 @@ def summary(session: Session, timezone: str) -> dict:
     return {
         **coverage(session, start, end),
         "new_vacancies": session.scalar(select(func.count()).select_from(active.subquery())),
+        "weekly_matches": weekly_total,
+        "weekly_verified": weekly_verified,
         "verified_active": session.scalar(
             select(func.count()).select_from(
                 active.where(Vacancy.verification_status == "verified_active").subquery()
@@ -379,7 +419,14 @@ def summary(session: Session, timezone: str) -> dict:
         ),
         "validated_greek_shipping": validated_shipping_count(session),
         "intelligence_signals": session.scalar(
-            select(func.count()).select_from(Intelligence).where(Intelligence.created_at >= start)
+            select(func.count())
+            .select_from(Intelligence)
+            .join(Source)
+            .where(
+                Intelligence.created_at >= start,
+                Source.category == "sector_recruitment_signals",
+                Source.id.not_in(excluded_source_ids()),
+            )
         ),
         "ai_calls": session.scalar(
             select(func.count()).select_from(APIUsage).where(APIUsage.at >= start)
@@ -420,7 +467,7 @@ def export_table(rows: list[dict], kind: str) -> bytes:
 
 
 def generate(
-    session: Session, timezone: str, *, save: bool = True, local_model: str = ""
+    session: Session, timezone: str, *, save: bool = True, local_model: str = "", profile_model: str = ""
 ) -> ExecutiveReport:
     _, _, day = local_day(timezone)
     end = utcnow()
@@ -447,6 +494,7 @@ def generate(
         .order_by(Vacancy.match_score.desc(), Vacancy.first_seen.desc())
     ).all()
     role_evidence = evidence_rows(session, [job for job, _ in candidates], local_model)
+    reviews = review_rows(session, [job for job, _ in candidates], profile_model)
     sections = [
         (
             "Verified active vacancies",
@@ -479,8 +527,17 @@ def generate(
             [
                 f"{metrics['new_vacancies']} active Greece-based profile matches posted in the past 72 hours, "
                 f"including {metrics['verified_active']} with direct vacancy verification.",
+                f"The seven-day view in Vacancy Explorer contains {metrics['weekly_matches']} active matches, "
+                f"including {metrics['weekly_verified']} directly verified.",
                 f"{metrics['priority']} geographically eligible priority opportunities.",
                 f"{metrics['operational']} operational sources across {metrics['discovered']} registered sources.",
+                *(
+                    [
+                        f"Local CV reviews ({profile_model}) cover {len(reviews)} of {len(candidates)} matches. These assessments are advisory."
+                    ]
+                    if profile_model
+                    else []
+                ),
                 *(
                     [
                         f"Local AI highlighted a source excerpt for "
@@ -515,6 +572,21 @@ def generate(
                 or "No mandatory gap confirmed by the deterministic rules"
             )
             signal = role_evidence.get(job.id)
+            advisory = ""
+            if review := reviews.get(job.id):
+                advisory = f" CV fit {review['fit']} · {review['scope']} scope."
+                for key, label in (
+                    ("work", "Employment"),
+                    ("project", "Independent project"),
+                    ("cv", "CV term"),
+                ):
+                    if review[key]:
+                        advisory += f" {label} — {review[key]}."
+                if review["check"]:
+                    advisory += f" Check the posting wording “{review['check']}”"
+                for line in review["other_requirements"]:
+                    advisory += f" “{line}”"
+                advisory += " " + " ".join(review["actions"])
             excerpt = (
                 f" Posting excerpt ({signal['model'] or 'keyword match'}) [{signal['topic']}] "
                 f"“{signal['excerpt']}”"
@@ -528,7 +600,7 @@ def generate(
                 f"Match {job.match_score}, interval {match.lower}–{match.upper}. "
                 f"Compensation {salary}. Experience {experience}. Gaps {gaps}. "
                 f"Application {job.application_url or 'direct application link unavailable'}. "
-                f"Job description {job.source_url}.{excerpt}"
+                f"Job description {job.source_url}.{excerpt}{advisory}"
             )
             if save:
                 job.previously_reported = True
@@ -536,11 +608,18 @@ def generate(
     blocks.extend(
         [
             (
-                "Recruitment intelligence",
+                "Sector recruitment signals",
                 [
                     f"{row.facts['headline']}. {row.event_type}. {row.inference['confidence']}. {row.source_url}"
                     for row in session.scalars(
-                        select(Intelligence).where(Intelligence.created_at >= start).limit(30)
+                        select(Intelligence)
+                        .join(Source)
+                        .where(
+                            Intelligence.created_at >= start,
+                            Source.category == "sector_recruitment_signals",
+                            Source.id.not_in(excluded_source_ids()),
+                        )
+                        .limit(30)
                     )
                 ],
             ),

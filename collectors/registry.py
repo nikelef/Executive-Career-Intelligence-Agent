@@ -17,6 +17,6 @@ ADAPTERS: dict[str, Collector] = {
     },
     **{
         name: WebCollector()
-        for name in ("html", "rss", "news_rss", "directory", "personio", "teamtailor")
+        for name in ("html", "rss", "news_rss", "directory", "personio", "teamtailor", "isg_greece")
     },
 }

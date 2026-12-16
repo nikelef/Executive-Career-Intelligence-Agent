@@ -4,6 +4,28 @@ aliases:
   JD Ross: JD Ross Energy
   iPS: iPS Powerful People
   Arc: Arc.dev
+  Almi Marine Management S.A.: Almi Marine
+  Atlantic Bulk Carriers Management Ltd.: Atlantic Bulk
+  Costamare Shipping: Costamare
+  Diana Shipping Services S.A.: Diana Shipping
+  Golden Union Shipping Company S.A.: Golden Union
+  Goldenport Shipmanagement Ltd: Goldenport
+  Grecomar Shipping Agencies Ltd: Grecomar
+  Maran Dry Management Inc.: Maran Dry
+  Meadway Bulkers Ltd: Meadway
+  Navios Group of Companies: Navios
+  Neda Maritime Agency Co. Ltd.: Neda Maritime
+  Seanergy Management Corp.: Seanergy
+  Tsakos Shipping & Trading S.A.: Tsakos
+# Count each reviewed pair once in the Greek shipping target. Keep the underlying
+# group and directory records intact for vacancy attribution and source reviews.
+shipping_reporting_aliases:
+  Danaos Shipping Co.Ltd: Danaos
+  Enesel Group: Enesel
+  Laskaridis Shipping Co Ltd.: Laskaridis Shipping
+  Seanergy Maritime Holdings: Seanergy
+  Technomar Shipping Inc.: Technomar
+  Tsakos Group: Tsakos
 relationships:
   Maran Tankers: Angelicoussis Group
   Maran Dry: Angelicoussis Group

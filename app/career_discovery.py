@@ -13,14 +13,14 @@ from app.config import CONFIG, Settings, SourceSpec, load_yaml
 from app.db import utcnow
 from app.models import ScheduledAction, Source
 from app.orchestration import acquire, heartbeat, release
-from app.registry import normalize
+from app.registry import excluded_source_ids, normalize
 from app.source_websites import website_host
 from collectors.http import CollectionError, PublicHTTP
 
 CAREER_LABEL = re.compile(
-    r"\b(?:careers?|job opportunities|job openings|open positions|vacanc(?:ies|y)|"
+    r"\b(?:careers?|job opportunities|job openings|job positions|shore[- ]based jobs|open positions|vacanc(?:ies|y)|"
     r"work with us|join (?:us|our (?:team|people))|"
-    r"καριερα|καριερασ|σταδιοδρομιασ?|θεσεισ εργασιασ|προσληψεισ)\b"
+    r"καριερα|καριερασ|σταδιοδρομιασ?|θεσεισ εργασιασ|ευκαιριεσ εργασιασ|προσληψεισ)\b"
 )
 CAREER_PATH = re.compile(r"(?:^|/)(?:careers?|jobs?|vacancies|open-positions|kariera)(?:/|$)", re.I)
 ATS_HOSTS = {
@@ -92,7 +92,9 @@ def targets(session: Session, config: dict, now: datetime) -> list[Target]:
     sources = {
         row.id: row
         for row in session.scalars(
-            select(Source).where(Source.id.in_(approved), Source.enabled.is_(False))
+            select(Source).where(
+                Source.id.in_(approved.keys() - excluded_source_ids()), Source.enabled.is_(False)
+            )
         )
     }
     known_feeds = {

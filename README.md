@@ -6,7 +6,7 @@ ECIA monitors recruitment sources, stores vacancy histories and source evidence,
 
 Double-click **ECIA** on the Desktop to start the API, dashboard and scheduler in the background. The launcher reuses running services and opens the dashboard once it is ready. To launch from the project folder, run `.\scripts\start.ps1`. Service logs are saved under `logs\`.
 
-Click **Search now** in Executive Overview for an immediate search. Automatic searches run every 24 hours while ECIA is running and the computer is awake. Source Onboarding tracks every entry and tests approved destinations before collection. Source Coverage shows completed searches. Vacancy Explorer and the executive report show active Greece-based profile matches posted in the past 72 hours.
+Click **Search now** in Executive Overview to start a full search. The worker waits for a request. To retry incomplete sources, select the run in Settings and click **Retry incomplete sources**. Source Onboarding tracks every entry and tests approved destinations before collection. Source Coverage shows completed searches. Vacancy Explorer and the executive report show active Greece-based profile matches posted in the past 72 hours.
 
 Run these commands from the project directory in PowerShell.
 
@@ -21,7 +21,7 @@ Open a second PowerShell window in the same directory.
 .\scripts\run.ps1 Dashboard
 ```
 
-Visit the local dashboard. The API also serves a read-only overview with authentication support. Run the scheduler in a third terminal to process requests and automatic searches. [Local dashboard](http://127.0.0.1:8501) · [API overview](http://127.0.0.1:8000)
+Visit the local dashboard. The API also serves a read-only overview with authentication support. Run the scheduler in a third terminal to process search requests. [Local dashboard](http://127.0.0.1:8501) · [API overview](http://127.0.0.1:8000)
 
 ```powershell
 .\scripts\run.ps1 Scheduler

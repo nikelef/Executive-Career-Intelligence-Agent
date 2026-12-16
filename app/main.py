@@ -3,14 +3,15 @@ from datetime import timedelta
 from html import escape
 from typing import Annotated, Literal
 
-from fastapi import Depends, FastAPI, File, HTTPException, Request, UploadFile
+from fastapi import Depends, FastAPI, File, HTTPException, Query, Request, UploadFile
 from fastapi.responses import HTMLResponse, Response
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from pydantic import BaseModel, Field
-from sqlalchemy import and_, func, select, text
+from sqlalchemy import and_, exists, func, or_, select, text
 from sqlalchemy.orm import Session
 
 from agents.local_evidence import evidence_rows
+from agents.local_fit import review_rows
 from app.config import RECENT_VACANCY_DAYS, VACANCY_SCOPE_HEADER, Settings, SourceSpec
 from app.db import engine_for, utcnow
 from app.intelligence import validate_employer
@@ -35,7 +36,7 @@ from app.models import (
 )
 from app.onboarding import approve_feed, approve_homepage, get_entry, public_url, sync_registry
 from app.operations import record_application, store_alerts
-from app.orchestration import SUCCESS, enqueue, whole_registry_filter
+from app.orchestration import SUCCESS, enqueue, scheduled_search_filter, whole_registry_filter
 from app.profile import (
     MAX_DOCUMENT,
     Profile,
@@ -45,7 +46,7 @@ from app.profile import (
     store_document,
 )
 from app.ranking import GREECE_BASED
-from app.registry import save_source
+from app.registry import excluded_source_ids, is_vacancy_publisher, save_source
 from app.reporting import (
     coverage,
     export_table,
@@ -185,6 +186,8 @@ def source_detail(session: DB, source_id: str):
 
 @api.put("/api/sources/{source_id}", dependencies=protected)
 def edit_source(session: DB, source_id: str, spec: SourceSpec):
+    if source_id in excluded_source_ids():
+        raise HTTPException(400, "Source is outside the monitoring scope")
     if source_id != spec.source_id:
         raise HTTPException(400, "Source IDs differ")
     try:
@@ -205,6 +208,8 @@ def onboarding_queue(session: DB):
             "name": source.name,
             "sector": source.sector,
             "market": source.settings.get("country"),
+            "vacancy_publisher": is_vacancy_publisher(source) and not entry.shared_source_id,
+            "enabled": source.enabled,
             "status": entry.status,
             "next_action": entry.reason,
             "website_url": entry.website_url,
@@ -216,6 +221,7 @@ def onboarding_queue(session: DB):
         for entry, source in session.execute(
             select(SourceOnboarding, Source)
             .join(Source, Source.id == SourceOnboarding.source_id)
+            .where(Source.id.not_in(excluded_source_ids()))
             .order_by(Source.priority.desc(), Source.name, Source.id)
         )
     ]
@@ -293,7 +299,7 @@ def review_onboarding(
     session: DB, source_id: str, phase: Literal["homepage", "feed"], approval: OnboardingApproval
 ):
     source = session.get(Source, source_id)
-    if source is None:
+    if source is None or source_id in excluded_source_ids():
         raise HTTPException(404, "Source does not exist")
     action = approve_homepage if phase == "homepage" else approve_feed
     try:
@@ -314,15 +320,20 @@ class OnboardingDecision(BaseModel):
 @api.post("/api/onboarding/{source_id}/decision", dependencies=protected)
 def onboarding_decision(session: DB, source_id: str, decision: OnboardingDecision):
     source = session.get(Source, source_id)
-    if source is None or source.enabled:
-        raise HTTPException(400, "Choose an entry outside daily collection")
+    if source is None or source.enabled or source_id in excluded_source_ids():
+        raise HTTPException(400, "Choose an entry outside the configured search")
     try:
         public_url(decision.evidence_url)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
     if decision.status == "shared_feed":
         target = session.get(Source, decision.shared_source_id) if decision.shared_source_id else None
-        if not target or not target.enabled or not target.operational_at:
+        if (
+            not target
+            or target.id in excluded_source_ids()
+            or not target.enabled
+            or not target.operational_at
+        ):
             raise HTTPException(400, "Choose an operational source for the shared feed")
     elif decision.shared_source_id:
         raise HTTPException(400, "A shared source is only valid for a shared feed")
@@ -335,21 +346,42 @@ def onboarding_decision(session: DB, source_id: str, decision: OnboardingDecisio
 
 
 def vacancy_query(
-    sector=None, query="", minimum=0, eligibility=None, verification=None, include_excluded=False
+    sector=None,
+    query="",
+    minimum=0,
+    eligibility=None,
+    verification=None,
+    include_excluded=False,
+    *,
+    days=RECENT_VACANCY_DAYS,
+    source_id: str | None = None,
+    indexed_source_id: str | None = None,
 ):
     statement = (
         select(Vacancy, Match)
         .outerjoin(Match)
-        .where(Vacancy.eligibility == GREECE_BASED, recent_active_vacancies())
+        .where(
+            Vacancy.eligibility == GREECE_BASED,
+            recent_active_vacancies(days=days, indexed_source_id=indexed_source_id),
+        )
         .order_by(Vacancy.match_score.desc().nulls_last(), Vacancy.first_seen.desc())
     )
     if not include_excluded:
         statement = statement.where(profile_match_filter())
     if sector:
         statement = statement.where(Vacancy.industry == sector)
+    if source_id is not None:
+        statement = statement.where(
+            or_(
+                Vacancy.source_id == source_id,
+                exists().where(
+                    Observation.vacancy_id == Vacancy.id,
+                    Observation.source_id == source_id,
+                    Observation.last_seen >= utcnow() - timedelta(days=days),
+                ),
+            )
+        )
     if query:
-        from sqlalchemy import or_
-
         statement = statement.where(
             or_(
                 Vacancy.title.icontains(query, autoescape=True),
@@ -374,15 +406,44 @@ def vacancies(
     eligibility: str | None = None,
     verification: str | None = None,
     offset: int = 0,
+    days: Annotated[int, Query(ge=3, le=30)] = RECENT_VACANCY_DAYS,
+    source_id: str | None = None,
+    include_excluded: bool = False,
 ):
-    return [
-        serialized_vacancy(job, match)
-        for job, match in session.execute(
-            vacancy_query(sector, query[:200], minimum, eligibility, verification)
-            .offset(max(0, offset))
-            .limit(500)
+    if source_id in excluded_source_ids():
+        return []
+    indexed_source_id = None
+    if (
+        source_id
+        and (source := session.get(Source, source_id))
+        and source.enabled
+        and source.category == "ai_recruiter"
+    ):
+        indexed_source_id = source.id
+    items = session.execute(
+        vacancy_query(
+            sector,
+            query[:200],
+            minimum,
+            eligibility,
+            verification,
+            include_excluded,
+            days=days,
+            source_id=source_id,
+            indexed_source_id=indexed_source_id,
         )
-    ]
+        .offset(max(0, offset))
+        .limit(500)
+    ).all()
+    reviews = review_rows(session, [job for job, _ in items], settings.profile_review_model)
+    rows = []
+    for job, match in items:
+        row = serialized_vacancy(job, match)
+        if settings.profile_review_model:
+            review = reviews.get(job.id, {})
+            row.update(local_fit=review.get("fit"), assessed_scope=review.get("scope"))
+        rows.append(row)
+    return rows
 
 
 @api.get("/api/vacancies/{vacancy_id}", dependencies=protected)
@@ -395,6 +456,7 @@ def vacancy_detail(session: DB, vacancy_id: int):
         "description": vacancy.description,
         "mandatory": vacancy.mandatory_qualifications,
         "gaps": vacancy.qualification_gaps,
+        "profile_review": review_rows(session, [vacancy], settings.profile_review_model).get(vacancy.id),
         "role_evidence": evidence_rows(session, [vacancy], settings.local_evidence_model).get(
             vacancy.id
         ),
@@ -411,7 +473,16 @@ def vacancy_detail(session: DB, vacancy_id: int):
 
 
 @api.get("/api/employers", dependencies=protected)
-def employers(session: DB, query: str = "", offset: int = 0):
+def employers(session: DB, query: str = "", offset: int = 0, greek_shipping: bool = False):
+    statement = select(Employer).where(
+        Employer.name.icontains(query[:200], autoescape=True), visible_employer()
+    )
+    if greek_shipping:
+        statement = statement.where(
+            Employer.country.in_(("GR", "Greece")),
+            Employer.sector == "maritime",
+            Employer.validated_at.is_not(None),
+        )
     return [
         {
             "id": e.id,
@@ -423,13 +494,7 @@ def employers(session: DB, query: str = "", offset: int = 0):
             "parent_id": e.parent_id,
             "validated": e.validated_at,
         }
-        for e in session.scalars(
-            select(Employer)
-            .where(Employer.name.icontains(query[:200], autoescape=True), visible_employer())
-            .order_by(Employer.name)
-            .offset(max(0, offset))
-            .limit(500)
-        )
+        for e in session.scalars(statement.order_by(Employer.name).offset(max(0, offset)).limit(500))
     ]
 
 
@@ -461,17 +526,29 @@ def approve_employer(session: DB, employer_id: int, review: EmployerReview):
 
 
 @api.get("/api/intelligence", dependencies=protected)
-def signals(session: DB):
+def signals(session: DB, sector: Literal["maritime", "aerospace", "energy"]):
+    query = (
+        select(Intelligence, Source)
+        .join(Source, Intelligence.source_id == Source.id)
+        .where(
+            Source.id.not_in(excluded_source_ids()),
+            Source.category == "sector_recruitment_signals",
+            Source.sector == sector,
+        )
+    )
     return [
         {
             "event_type": row.event_type,
             "source_url": row.source_url,
             "published_at": row.published_at,
+            "publisher": source.name,
             **row.facts,
             **row.inference,
         }
-        for row in session.scalars(
-            select(Intelligence).order_by(Intelligence.created_at.desc()).limit(300)
+        for row, source in session.execute(
+            query.order_by(Intelligence.published_at.desc().nulls_last(), Intelligence.id.desc()).limit(
+                300
+            )
         )
     ]
 
@@ -483,11 +560,16 @@ def platforms(session: DB):
             "id": source.id,
             "platform": source.name,
             "registration": entry.registration,
+            "public_jobs_url": source.settings.get("options", {}).get("official_career_url"),
+            "collection_enabled": source.enabled,
             "last_interaction": entry.last_interaction,
             **entry.details,
         }
         for entry, source in session.execute(
-            select(RecruiterPlatform, Source).join(Source).order_by(Source.name)
+            select(RecruiterPlatform, Source)
+            .join(Source)
+            .where(Source.id.not_in(excluded_source_ids()))
+            .order_by(Source.name)
         )
     ]
 
@@ -640,6 +722,8 @@ class RunRequest(BaseModel):
 
 @api.post("/api/runs", dependencies=protected, status_code=202)
 def queue_run(session: DB, request: RunRequest):
+    if request.source_id in excluded_source_ids():
+        raise HTTPException(400, "Source is outside the monitoring scope")
     run = enqueue(
         session,
         **request.model_dump(),
@@ -658,6 +742,7 @@ def search_now(session: DB):
         .where(
             SearchRun.status.in_(("queued", "running")),
             SearchRun.cancel_requested.is_(False),
+            ~scheduled_search_filter(),
             whole_registry_filter(),
         )
         .order_by(SearchRun.id)
@@ -735,14 +820,25 @@ def export(session: DB, table: Literal["vacancies", "sources"], kind: Literal["c
 
 @api.post("/api/report", dependencies=protected)
 def produce_report(session: DB):
-    report = generate(session, settings.timezone, local_model=settings.local_evidence_model)
+    report = generate(
+        session,
+        settings.timezone,
+        local_model=settings.local_evidence_model,
+        profile_model=settings.profile_review_model,
+    )
     session.commit()
     return {"date": report.day}
 
 
 @api.get("/api/report/{kind}", dependencies=protected)
 def read_report(session: DB, kind: Literal["md", "html"]):
-    report = generate(session, settings.timezone, save=False, local_model=settings.local_evidence_model)
+    report = generate(
+        session,
+        settings.timezone,
+        save=False,
+        local_model=settings.local_evidence_model,
+        profile_model=settings.profile_review_model,
+    )
     return Response(
         report.html if kind == "html" else report.markdown,
         media_type="text/html" if kind == "html" else "text/markdown",
@@ -762,9 +858,7 @@ border-bottom:1px solid #e1eaf2}th{background:#e8f0f7}h1{margin-top:0;font-size:
 
 
 @api.get("/", response_class=HTMLResponse, dependencies=protected)
-def home(
-    session: DB, view: Literal["overview", "vacancies", "sources", "employers", "signals"] = "overview"
-):
+def home(session: DB, view: Literal["overview", "vacancies", "sources", "employers"] = "overview"):
     nav = "".join(
         f'<a href="/?view={route}">{label}</a>'
         for route, label in (
@@ -772,7 +866,6 @@ def home(
             ("vacancies", "Vacancies"),
             ("sources", "Source coverage"),
             ("employers", "Employers"),
-            ("signals", "Corporate intelligence"),
         )
     )
     if view == "overview":
@@ -804,10 +897,8 @@ def home(
         elif view == "sources":
             rows = source_rows(session)
             columns = ("name", "adapter", "operational", "outcome", "last_attempt_utc", "error")
-        elif view == "employers":
-            rows, columns = employers(session), ("company", "sector", "country", "validated")
         else:
-            rows, columns = signals(session), ("headline", "event_type", "confidence", "source_url")
+            rows, columns = employers(session), ("company", "sector", "country", "validated")
         content = (
             "<section><table><thead><tr>"
             + "".join(f"<th>{escape(key.replace('_', ' ').title())}</th>" for key in columns)

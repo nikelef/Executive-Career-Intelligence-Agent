@@ -62,10 +62,13 @@ class Collected:
     items: list[dict[str, Any]] = field(default_factory=list)
     rejected: int = 0
     skipped: int = 0
+    unavailable_details: int = 0
     pages: int = 0
     response_status: int | None = None
     partial_reason: str | None = None
     listing_pages: dict[str, int] = field(default_factory=dict)
+    advertiser_links: set[tuple[str, str]] = field(default_factory=set)
+    retryable: bool = False
 
 
 class Collector(Protocol):

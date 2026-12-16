@@ -1,11 +1,298 @@
-# Each entry is an individually reviewed, published jobs board.
-# ECIA validates the board via its supported public feed before enabling it.
+jobfind_directory:
+  source_id: seed-jobfind
+  url: https://www.jobfind.gr/Companies/List/all/GR/Etaireies
+  method: Read public employer profile links and names for discovery only
+
+# Exact public advertiser names to look for on Jobfind and the two Greek CareerNet searches.
+# A match is a lead only. The operator must approve that specific account before validation.
+greek_advertisers:
+  seed-amrop-hellas: [Amrop Hellas]
+  seed-stanton-chase-athens: [Stanton Chase Athens]
+  seed-icap-executive-search: [ICAP Executive Search, ICAP Executive Search & Selection]
+  seed-isg-greece: [ISG Greece]
+  seed-tms-group: [TMS Group of Companies]
+  seed-diana-shipping: [Diana Shipping Inc.]
+  seed-eastern-mediterranean-maritime: [Eastern Mediterranean Maritime Limited, Eastern Mediterranean Maritime Ltd]
+  seed-aegean-bulk: [Aegean Bulk Co. Inc., Aegean Bulk]
+  seed-tms-cardiff-gas: [TMS Cardiff Gas Ltd, TMS Cardiff Gas]
+  seed-skaramangas: [Skaramangas Shipyards, Ναυπηγεία Σκαραμαγκά]
+  seed-chalkis: [Chalkis Shipyards S.A., Chalkis Shipyards, Ναυπηγεία Χαλκίδας]
+  seed-etme: [ETME Engineering Solutions]
+  seed-helleniq-energy: [HELLENiQ ENERGY]
+  seed-ppc-renewables: [PPC Renewables, ΔΕΗ Ανανεώσιμες]
+  seed-desfa: [DESFA, ΔΕΣΦΑ]
+  seed-cenergy: [Cenergy Holdings]
+  seed-eurodry: [EuroDry, EuroDry Ltd]
+  seed-globus-maritime: [Globus Maritime, Globus Maritime Limited]
+  seed-golden-union: [Golden Union, Golden Union Shipping Co. S.A., Golden Union Shipping Company S.A.]
+  seed-grecomar: [Grecomar, Grecomar Shipping Agencies Ltd]
+  seed-pleiades: [Pleiades Shipping Agents S.A.]
+  seed-dalex: [Dalex Shipping Co. S.A., Dalex Shipping]
+  seed-almi-marine: [Almi Marine, Almi Marine Management S.A.]
+  seed-allseas-marine: [Allseas Marine, Allseas Marine S.A.]
+  seed-delta-tankers: [Delta Tankers, Delta Tankers Ltd]
+  seed-stealth-maritime: [Stealth Maritime, Stealth Maritime Corporation S.A.]
+  seed-kyklades: [Kyklades Maritime Corporation]
+  seed-byzantine-maritime: [Byzantine Maritime Corporation]
+  seed-gastrade: [Gastrade, Gastrade S.A.]
+  seed-euroseas: [Euroseas, Euroseas Ltd]
+  seed-interunity: [Interunity Management Corp]
+  seed-target-marine: [Target Marine S.A.]
+  seed-chartworld: [Chartworld, Chartworld Shipping Corporation]
+  seed-samos-steamship: [Samos Steamship, Samos Steamship Co. Ltd]
+  seed-minoan-lines: [Minoan Lines, Μινωικές Γραμμές]
+  seed-golden-star-ferries: [Golden Star Ferries]
+  seed-fast-ferries: [Fast Ferries]
+  seed-oceanking: [Oceanking, Oceanking S.A.]
+  seed-farad: [FARAD S.A.]
+  seed-elefsis: [Elefsis Port Authority, Οργανισμός Λιμένος Ελευσίνας]
+  seed-aeroservices: [Aeroservices S.A.]
+  seed-akmon: [AKMON S.A.]
+  seed-elfon: [ELFON, ELFON S.A.]
+  seed-lykomitros-steel: [Lykomitros Steel S.A., Lykomitros Steel]
+  seed-elkak: [ΕΛΚΑΚ, Ελληνικό Κέντρο Αμυντικής Καινοτομίας]
+  seed-praxi: [PRAXI Network, Δίκτυο ΠΡΑΞΗ]
+  seed-ote: [ΟΤΕ, OTE Group, Όμιλος ΟΤΕ, Telekom Greece]
+  seed-totalview: [TotalView G.P.]
+  seed-heron-engineering: [Heron Engineering]
+  seed-totalenergies: [TotalEnergies Greece, TotalEnergies Marketing Hellas]
+  seed-polyeco: [Polyeco, Polyeco S.A.]
+  seed-mesogeos: [MESOGEOS, Μεσόγειος Α.Ε.]
+  seed-eydap: [ΕΥΔΑΠ, ΕΥΔΑΠ ΑΕ]
+  seed-intrakat: [INTRAKAT]
+  seed-tuv-hellas: [TÜV HELLAS, TÜV NORD HELLAS, TÜV HELLAS (TÜV NORD)]
+  seed-oasa: [ΟΑΣΑ, Οργανισμός Αστικών Συγκοινωνιών Αθηνών]
+  seed-epsilon-net: [Epsilon Net, Epsilon Net A.E., Όμιλος Epsilon Net]
+
+# Public careers links checked 2026-12-14. These are review notes only.
+# Never use them to grant access, suppress a new advertiser lead or enable a collector.
+reviewed_links:
+  # International careers links checked 2026-12-14.
+  seed-akkodis:
+    url: https://www.akkodis.com/en-us/careers
+    reason: The global search lists country boards without a Greek market. The reviewed country job search page displayed no vacancy cards.
+  seed-ameresco:
+    url: https://www.ameresco.com/energy-careers-ameresco
+    reason: Ameresco returned HTTP 403 for both the official careers page and homepage.
+  seed-boskalis:
+    url: https://boskalis.com/careers
+    reason: Boskalis provides a dynamic vacancies page. Its public job list request returned 404, so the complete listing remains unverified.
+  seed-deme:
+    url: https://deme-group.com/jobs
+    reason: The employer links to the jobs archive, which returned HTTP 403. The careers homepage contains only selected roles.
+  seed-direct-search-global:
+    url: https://directsearch.global/careers
+    reason: The public search displayed a loading message without vacancy cards or a verifiable total.
+  seed-egon-zehnder:
+    url: http://career.egonzehnder.com/
+    manual: true
+    reason: This is a candidate registration and country selection page. No public vacancy list was visible.
+  seed-erevena:
+    url: https://www.erevena.com/careers
+    manual: true
+    reason: Erevena describes working for the firm without identifying specific vacancies or a public assignment board.
+  seed-firstengineer:
+    url: https://firstengineer.work/careers/english-speaking/greece
+    manual: true
+    reason: The public Greek summary permits individual reading and linking and prohibits bulk copying. Automated access to the filtered search is disallowed.
+  seed-global-maritime:
+    url: https://globalmaritime.com/careers
+    reason: The employer links to a HiBob portal whose robots policy could not be verified.
+  seed-groq:
+    url: https://jobs.gem.com/groq
+    reason: The employer links to a Gem careers page. No job data or explicit zero result was available in the public HTML.
+  seed-icgb:
+    url: https://www.icgb.eu/power-the-future-with-us/
+    manual: true
+    reason: The careers page only links to a general CV invitation for Bulgaria.
+  seed-m-maritime:
+    url: https://m-maritime.com/careers/
+    reason: The shore page repeats one hidden Athens advert marked January 2023. No current opening was confirmed.
+  seed-marshall-aerospace:
+    url: https://marshalladg.com/en/careers
+    reason: Marshall links to a Workday board whose robots check was rate limited.
+  seed-mda-space:
+    url: https://mda.space/careers
+    reason: The European regional job board requires an interactive search. No verified public vacancy list was returned.
+  seed-morson:
+    url: https://morson-group.com/careers
+    reason: The careers host returned HTTP 403 on the robots policy check.
+  seed-ncia:
+    url: https://www.ncia.nato.int/careers
+    reason: The NCIA site returned HTTP 403. The NATO index only provided a general agency careers link.
+  seed-nes-fircroft:
+    url: https://www.nesfircroft.com/job-search?ind=true&page=1
+    reason: The job search page showed no parseable job rows or confirmed result count for Greece.
+  seed-pacific-international:
+    url: https://us.pacific-international.com/who-we-are/careers
+    manual: true
+    reason: The internal careers and candidate opportunities pages invite CV submissions. No public role list was confirmed.
+  seed-petroplan:
+    url: https://petroplan.com/careers
+    reason: The Petroplan robots policy check returned HTTP 403.
+  seed-speedcast:
+    url: https://www.speedcast.com/careers
+    reason: The linked Workday board rate limited the robots policy check.
+  seed-windward:
+    url: https://windward.ai/company/careers
+    reason: Windward returned HTTP 403 for both its careers page and homepage.
+  seed-kyklades:
+    url: https://www.kykmar.gr/shore-based-jobs/
+    manual: true
+    reason: The embedded OrangeHRM board disallows automated access to the shore jobs page.
+  seed-byzantine-maritime:
+    url: https://www.bmc.gr/careers
+    manual: true
+    reason: General CV submission with no individually advertised openings on the reviewed page.
+  seed-chartworld:
+    url: https://www.chartworld.gr/careers/
+    reason: The official careers page returned HTTP 500 on repeat checks. Retry before approving.
+  seed-minoan-lines:
+    url: https://www.minoan.gr/etaireia/an8rwpino-dynamiko
+    manual: true
+    reason: Shipboard retail recruitment and general office applications without a list of named roles.
+  seed-golden-star-ferries:
+    url: https://goldenstarferries.com/career-on-board-ferry-tickets-cyclades/
+    manual: true
+    reason: The onboard expression of interest form does not list specific openings.
+  seed-oceanking:
+    url: https://www.oceanking.gr/careers/
+    manual: true
+    reason: The careers page invites unsolicited CVs without advertising specific roles.
+  seed-lykomitros-steel:
+    url: https://www.lykomitros-steel.gr/careers/
+    manual: true
+    reason: Professional disciplines and a general CV invitation only.
+  seed-heron-engineering:
+    url: https://www.heron-engineering.gr/opportunities/
+    manual: true
+    reason: Talent pool registration only.
+  seed-totalenergies:
+    url: https://services.totalenergies.gr/en/totalenergies-greece/careers
+    manual: true
+    reason: The Greek site invites CVs by email and links to the international portal for other countries.
+  seed-tuv-hellas:
+    url: https://www.tuv-nord.com/gr/el/organismos/kariera-stin-tuev-hellas/
+    reason: The Greek and English pages point to open positions but show neither role cards nor an explicit empty notice.
+  seed-epsilon-net:
+    url: https://careers.epsilontalent.com/job-openings?clientID=Epsilonnet
+    reason: The official board could not be checked because its robots policy was unavailable.
+
 shared_routes:
+  seed-sas-technology:
+    shared_source_id: seed-spirit-aeronautical-systems
+    evidence_url: https://sas-tech.gr/careers/
+  seed-more:
+    shared_source_id: seed-motor-oil
+    evidence_url: https://careers.moh.gr/job/%CE%9C%CE%B1%CF%81%CE%BF%CF%8D%CF%83%CE%B9-Head-of-Engineering-151-25/1378259757/
+  seed-thalis:
+    shared_source_id: seed-motor-oil
+    evidence_url: https://careers.moh.gr/job/Nea-Kifissia-Senior-Water-Cycle-Specialist-145-64/1379166357/
+  seed-protergia:
+    shared_source_id: seed-metlen
+    evidence_url: https://careers.metlen.com/job/Retail-Store-Supervisor-Chalandri/5211-en_GB
+  seed-minerva-gas:
+    shared_source_id: seed-minerva-marine
+    evidence_url: https://www.minervagas.com/join-our-offices/
   seed-blue-star:
     shared_source_id: seed-attica-group
     evidence_url: https://www.bluestarferries.com/en-gb/career-opportunities
+  seed-hellenic-seaways:
+    shared_source_id: seed-attica-group
+    evidence_url: https://www.hellenicseaways.gr/en-gb/career-opportunities
+  seed-united-maritime:
+    shared_source_id: seed-seanergy
+    evidence_url: https://www.seanergymaritime.com/en/contact/careers
+  seed-hiring-solutions:
+    shared_source_id: kariera-recruitment-services-greece
+    evidence_url: https://greece.recruitment-services.karieragroup.com/en-GB/jobs/7698721-executive-assistant
+  seed-maran-gas:
+    shared_source_id: angelicoussis-shore
+    evidence_url: https://onshore-jobs.angelicoussisgroup.com/o/crew-operator-7
+  seed-nrg:
+    shared_source_id: seed-motor-oil
+    evidence_url: https://www.nrg.gr/el/kariera
 
+# Individually reviewed jobs boards that still require successful live validation.
 approved_boards:
+  seed-icap-executive-search:
+    jobfind_company: ICAP OUTSOURCING SOLUTIONS
+    advertisers: [ICAP EXECUTIVE SEARCH, ICAP EXECUTIVE SEARCH & SELECTION]
+    board_url: https://www.jobfind.gr/Companies/View/GR/Etaireies/cac2b178-7f90-4581-a49e-11d0ed15e108
+    search_url: https://www.jobfind.gr/JobAds/all/all/GR/Theseis_Ergasias?bg=cac2b178-7f90-4581-a49e-11d0ed15e108/
+    evidence_url: https://www.jobfind.gr/JobAd/View/GR/Theseis_Ergasias/9243d6d1-cac8-4f7b-b636-a968123301ac/
+  seed-miltech:
+    jobfind_company: MILTECH HELLAS
+    advertisers: [MILTECH HELLAS]
+    search_url: https://www.jobfind.gr/JobAds/all/all/GR/Theseis_Ergasias?bg=17826e92-60f7-460e-a49f-7bf2601dd4ca/
+    board_url: https://www.jobfind.gr/Companies/View/GR/Etaireies/17826e92-60f7-460e-a49f-7bf2601dd4ca
+    evidence_url: https://www.jobfind.gr/Companies/View/GR/Etaireies/17826e92-60f7-460e-a49f-7bf2601dd4ca
+  seed-enviroplan:
+    jobfind_company: ENVIROPLAN SA
+    advertisers: [ENVIROPLAN SA]
+    search_url: https://www.jobfind.gr/JobAds/all/all/GR/Theseis_Ergasias?bg=e89a6050-32e0-4419-9bc3-9fe45caf71c8/
+    board_url: https://www.jobfind.gr/Companies/View/GR/Etaireies/e89a6050-32e0-4419-9bc3-9fe45caf71c8/
+    evidence_url: https://www.jobfind.gr/Companies/View/GR/Etaireies/e89a6050-32e0-4419-9bc3-9fe45caf71c8/
+  seed-agility:
+    board_url: https://job-boards.greenhouse.io/agilityrobotics
+    evidence_url: https://www.agilityrobotics.com/careers
+  seed-apptronik:
+    board_url: https://job-boards.greenhouse.io/apptronik
+    evidence_url: https://apptronik.com/careers/job-listings
+  seed-anybotics:
+    board_url: https://jobs.lever.co/anybotics/
+    evidence_url: https://jobs.lever.co/anybotics/
+  seed-blacksky:
+    board_url: https://job-boards.greenhouse.io/blacksky
+    evidence_url: https://job-boards.greenhouse.io/blacksky/jobs/8930194002
+  seed-blueground:
+    board_url: https://apply.workable.com/blueground/
+    evidence_url: https://apply.workable.com/blueground/
+  seed-canonical:
+    board_url: https://job-boards.greenhouse.io/canonical
+    evidence_url: https://job-boards.greenhouse.io/canonical
+  seed-causaly:
+    board_url: https://apply.workable.com/causaly/
+    evidence_url: https://apply.workable.com/causaly/
+  seed-celonis:
+    board_url: https://job-boards.greenhouse.io/celonis
+    evidence_url: https://careers.celonis.com/
+  seed-databricks:
+    board_url: https://job-boards.greenhouse.io/databricks
+    evidence_url: https://www.databricks.com/company/careers/open-positions
+  seed-elastic:
+    board_url: https://job-boards.greenhouse.io/elastic
+    evidence_url: https://jobs.elastic.co/
+  seed-figure-ai:
+    board_url: https://job-boards.greenhouse.io/figureai
+    evidence_url: https://job-boards.greenhouse.io/figureai
+  seed-greenvolt:
+    board_url: https://apply.workable.com/greenvolt/
+    evidence_url: https://apply.workable.com/greenvolt/
+  seed-helsing:
+    board_url: https://job-boards.greenhouse.io/helsing
+    evidence_url: https://helsing.ai/jobs
+  seed-hugging-face:
+    board_url: https://apply.workable.com/huggingface/
+    evidence_url: https://apply.workable.com/huggingface/
+  seed-loft-orbital:
+    board_url: https://jobs.lever.co/loftorbital/
+    evidence_url: https://loftorbital.com/careers/
+  seed-nearmap:
+    board_url: https://job-boards.greenhouse.io/nearmap
+    evidence_url: https://job-boards.greenhouse.io/nearmap
+  seed-persado:
+    board_url: https://apply.workable.com/persado/
+    evidence_url: https://apply.workable.com/persado/
+  seed-planet-labs:
+    board_url: https://job-boards.greenhouse.io/planetlabs
+    evidence_url: https://www.planet.com/company/careers/
+  seed-sambanova:
+    board_url: https://job-boards.greenhouse.io/sambanovasystems
+    evidence_url: https://sambanova.ai/company/careers/job-openings
+  seed-spire:
+    board_url: https://job-boards.greenhouse.io/spire
+    evidence_url: https://spire.com/careers/job-openings/
   seed-agt-group:
     board_url: https://apply.workable.com/agt-group-1/
     evidence_url: https://www.agtgroup.gr/career/

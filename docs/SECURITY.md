@@ -10,6 +10,8 @@ Candidate documents are stored as bytes in the application database. The applica
 
 ## External processing
 
+The optional CV review runs only in local mode with a locally installed Ollama model on a numeric loopback address. It uses no HTTP proxy or redirects. Only bounded posting excerpts and filtered skill labels enter this prompt. The local database stores the selected labels and evidence for the advisory review. Treat reports with these labels as private. Disabling CV review hides these assessments and stops new requests for them.
+
 Provider inference starts disabled. Optional provider requests send the vacancy and a restricted skills summary. Cloud processing of that summary requires `ECIA_ALLOW_CLOUD_PROFILE=true`; CV and portfolio bytes are outside all provider requests. Model responses have no tools and are advisory. Explicitly selected local Ollama models can be used without API credentials. Cloud-routed models and external Ollama endpoints require opt-in. Confirm a model's actual runtime location before processing personal data.
 
 Gmail and Graph adapters take authorised OAuth access tokens. The app selects only the supplied dedicated label or folder, but provider consent scopes can be broader than that application-level filter. Use a dedicated job-alert account where a narrowly scoped token is unavailable. IMAP requires an authorised TLS account or application password supplied through the environment. The database keeps parsed vacancy evidence and does not store raw imported EML as a mailbox archive.

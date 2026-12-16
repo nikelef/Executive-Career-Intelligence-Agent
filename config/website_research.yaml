@@ -1,6 +1,14 @@
 # Public website evidence for the existing monitoring seeds.
 # Review the source's access policy before configuring automated collection.
 direct:
+  seed-isg-greece:
+    website: https://www.isg.com/en/office/greece/
+    evidence: https://www.isg.com/en/office/greece/
+    careers: https://www.isg.com/jobs/search/index.jsf
+  seed-m-maritime:
+    website: https://m-maritime.com/
+    evidence: https://m-maritime.com/
+    careers: https://m-maritime.com/careers/
   seed-angelicoussis-group:
     website: "https://angelicoussisgroup.com/"
     evidence: "https://onshore-jobs.angelicoussisgroup.com/"
@@ -96,8 +104,8 @@ direct:
     careers: "https://www.ohb-hellas.gr/career/"
   seed-open-cosmos-aegean:
     website: "https://www.open-cosmos.com/"
-    evidence: "https://careers.open-cosmos.com/jobs"
-    careers: "https://careers.open-cosmos.com/jobs"
+    evidence: "https://www.open-cosmos.com/careers"
+    careers: "https://www.open-cosmos.com/careers"
   seed-planetek:
     website: "https://www.planetek.gr/"
     evidence: "https://www.planetek.gr/company/about_us/profile"

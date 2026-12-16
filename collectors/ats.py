@@ -6,7 +6,7 @@ from pydantic import ValidationError
 
 from app.config import SourceSpec
 from collectors.base_collector import Collected, Posting, date_value
-from collectors.http import CollectionError, PublicHTTP
+from collectors.http import TRANSIENT, CollectionError, PublicHTTP
 from collectors.parsing import clean, general_application, structured
 
 
@@ -231,6 +231,9 @@ class ATSCollector:
                 response = await client.get(str(page), source)
                 result.response_status = response.status_code
                 body = response.json()
+                if adapter == "workable_widget" and source.options.get("widget_name"):
+                    if not isinstance(body, dict) or body.get("name") != source.options["widget_name"]:
+                        raise ValueError("Unexpected Workable account")
                 rows = body if adapter == "lever" else body[fields[adapter]]
                 if not isinstance(rows, list):
                     raise ValueError("Expected a list of ATS postings")
@@ -246,6 +249,7 @@ class ATSCollector:
                 )
                 if isinstance(exc, CollectionError):
                     result.response_status = exc.status
+                    result.retryable = exc.outcome in TRANSIENT
                 return result
             result.pages += 1
             if adapter == "workable_widget":

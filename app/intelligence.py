@@ -9,34 +9,120 @@ from app.config import SourceSpec
 from app.db import utcnow
 from app.models import Discovery, Employer, Intelligence
 from app.registry import employer_for, normalize
+from app.source_websites import identity_key, website_host
 from app.vacancies import digest, json_digest
 from collectors.base_collector import date_value
+from collectors.hsa import HSA_DIRECTORY, HSA_SOURCE, greek_business_address
+from collectors.http import INTERTANKO_SEARCH
+from collectors.wima import PROFILES, WIMA_DIRECTORY, greek_office
 
 EVENTS = {
-    "fleet_expansion": r"fleet expansion|newbuild(?:ing)? order|ordered .*vessels",
-    "industrial_facility": r"new (?:factory|facility|manufacturing plant)|opens? .*facility",
-    "engineering_contract": r"contract award|awarded .*contract|contract to build",
-    "funding": r"raised .*funding|funding round|series [abc] funding",
-    "acquisition": r"acquisition of|agreement to acquire",
-    "new_operations": r"new subsidiary|expanding .*operations|opens? .*office|establishes? .*division",
-    "investment": r"investment of|invests? .*million|infrastructure project",
+    "fleet_expansion": r"fleet expansion|newbuild(?:ing)? order|ordered .*vessels|παραγγελια .*πλοι",
+    "industrial_facility": r"new (?:factory|facility|manufacturing plant)|opens? .*facility|νε[αο] (?:εργοστασιο|μοναδα|εγκατασταση)",
+    "engineering_contract": r"contract award|awarded .*contract|contract to build|signs? (?:stage \d+ )?contracts? with|αναθεση (?:του )?εργου|υπογραφη (?:τησ )?συμβασησ",
+    "funding": r"raised .*funding|funding round|series [abc] funding|γυροσ χρηματοδοτησησ|εξασφαλισε χρηματοδοτηση",
+    "acquisition": r"acquisition of|agreement to acquire|εξαγορα (?!ιδιων μετοχ)|εγκρινει την αποκτηση|αποκτηση αποκλειστικου ελεγχου",
+    "workforce_programme": r"graduate employment programme|προγραμμα απασχολησησ",
+    "industrial_partnership": r"signed a (?:trilateral|teaming) agreement|συναπτουν στρατηγικη συνεργασια",
+    "programme_announcement": r"announcement of .*new national space progr[ae]m|info day .*phase [ivx]+ of the national space programme",
+    "project_commissioning": r"εναρξη λειτουργιασ (?:τησ|του) πρωτ[ηο]",
+    "new_operations": r"new subsidiary|expanding .*operations|opens? .*office|establishes? .*division|νεα θυγατρικη|επεκταση δραστηριοτητων",
+    "investment": r"investment of|invests? .*million|infrastructure project|επενδυση (?:υψουσ|[0-9])|επενδυει [0-9]",
 }
 
 
-def ingest_item(session: Session, source: SourceSpec, item: dict) -> int:
+def shipping_evidence(source: SourceSpec, item: dict) -> str | None:
+    if source.options.get("verify_greek_shipping_members") is not True or item.get("country") != "GR":
+        return None
+    address = item.get("evidence", "")
+    if source.source_id == HSA_SOURCE:
+        if (
+            source.career_url == HSA_DIRECTORY == item.get("url")
+            and item.get("directory") == "HSA"
+            and item.get("name") in source.options.get("reviewed_companies", [])
+            and greek_business_address(address)
+        ):
+            return "Reviewed HSA Companies entry with a published Greek business address"
+        return None
+    if source.source_id == "wima-members":
+        slug = item["url"].removeprefix(PROFILES).removesuffix("/")
+        if (
+            source.career_url == WIMA_DIRECTORY
+            and item.get("directory") == "WIMA"
+            and re.fullmatch(r"[a-z0-9-]+", slug)
+            and item["url"] == f"{PROFILES}{slug}/"
+            and source.options.get("marine_businesses", {}).get(slug) == item["name"]
+            and greek_office(address)
+        ):
+            return "Reviewed WIMA marine service or equipment business with a Greek office"
+        return None
+    if not normalize(address).endswith(" greece"):
+        return None
+    if source.source_id == "seed-intercargo":
+        return "Full INTERCARGO member with a published Greek address"
+    if (
+        source.source_id == "seed-intertanko"
+        and item.get("directory") == "INTERTANKO"
+        and item.get("membership") == "full"
+        and item["url"] == source.career_url == INTERTANKO_SEARCH
+        and re.search(r"\d", address)
+    ):
+        return "Full INTERTANKO member with a published Greek address"
+    return None
+
+
+def ingest_item(session: Session, source: SourceSpec, item: dict, *, complete: bool = False) -> int:
     if source.adapter == "directory":
         if source.options.get("ignore_discoveries"):
             return 0
         name = " ".join(str(item["name"]).split())
         if len(normalize(name)) < 2:
             return 0
-        company = employer_for(session, name, item.get("sector"))
+        basis = shipping_evidence(source, item)
+        company = None
+        ambiguous = False
+        if source.source_id == "seed-intertanko" and name in source.options.get("member_names", {}):
+            company = employer_for(session, source.options["member_names"][name], item.get("sector"))
+        elif source.source_id in {"seed-intercargo", "seed-intertanko", "wima-members", HSA_SOURCE}:
+            key = identity_key(name)
+            matches = [
+                employer
+                for employer in session.scalars(
+                    select(Employer).where(Employer.normalized_name.startswith(key))
+                )
+                if identity_key(employer.name) == key
+            ]
+            if len(matches) == 1:
+                company = matches[0]
+            ambiguous = len(matches) > 1
+        company = company or employer_for(session, name, item.get("sector"))
         url_hash = digest(item["url"])
-        if not session.scalar(
+        existing = session.scalar(
             select(Discovery).filter_by(
                 employer_id=company.id, source_id=source.source_id, source_url_hash=url_hash
             )
-        ):
+        )
+        verified = bool(
+            complete
+            and basis
+            and not ambiguous
+            and company.country in {None, "GR", "Greece"}
+            and (
+                company.sector in {None, "maritime"}
+                or (company.sector == "general" and not company.validated_at)
+            )
+            and (existing is None or existing.status != "ignored")
+            and "/" not in name
+        )
+        if verified:
+            website = item.get("listed_url")
+            if not company.website and website and website_host(website):
+                company.website = website
+            company.country = "GR"
+            company.sector = "maritime"
+            company.validated_at = company.validated_at or utcnow()
+            item = {**item, "validation_basis": basis}
+        if not existing:
             session.add(
                 Discovery(
                     employer_id=company.id,
@@ -44,15 +130,19 @@ def ingest_item(session: Session, source: SourceSpec, item: dict) -> int:
                     source_url_hash=url_hash,
                     source_url=item["url"],
                     evidence=item,
-                    status="pending",
+                    status="reviewed" if verified else "pending",
                 )
             )
             return 1
+        if verified and existing.status != "ignored":
+            existing.status = "reviewed"
+            existing.evidence = item
         return 0
     evidence = f"{item['title']} {item.get('description', '')}"
-    event = next(
-        (name for name, expression in EVENTS.items() if re.search(expression, evidence, re.I)), None
-    )
+    text = normalize(evidence)
+    if re.search(r"\b(?:own shares|ιδιων μετοχων)\b", normalize(item["title"])):
+        return 0
+    event = next((name for name, expression in EVENTS.items() if re.search(expression, text)), None)
     if not event:
         return 0
     identity = json_digest([item["url"], item["title"]])

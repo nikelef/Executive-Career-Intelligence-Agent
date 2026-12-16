@@ -1,8 +1,10 @@
 import asyncio
+import json
 import re
 from datetime import UTC, datetime, time, timedelta
 from email.utils import parsedate_to_datetime
-from urllib.parse import quote, urljoin, urlsplit
+from math import ceil
+from urllib.parse import quote, unquote, urljoin, urlsplit
 from zoneinfo import ZoneInfo
 
 import feedparser
@@ -17,8 +19,107 @@ from app.db import utcnow
 from app.registry import normalize
 from collectors.ats import personio_postings
 from collectors.base_collector import Collected, Posting, date_value
-from collectors.http import CollectionError, PublicHTTP
-from collectors.parsing import clean, general_application, structured
+from collectors.greek_notices import read_odes_role, stasy_notices
+from collectors.hsa import HSA_SOURCE, collect_hsa
+from collectors.http import TRANSIENT, CollectionError, PublicHTTP
+from collectors.international import collect_index, greek_location
+from collectors.intertanko import collect_intertanko
+from collectors.isg import collect_isg
+from collectors.jobfind import collect_jobfind
+from collectors.parsing import clean, general_application, panel_position_code, structured
+from collectors.sap_sitemap import collect_sap_sitemap
+from collectors.wima import collect_wima
+
+GREEK_MONTHS = (
+    "ιανουαριοσ",
+    "φεβρουαριοσ",
+    "μαρτιοσ",
+    "απριλιοσ",
+    "μαιοσ",
+    "ιουνιοσ",
+    "ιουλιοσ",
+    "αυγουστοσ",
+    "σεπτεμβριοσ",
+    "οκτωβριοσ",
+    "νοεμβριοσ",
+    "δεκεμβριοσ",
+)
+TEAMTAILOR_NS = "{https://teamtailor.com/locations}"
+
+
+def teamtailor_locations(content: bytes, base: str) -> dict[str, tuple[str | None, str | None]]:
+    root = etree.fromstring(content, etree.XMLParser(resolve_entities=False, no_network=True))
+    result = {}
+    for item in root.findall("./channel/item"):
+        link = item.findtext("link")
+        places = item.findall(f"{TEAMTAILOR_NS}locations/{TEAMTAILOR_NS}location")
+        if not link or not places:
+            continue
+        countries = set()
+        labels = []
+        for place in places:
+            country = (place.findtext(f"{TEAMTAILOR_NS}country") or "").strip()
+            city = (place.findtext(f"{TEAMTAILOR_NS}city") or "").strip()
+            name = (place.findtext(f"{TEAMTAILOR_NS}name") or "").strip()
+            countries.add(country)
+            label = ", ".join(part for part in (city or name, country) if part)
+            if label:
+                labels.append(label)
+        location = " or ".join(dict.fromkeys(labels)) or None
+        single_country = next(iter(countries), None) if len(countries) == 1 else None
+        result[urljoin(base, link.strip())] = (location, single_country or None)
+    return result
+
+
+def collect_phenom_jobs(
+    soup: BeautifulSoup, source: SourceSpec, base: str, prefix: str, result: Collected
+) -> None:
+    for script in soup.select("script:not([src])"):
+        content = script.get_text()
+        assignment = re.search(r"\bphApp\.ddo\s*=\s*(?=\{)", content)
+        if assignment:
+            break
+    else:
+        raise ValueError("Missing embedded Phenom job search")
+    try:
+        payload, _ = json.JSONDecoder().raw_decode(content[assignment.end() :])
+        search = payload["eagerLoadRefineSearch"]
+        rows = search["data"]["jobs"]
+        total = search["totalHits"]
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ValueError("Invalid embedded Phenom job search") from exc
+    if search.get("status") != 200 or not isinstance(rows, list) or type(total) is not int or total < 0:
+        raise ValueError("Invalid embedded Phenom job search")
+    if total != len(rows):
+        result.partial_reason = f"The public page contains {len(rows)} of {total} Phenom results"
+    for row in rows:
+        try:
+            job_id = str(row["jobId"])
+            if not re.fullmatch(r"[A-Za-z0-9_-]+", job_id):
+                raise ValueError("Invalid Phenom job ID")
+            title = row["title"]
+            if general_application(title):
+                result.skipped += 1
+                continue
+            result.postings.append(
+                Posting(
+                    company=source.options["employer"],
+                    title=title,
+                    url=urljoin(base, f"{prefix}{job_id}"),
+                    requisition=job_id,
+                    location=row.get("location"),
+                    country=row.get("country"),
+                    description=clean(row.get("descriptionTeaser")),
+                    published_at=date_value(row.get("postedDate")),
+                    evidence={
+                        "listing_url": base,
+                        "text": title,
+                        "posted_on_listing": row.get("postedDate"),
+                    },
+                )
+            )
+        except (AttributeError, KeyError, TypeError, ValueError):
+            result.rejected += 1
 
 
 def listing_date(
@@ -29,6 +130,16 @@ def listing_date(
         return None
     value = str(label.get("datetime") or label.get("content") or label.get_text(" ", strip=True))
     value = value.replace("\u200b", "").strip()
+    if options.get(f"{field}_greek_month"):
+        parts = normalize(value).split()
+        if len(parts) != 3:
+            return None
+        day_text, month_name, year_text = parts
+        if month_name.endswith("ου"):
+            month_name = f"{month_name.removesuffix('ου')}οσ"
+        if month_name not in GREEK_MONTHS:
+            return None
+        value = f"{day_text}/{GREEK_MONTHS.index(month_name) + 1}/{year_text}"
     if options.get(f"{field}_relative_greek"):
         if not response_date:
             return None
@@ -44,11 +155,14 @@ def listing_date(
         start = datetime.combine(page_day - timedelta(days=days), time.min, athens)
         return start.astimezone(UTC).replace(tzinfo=None)
     if options.get(f"{field}_day_month"):
-        today = datetime.now(ZoneInfo("Europe/Athens")).date()
+        zone = ZoneInfo(options.get(f"{field}_timezone", "Europe/Athens"))
         try:
+            reference = parsedate_to_datetime(response_date) if response_date else datetime.now(UTC)
+            today = reference.astimezone(zone).date()
             day, month = map(int, value.split("/"))
-            return datetime(today.year - ((month, day) > (today.month, today.day)), month, day)
-        except ValueError:
+            year = today.year - ((month, day) > (today.month, today.day))
+            return datetime(year, month, day, tzinfo=zone).astimezone(UTC).replace(tzinfo=None)
+        except (ValueError, TypeError, OverflowError):
             return None
     if date_format := options.get(f"{field}_format"):
         try:
@@ -61,6 +175,62 @@ def listing_date(
         except ValueError:
             return None
     return date_value(value)
+
+
+def careernet_advertisers(soup: BeautifulSoup, base: str) -> set[tuple[str, str]]:
+    """Keep only public numeric employer filters on the listing's own host."""
+    host = urlsplit(base).netloc
+    path = {"marine.careernet.gr": "jobs", "www.careernet.gr": "aggelies"}.get(host)
+    if not path or urlsplit(base).scheme != "https":
+        return set()
+    accounts = set()
+    for link in soup.select('a[href*="customer="]'):
+        account = re.fullmatch(rf"/{path}(?:/all)?\?customer=([1-9]\d{{0,9}})", str(link["href"]))
+        if account:
+            label = re.sub(r"\s*\(\d+\)$", "", link.get_text(" ", strip=True))
+            if label and len(label) <= 150:
+                accounts.add((normalize(label), f"https://{host}/{path}?customer={account[1]}"))
+    return accounts
+
+
+def careernet_account_total(soup: BeautifulSoup, entries: list[Tag], options: dict) -> int:
+    """Require the selected employer, not just a customer ID in the requested URL."""
+    company = normalize(options["employer"])
+    filters = soup.select(".clear-filters .list-group-item-text")
+    # CareerNet repeats the selected filter in its desktop and mobile layouts.
+    if {normalize(tag.get_text(" ", strip=True)) for tag in filters} != {company}:
+        raise ValueError("CareerNet did not apply the reviewed employer filter")
+    for entry in entries:
+        label = entry.select_one(options["company_selector"])
+        if not label or normalize(label.get_text(" ", strip=True)) != company:
+            raise ValueError("CareerNet advertisement does not match the reviewed employer")
+    if not entries and options.get("empty_selector") and soup.select_one(options["empty_selector"]):
+        return 0
+    title = soup.select_one("h2.list-body-title")
+    heading = title.get_text(" ", strip=True) if title else ""
+    if heading in {"JOB", "ΘΕΣΗ ΕΡΓΑΣΙΑΣ"} and len(entries) == 1:
+        return 1
+    total = re.match(r"^(\d+)\s", heading)
+    if not total or not entries:
+        raise ValueError("CareerNet employer result count or advertisements missing")
+    return int(total[1])
+
+
+def indexed_employer_total(soup: BeautifulSoup, entries: list[Tag], options: dict) -> int:
+    """Validate a complete single-page employer index before reading its job links."""
+    expected = normalize(options["indexed_employer"])
+    heading = soup.select_one("h1")
+    if not heading or normalize(heading.get_text(" ", strip=True)) != f"jobs at {expected}":
+        raise ValueError("Employer index heading does not match the reviewed publisher")
+    count = soup.select_one("strong:-soup-contains-own('job')")
+    match = re.fullmatch(r"(\d+) jobs?", count.get_text(" ", strip=True)) if count else None
+    if not match or int(match[1]) != len(entries) or not entries:
+        raise ValueError("Employer index does not expose all advertised job links")
+    for row in entries:
+        label = row.select_one(".co")
+        if not label or normalize(label.get_text(" ", strip=True)) != expected:
+            raise ValueError("Employer index contains an unexpected publisher")
+    return int(match[1])
 
 
 def sap_tile_next(
@@ -85,6 +255,41 @@ def sap_tile_next(
     return str(url.copy_merge_params({"q": "", "startrow": offset})), offset, total
 
 
+def centrofin_postings(scope: Tag, base: str, employer: str) -> list[Posting]:
+    # The first roles are wrapped in a nested div. Follow the published order
+    # across wrappers, pairing each heading with its own duties and requirements.
+    jobs: list[Posting] = []
+    blocks = scope.select("p, ul")
+    for index, block in enumerate(blocks):
+        heading = block.get_text(" ", strip=True)
+        if block.name != "p" or not re.match(r"^\d+\.", heading):
+            continue
+        parts = block.find_all("strong", recursive=False)
+        if len(parts) != 2 or parts[0].get_text(strip=True) != f"{len(jobs) + 1}.":
+            raise ValueError("Invalid shore vacancy numbering or title")
+        title = parts[1].get_text(" ", strip=True)
+        body = blocks[index + 1 : index + 4]
+        if (
+            [tag.name for tag in body] != ["ul", "p", "ul"]
+            or not body[0].select_one("li")
+            or not body[2].select_one("li")
+            or not body[1].get_text(" ", strip=True).lower().startswith("the ideal candidate")
+        ):
+            raise ValueError("Incomplete shore vacancy description")
+        jobs.append(
+            Posting(
+                title=title,
+                company=employer,
+                url=f"{base}#:~:text={quote(title, safe='').replace('-', '%2D')}",
+                description="\n".join(tag.get_text(" ", strip=True) for tag in body),
+                evidence={"text": heading, "listing_url": base},
+            )
+        )
+    if not jobs or len(scope.select("ul")) != 2 * len(jobs):
+        raise ValueError("Unexpected shore vacancy layout")
+    return jobs
+
+
 class WebCollector:
     async def validate(self, client: PublicHTTP, source: SourceSpec) -> Collected:
         return await self.collect(client, source)
@@ -92,6 +297,20 @@ class WebCollector:
     async def collect(self, client: PublicHTTP, source: SourceSpec) -> Collected:
         if not source.career_url:
             raise CollectionError("configuration_missing", "Source requires a collection URL")
+        if source.adapter == "isg_greece":
+            return await collect_isg(client, source)
+        if source.adapter == "directory" and source.source_id == "seed-intertanko":
+            return await collect_intertanko(client, source)
+        if source.adapter == "directory" and source.source_id == "wima-members":
+            return await collect_wima(client, source)
+        if source.adapter == "directory" and source.source_id == HSA_SOURCE:
+            return await collect_hsa(client, source)
+        if source.options.get("jobfind_profile"):
+            return await collect_jobfind(client, source)
+        if source.options.get("sap_job_sitemap"):
+            return await collect_sap_sitemap(client, source, source.career_url)
+        if source.options.get("public_index"):
+            return await collect_index(client, source, source.career_url)
         listings = list(
             dict.fromkeys([source.career_url, *source.options.get("additional_listing_urls", [])])
         )
@@ -110,9 +329,11 @@ class WebCollector:
             except CollectionError as exc:
                 errors.append(exc)
                 reasons.append(f"{label}: {exc}")
+                combined.retryable |= exc.outcome in TRANSIENT
                 continue
             if result.partial_reason:
                 reasons.append(f"{label}: {result.partial_reason}")
+            combined.retryable |= result.retryable
             combined.listing_pages[label] = result.pages
             for posting in result.postings:
                 previous = unique_postings.get(posting.url)
@@ -122,6 +343,7 @@ class WebCollector:
             combined.pages += result.pages
             combined.rejected += result.rejected
             combined.skipped += result.skipped
+            combined.unavailable_details += result.unavailable_details
             combined.response_status = result.response_status
         if len(errors) == len(listings):
             raise CollectionError(errors[0].outcome, "; ".join(reasons), errors[0].status)
@@ -138,6 +360,7 @@ class WebCollector:
         earliest = utcnow() - timedelta(days=lookback) if lookback else None
         detail_days = opts.get("detail_lookback_days")
         detail_cutoff = utcnow() - timedelta(days=detail_days) if detail_days else None
+        listing_total: int | None = None
         tile_offset, tile_total = 0, None
         seen: set[str] = set()
         for count in range(page_limit):
@@ -151,13 +374,64 @@ class WebCollector:
                 response = await client.get(url, source)
                 result.response_status = response.status_code
                 result.pages += 1
+                if opts.get("preserve_listing_scope"):
+                    requested = httpx.URL(listing)
+                    if response.url.path.rstrip("/") != requested.path.rstrip("/") and count == 0:
+                        raise ValueError("Redirected away from the reviewed vacancy listing")
+                    if any(
+                        response.url.params.get_list(key) != requested.params.get_list(key)
+                        for key in requested.params
+                    ):
+                        raise ValueError("Vacancy search lost a reviewed filter")
+                if opts.get("sap_group_index") and response.url.path != urlsplit(listing).path:
+                    raise ValueError("SAP redirected away from the reviewed subsidiary board")
                 first_posting = len(result.postings)
                 url = self.parse(response, source, result, count)
+                if opts.get("facetwp_pagination"):
+                    raw = response.text.partition("window.FWP_JSON = ")[2].lstrip()
+                    state, _ = json.JSONDecoder().raw_decode(raw)
+                    pager = state.get("preload_data", {}).get("settings", {}).get("pager", {})
+                    page, size, total, pages = (
+                        pager.get(key) for key in ("page", "per_page", "total_rows", "total_pages")
+                    )
+                    if (
+                        any(type(value) is not int for value in (page, size, total, pages))
+                        or state.get("prefix") != "_"
+                        or page != count + 1
+                        or size < 1
+                        or total < 0
+                        or pages != ceil(total / size)
+                        or (listing_total is not None and total != listing_total)
+                        or len({job.url for job in result.postings}) != min(total, page * size)
+                    ):
+                        raise ValueError("FacetWP vacancies or pages disagree with the published total")
+                    listing_total = total
+                    url = (
+                        str(httpx.URL(listing).copy_merge_params({"_paged": page + 1}))
+                        if page < pages
+                        else None
+                    )
                 if endpoint := opts.get("sap_tile_endpoint"):
                     url, tile_offset, tile_total = sap_tile_next(
                         response, endpoint, tile_offset, tile_total
                     )
                 page_postings = result.postings[first_posting:]
+                if selector := opts.get("listing_total_selector"):
+                    soup = BeautifulSoup(response.text, "lxml")
+                    label = soup.select_one(selector)
+                    total = re.fullmatch(
+                        opts["listing_total_pattern"], label.get_text(" ", strip=True) if label else ""
+                    )
+                    if not total:
+                        raise ValueError("Missing or unreadable vacancy result count")
+                    current_total = int(total[1].replace(",", ""))
+                    if (
+                        (listing_total is not None and current_total != listing_total)
+                        or len({job.url for job in result.postings}) > current_total
+                        or (not url and len({job.url for job in result.postings}) != current_total)
+                    ):
+                        raise ValueError("Vacancy results disagree with the published total")
+                    listing_total = current_total
                 if (
                     earliest
                     and page_postings
@@ -170,18 +444,64 @@ class WebCollector:
                     opts.get(f"detail_{field}_selector")
                     for field in ("publication", "closing", "location", "description", "application")
                 ):
-                    failures = await asyncio.gather(
-                        *(
-                            self.enrich_listing(client, source, job)
-                            for job in page_postings
-                            if not detail_cutoff
-                            or (job.published_at and job.published_at >= detail_cutoff)
+                    to_enrich = [
+                        job
+                        for job in page_postings
+                        if (
+                            not opts.get("detail_greek_location_only")
+                            or greek_location(job.location or "")
                         )
+                        and (
+                            not detail_cutoff
+                            or (job.published_at and job.published_at >= detail_cutoff)
+                            or (
+                                opts.get("detail_always_title_pattern")
+                                and re.search(opts["detail_always_title_pattern"], job.title, re.I)
+                            )
+                        )
+                    ]
+                    outcomes = await asyncio.gather(
+                        *(self.enrich_listing(client, source, job) for job in to_enrich)
                     )
-                    failed = sum(failures)
-                    if failed:
-                        reason = f"{failed} vacancy detail pages could not be read on page {count + 1}"
+                    unavailable = {
+                        job.url
+                        for job, outcome in zip(to_enrich, outcomes, strict=True)
+                        if outcome == "detail_not_found"
+                    }
+                    if unavailable:
+                        result.postings[first_posting:] = [
+                            job for job in page_postings if job.url not in unavailable
+                        ]
+                        result.unavailable_details += len(unavailable)
+                        result.skipped += len(unavailable)
+                    failed = sum(outcome not in {None, "detail_not_found"} for outcome in outcomes)
+                    if failed and (
+                        opts.get("detail_title_selector") or source.source_id == "seed-esa-bic-greece"
+                    ):
+                        # A preview alone cannot establish the worksite for these jobs.
+                        incomplete = {
+                            job.url for job, outcome in zip(to_enrich, outcomes, strict=True) if outcome
+                        }
+                        result.postings[first_posting:] = [
+                            job for job in result.postings[first_posting:] if job.url not in incomplete
+                        ]
+                    if failed or (unavailable and len(unavailable) == len(page_postings)):
+                        result.retryable |= any(outcome in TRANSIENT for outcome in outcomes)
+                        reason = (
+                            f"{failed} vacancy detail pages could not be read on page {count + 1}"
+                            if failed
+                            else f"All vacancy details returned HTTP 404 or 410 on page {count + 1}"
+                        )
                         result.partial_reason = "; ".join(filter(None, (result.partial_reason, reason)))
+                    if source.source_id == "seed-stasy":
+                        cutoff = utcnow() - timedelta(days=30)
+                        recent = [
+                            job
+                            for job in result.postings[first_posting:]
+                            if job.published_at and job.published_at >= cutoff
+                        ]
+                        result.skipped += len(result.postings[first_posting:]) - len(recent)
+                        result.postings[first_posting:] = recent
             except (
                 CollectionError,
                 SelectorSyntaxError,
@@ -193,6 +513,8 @@ class WebCollector:
                     if isinstance(exc, CollectionError):
                         raise
                     raise CollectionError("parser_failure", str(exc), result.response_status) from exc
+                if isinstance(exc, CollectionError):
+                    result.retryable |= exc.outcome in TRANSIENT
                 result.partial_reason = "; ".join(filter(None, (result.partial_reason, str(exc))))
                 return result
         if url:
@@ -216,6 +538,7 @@ class WebCollector:
             feed = feedparser.parse(response.content, resolve_relative_uris=False)
             if not feed.version or (feed.bozo and not feed.entries):
                 raise ValueError("Unrecognised feed or invalid XML")
+            locations = teamtailor_locations(response.content, base) if adapter == "teamtailor" else {}
             for row in feed.entries:
                 try:
                     if adapter == "news_rss":
@@ -232,14 +555,19 @@ class WebCollector:
                         )
                     else:
                         published = row.get("published_parsed")
+                        url = urljoin(base, row.link)
+                        location, country = locations.get(
+                            url, (row.get("location") or row.get("tt_location"), None)
+                        )
                         result.postings.append(
                             Posting(
                                 title=row.title,
                                 company=row.get("company") or opts["employer"],
-                                url=urljoin(base, row.link),
+                                url=url,
                                 description=clean(row.get("summary")),
                                 requisition=row.get("id"),
-                                location=row.get("location") or row.get("tt_location"),
+                                location=location,
+                                country=country,
                                 arrangement=row.get("remote"),
                                 published_at=datetime(*published[:6])
                                 if published
@@ -258,7 +586,25 @@ class WebCollector:
                 entry.href for entry in feed.feed.get("links", []) if entry.get("rel") == "next"
             ]
             return urljoin(base, next_links[0]) if next_links else None
-        soup = BeautifulSoup(response.text, "lxml")
+        # Some publishers close a small HTML preamble before the actual careers page.
+        # lxml stops at that boundary, while html.parser reads the subsequent document.
+        parser = "html.parser" if opts.get("multiple_html_documents") else "lxml"
+        soup = BeautifulSoup(response.text, parser)
+        if expected_base := opts.get("reviewed_link_base"):
+            base_tag = soup.select_one("base[href]")
+            if (
+                not base_tag
+                or base_tag["href"] != expected_base
+                or urlsplit(expected_base).netloc != response.url.netloc.decode()
+                or urlsplit(expected_base).scheme != response.url.scheme
+            ):
+                raise ValueError("Recruiter listing link base changed")
+            base = expected_base
+        if source.source_id in {"seed-careernet-gr", "marine-careernet-jobs"}:
+            result.advertiser_links.update(careernet_advertisers(soup, base))
+        if prefix := opts.get("phenom_job_url_prefix"):
+            collect_phenom_jobs(soup, source, base, prefix, result)
+            return None
         if opts.get("teamtailor_pagination") and soup.select_one("turbo-stream"):
             streams = soup.select(
                 'turbo-stream[action="append"][target="jobs_list_container"] > template, '
@@ -274,6 +620,9 @@ class WebCollector:
                 )
                 link = entry.select_one(opts.get("link_selector", "a[href]"))
                 name = name_tag.get_text(" ", strip=True) if name_tag else ""
+                location = (
+                    entry.select_one(opts["address_selector"]) if opts.get("address_selector") else None
+                )
                 if name:
                     result.items.append(
                         {
@@ -282,7 +631,9 @@ class WebCollector:
                             "url": base,
                             "country": source.country,
                             "sector": source.sector,
-                            "evidence": entry.get_text(" ", strip=True)[:2000],
+                            "evidence": location.get_text(" ", strip=True)
+                            if location
+                            else entry.get_text(" ", strip=True)[:2000],
                         }
                     )
             if not result.items and not (
@@ -290,14 +641,64 @@ class WebCollector:
             ):
                 raise ValueError("Directory entry selector matched no companies")
         else:
-            postings, rejected = structured(response.text, base, opts.get("employer"))
+            scope: Tag = soup
+            if scope_selector := opts.get("listing_scope"):
+                sections = soup.select(scope_selector)
+                if len(sections) != 1:
+                    raise ValueError("Expected one reviewed vacancy section")
+                scope = sections[0]
+                if source.source_id == "seed-stasy":
+                    result.postings.extend(stasy_notices(scope, base))
+                    return None
+                if expected := opts.get("verified_empty_text"):
+                    # These boards have only published an explicit no-openings statement so far.
+                    # A new ad or a layout change must be reviewed before reporting zero again.
+                    if (
+                        " ".join(scope.stripped_strings) != expected
+                        or scope.select_one("a[href], article, iframe, form, object")
+                        or soup.select_one(
+                            'script[type="application/ld+json"]:-soup-contains("JobPosting")'
+                        )
+                    ):
+                        raise ValueError("Vacancy notice changed. Review the new board contents")
+                    return None
+                if source.source_id == "seed-centrofin":
+                    result.postings.extend(centrofin_postings(scope, base, opts["employer"]))
+                    return None
+            entries = scope.select(opts["entry_selector"]) if opts.get("entry_selector") else []
+            explicit_empty = opts.get("empty_selector") and scope.select_one(opts["empty_selector"])
+            expected_total = None
+            if scope_selector:
+                # The rest of the page may include a different department or a general CV form.
+                if entries and explicit_empty:
+                    raise ValueError("Vacancy section contains both ads and an empty notice")
+                postings, rejected = [], 0
+            elif opts.get("sap_group_index"):
+                tenant = response.url.path.split("/")[1]
+                for entry in entries:
+                    job = entry.select_one(opts["link_selector"])
+                    if not job or not str(job.get("href", "")).startswith(f"/{tenant}/job/"):
+                        raise ValueError("Job link belongs to a different subsidiary")
+                postings, rejected = [], 0
+            elif opts.get("careernet_account") or opts.get("indexed_employer"):
+                expected_total = (
+                    careernet_account_total(soup, entries, opts)
+                    if opts.get("careernet_account")
+                    else indexed_employer_total(soup, entries, opts)
+                )
+                # Only the checked cards belong to this employer, even if the page includes other ads.
+                postings, rejected = [], 0
+            else:
+                postings, rejected = structured(soup, base, opts.get("employer"))
             result.postings.extend(postings)
             result.rejected += rejected
-            entries = soup.select(opts["entry_selector"]) if opts.get("entry_selector") else []
             if not postings:
                 seen_links = {posting.url for posting in result.postings}
                 for entry in entries:
                     try:
+                        if (selector := opts.get("entry_skip_selector")) and entry.select_one(selector):
+                            result.skipped += 1
+                            continue
                         link = (
                             entry.select_one(opts["link_selector"])
                             if opts.get("link_selector")
@@ -305,7 +706,12 @@ class WebCollector:
                         )
                         if link is None:
                             raise ValueError("Missing job link")
-                        target = str(link[opts.get("link_attribute", "href")])
+                        inline = opts.get("inline_descriptions")
+                        link_attribute = opts.get("link_attribute", "href")
+                        if inline and not opts.get("link_selector"):
+                            target = str(link.get(link_attribute) or "")
+                        else:
+                            target = str(link[link_attribute])
                         url = urljoin(base, target)
                         group = (
                             entry.find_parent(class_=opts["location_group_class"])
@@ -317,24 +723,47 @@ class WebCollector:
                             if opts.get("location_selector") and isinstance(group, Tag)
                             else None
                         )
-                        title_node = (
-                            entry.select_one(opts["title_selector"])
-                            if opts.get("title_selector")
-                            else link
-                        )
-                        if title_node is None:
+                        if opts.get("title_from_entry_text"):
+                            title = " ".join(
+                                value.strip()
+                                for value in entry.find_all(string=True, recursive=False)
+                                if value.strip()
+                            ).rstrip(" ·")
+                        else:
+                            title_node = (
+                                entry.select_one(opts["title_selector"])
+                                if opts.get("title_selector")
+                                else link
+                            )
+                            title = (
+                                title_node.get_text(" ", strip=True)
+                                if title_node is not None
+                                else opts.get("title_by_path", {}).get(urlsplit(url).path)
+                            )
+                            if title_node is not None and (attr := opts.get("title_attribute")):
+                                title = str(title_node[attr]).strip()
+                        if not title:
                             raise ValueError("Missing job title")
-                        title = title_node.get_text(" ", strip=True)
+                        if prefix := opts.get("title_prefix"):
+                            if not title.startswith(prefix):
+                                raise ValueError("Missing vacancy title prefix")
+                            title = title.removeprefix(prefix).strip()
                         if general_application(title):
                             result.skipped += 1
                             continue
                         application_url = None
                         requisition = None
-                        if opts.get("inline_descriptions"):
-                            requisition = target
+                        if inline:
+                            requisition = target if target not in {"", "#"} else None
                             anchor = urlsplit(url).fragment if target.startswith("#") else ""
-                            if urlsplit(url).scheme in {"http", "https"} and not anchor:
+                            if (
+                                target not in {"", "#"}
+                                and urlsplit(url).scheme in {"http", "https"}
+                                and not anchor
+                            ):
                                 application_url = url
+                            if code := panel_position_code(title, target):
+                                requisition, anchor = code, ""
                             # Scroll to the corresponding card even when its description is inline.
                             url = f"{base}#{anchor}:~:text={quote(title, safe='').replace('-', '%2D')}"
                         elif (selector := opts.get("application_selector")) and (
@@ -349,12 +778,24 @@ class WebCollector:
                             if opts.get("company_selector")
                             else None
                         )
+                        if opts.get("sap_group_index") and not (
+                            employer and employer.get_text(strip=True)
+                        ):
+                            raise ValueError("Missing hiring company on subsidiary board")
+                        company = employer.get_text(" ", strip=True) if employer else opts["employer"]
+                        if not company and (logo := opts.get("company_logo_selector")):
+                            image = entry.select_one(logo)
+                            if image is not None:
+                                company = str(image.get("alt", "")).strip()
                         description = (
                             entry.select_one(opts["description_selector"])
                             if opts.get("description_selector")
                             else None
                         )
                         location_text = location.get_text(" ", strip=True) if location else None
+                        if pattern := opts.get("title_location_pattern"):
+                            if match := re.search(pattern, title, re.I):
+                                location_text = match[1]
                         if location_text and (prefix := opts.get("location_prefix")):
                             location_text = location_text.removeprefix(prefix).strip() or None
                         if location_text and (separator := opts.get("location_separator")):
@@ -363,14 +804,14 @@ class WebCollector:
                             match = re.search(pattern, location_text)
                             location_text = match[1] if match else None
                         country = None
+                        if location_text:
+                            country = opts.get("country_by_location", {}).get(location_text)
                         if location_text and (pattern := opts.get("location_country_pattern")):
                             if match := re.search(pattern, location_text):
                                 country = match[1]
                         result.postings.append(
                             Posting(
-                                company=employer.get_text(" ", strip=True)
-                                if employer
-                                else opts["employer"],
+                                company=opts.get("company_aliases", {}).get(company, company),
                                 title=title,
                                 url=url,
                                 application_url=application_url,
@@ -386,12 +827,13 @@ class WebCollector:
                         seen_links.add(url)
                     except (KeyError, ValueError):
                         result.rejected += 1
-            if (
-                not postings
-                and not entries
-                and not (opts.get("empty_selector") and soup.select_one(opts["empty_selector"]))
-            ):
+            if not postings and not entries and not explicit_empty:
                 raise ValueError("No structured postings or explicit empty-state evidence")
+            if expected_total is not None and not soup.select_one(
+                opts.get("next_selector", "a[rel~=next][href]")
+            ):
+                if len({job.url for job in result.postings}) + result.skipped != expected_total:
+                    raise ValueError("Employer advertisement count does not match the board")
         if selector := opts.get("numbered_page_selector"):
             next_link = next(
                 (link for link in soup.select(selector) if link.get_text(strip=True) == str(count + 2)),
@@ -399,32 +841,94 @@ class WebCollector:
             )
         else:
             next_link = soup.select_one(opts.get("next_selector", "a[rel~=next][href]"))
+        if opts.get("sap_table_pagination"):
+            label = soup.select_one(".paginationLabel")
+            bounds = re.fullmatch(
+                r"Results\s+(\d+)\s*[–-]\s*(\d+)\s+of\s+(\d+)",
+                label.get_text(" ", strip=True) if label else "",
+            )
+            if not bounds:
+                raise ValueError("Missing SAP vacancy result range")
+            first, last, total = map(int, bounds.groups())
+            if (
+                not 1 <= first <= last <= total
+                or last - first + 1 != len(soup.select(opts["entry_selector"]))
+                or last != len({job.url for job in result.postings})
+                or (last < total) != bool(next_link)
+            ):
+                raise ValueError("SAP vacancy rows or pagination disagree with the published range")
         return (
             urljoin(base, str(next_link["href"])) if next_link and next_link.has_attr("href") else None
         )
 
-    async def enrich_listing(self, client: PublicHTTP, source: SourceSpec, posting: Posting) -> int:
+    async def enrich_listing(
+        self, client: PublicHTTP, source: SourceSpec, posting: Posting
+    ) -> str | None:
         try:
             response = await client.get(posting.url, source)
-        except CollectionError:
-            return 1
+        except CollectionError as exc:
+            if exc.outcome == "invalid_url" and exc.status in {404, 410}:
+                return "detail_not_found"
+            return exc.outcome
         opts = source.options
         soup = BeautifulSoup(response.text, "lxml")
+        if source.source_id == "seed-esa-bic-greece":
+            if response.url.path.rstrip("/") != urlsplit(posting.url).path.rstrip("/"):
+                return "parser_failure"
+            try:
+                read_odes_role(soup, posting)
+            except ValueError:
+                return "parser_failure"
+            return None
+        if selector := opts.get("detail_title_selector"):
+            headings = soup.select(selector)
+            descriptions = soup.select(opts["detail_description_selector"])
+            if (
+                response.url.path.rstrip("/") != unquote(urlsplit(posting.url).path).rstrip("/")
+                or len(headings) != 1
+                or normalize(headings[0].get_text(" ", strip=True)) != normalize(posting.title)
+                or len(descriptions) != 1
+                or not descriptions[0].get_text(strip=True)
+            ):
+                return "parser_failure"
         if opts.get("detail_structured"):
-            entries, _ = structured(response.text, str(response.url), posting.company)
+            entries, _ = structured(soup, str(response.url), posting.company)
+            listed_title = normalize(posting.title)
             job = next(
-                (item for item in entries if normalize(item.title) == normalize(posting.title)),
+                (item for item in entries if normalize(item.title) == listed_title),
                 None,
             )
+            if job is None and listed_title and posting.title.rstrip().endswith(("…", "...")):
+                page_url = response.url.copy_with(query=None, fragment=None)
+                candidates = [
+                    item
+                    for item in entries
+                    if normalize(item.title).startswith(listed_title)
+                    and httpx.URL(item.url).copy_with(query=None, fragment=None) == page_url
+                ]
+                if len(candidates) == 1:
+                    job = candidates[0]
+            if job is None and (fallback := opts.get("detail_fallback_title_selector")):
+                heading = soup.select_one(fallback)
+                description = soup.select_one(opts["detail_fallback_description_selector"])
+                if (
+                    heading
+                    and normalize(heading.get_text(" ", strip=True)) == listed_title
+                    and description
+                    and (body := description.get_text(" ", strip=True))
+                ):
+                    job = posting.model_copy(update={"description": body})
             if not job:
-                return 1
+                return "parser_failure"
+            posting.title = job.title
             posting.company = job.company
             posting.description = job.description or posting.description
             posting.location = job.location or posting.location
             posting.country = job.country or posting.country
             posting.arrangement = job.arrangement or posting.arrangement
             posting.employment_type = job.employment_type or posting.employment_type
-            posting.published_at = job.published_at or posting.published_at
+            if posting.published_at is None or not opts.get("prefer_listing_publication"):
+                posting.published_at = job.published_at or posting.published_at
             posting.closing_at = job.closing_at or posting.closing_at
             posting.salary = job.salary
             posting.mandatory = job.mandatory
@@ -445,8 +949,8 @@ class WebCollector:
                 application_url = urljoin(str(response.url), str(link["href"]))
                 try:
                     client.destination(application_url, source)
-                except CollectionError:
-                    return 1
+                except CollectionError as exc:
+                    return exc.outcome
                 posting.application_url = application_url
         detail_dates = {
             key.removeprefix("detail_"): value
@@ -454,8 +958,14 @@ class WebCollector:
             if key.startswith(("detail_publication_", "detail_closing_"))
         }
         posting.published_at = listing_date(soup, detail_dates) or posting.published_at
+        if source.source_id == "seed-stasy":
+            if not posting.published_at:
+                return "parser_failure"
+            role = re.split(r"ΓΙΑ ΤΗ ΘΕΣΗ (?:ΕΡΓΑΣΙΑΣ )?|ΘΕΣΗΣ ", posting.title, maxsplit=1, flags=re.I)
+            if len(role) == 2:
+                posting.title = role[1].removesuffix(" ΓΙΑ ΠΡΟΣΚΑΙΡΕΣ ΑΝΑΓΚΕΣ")
         posting.closing_at = listing_date(soup, detail_dates, field="closing") or posting.closing_at
-        return 0
+        return None
 
     async def detail(self, client: PublicHTTP, source: SourceSpec, url: str) -> Posting | None:
         response = await client.get(url, source)

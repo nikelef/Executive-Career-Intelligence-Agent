@@ -123,7 +123,7 @@ def test_api_health_auth_and_csrf(engine, monkeypatch, session, source):
         {},
     )
     assert relevant is not None
-    second_board = source.model_copy(update={"source_id": "other-board"})
+    second_board = source.model_copy(update={"source_id": "other-board", "category": "ai_recruiter"})
     save_source(session, second_board)
     session.add(
         Observation(
@@ -166,6 +166,19 @@ def test_api_health_auth_and_csrf(engine, monkeypatch, session, source):
         {},
     )
     assert irrelevant is not None
+    indexed, _ = ingest(
+        session,
+        Posting(
+            company="Platform Example",
+            title="Senior Accountant",
+            url="https://example.com/job/platform",
+            location="Athens",
+            published_at=utcnow(),
+        ),
+        second_board,
+        {},
+    )
+    assert indexed is not None and indexed.verification_status == "indexed_only"
     session.commit()
     with TestClient(main.api) as client:
         assert client.get("/health").status_code == 200
@@ -180,6 +193,21 @@ def test_api_health_auth_and_csrf(engine, monkeypatch, session, source):
         assert records[0]["company"] == "Example"
         assert records[0]["job_description_url"] == "https://example.com/job/1"
         assert records[0]["application_url"] == "https://example.com/job/1/apply"
+        broader = client.get(
+            "/api/vacancies", auth=auth, params={"days": 30, "include_excluded": True}
+        ).json()
+        assert {row["company"] for row in broader} == {"Example", "Older Example"}
+        assert any(row["position"] == "Senior Accountant" for row in broader)
+        attributed = client.get(
+            "/api/vacancies", auth=auth, params={"source_id": second_board.source_id, "days": 30}
+        ).json()
+        assert [row["position"] for row in attributed] == ["Technical Director"]
+        platform_posts = client.get(
+            "/api/vacancies",
+            auth=auth,
+            params={"source_id": second_board.source_id, "days": 30, "include_excluded": True},
+        ).json()
+        assert {row["company"] for row in platform_posts} == {"Example", "Platform Example"}
         matches = client.get("/api/onboarding/matches", auth=auth).json()
         assert [row["position"] for row in matches] == ["Technical Director"]
         assert matches[0]["job_description_url"] == "https://example.com/job/1"
@@ -268,7 +296,16 @@ def test_overview_distinguishes_full_and_targeted_runs_from_daily_totals(monkeyp
         "shared_entries": 25,
     }
 
+    searches = []
+
     def api(self, method, url, **kwargs):
+        if method == "POST" and url.endswith("/search"):
+            searches.append(url)
+            return httpx.Response(
+                202,
+                headers={"X-ECIA-Vacancy-Scope": "greece_based"},
+                json={"run_id": 37, "selected": 1264, "status": "queued"},
+            )
         return httpx.Response(
             200,
             headers={"X-ECIA-Vacancy-Scope": "greece_based"},
@@ -278,6 +315,7 @@ def test_overview_distinguishes_full_and_targeted_runs_from_daily_totals(monkeyp
     monkeypatch.setattr(httpx.Client, "request", api)
     app = AppTest.from_file(ROOT / "dashboard" / "streamlit_app.py").run()
     assert not app.exception
+    assert "Corporate Intelligence" not in app.radio[0].options
     captions = [item.value for item in app.caption]
     assert any("Latest full search #35" in text and "1,181" in text for text in captions)
     assert any("Latest targeted search #36" in text and "5 of 5" in text for text in captions)
@@ -285,11 +323,16 @@ def test_overview_distinguishes_full_and_targeted_runs_from_daily_totals(monkeyp
         "Today's completion totals include full and targeted searches." == text for text in captions
     )
     assert (
-        dict((metric.label, metric.value) for metric in app.metric)["Daily sources completed today"]
+        dict((metric.label, metric.value) for metric in app.metric)["Configured sources completed today"]
         == "83 / 88"
     )
     values = {metric.label: metric.value for metric in app.metric}
     assert values["Vacancy publishers completed today"] == "78 / 1,010"
     assert values["Publishers tagged Greece completed today"] == "52 / 57"
+    assert "Share of all registered sources completed today" not in values
     assert any("87 directories" in text and "65 ATS vendors" in text for text in captions)
     assert all("0 of 0" not in text for text in captions)
+    assert not searches
+    next(button for button in app.button if button.label == "Search now").click().run()
+    assert len(searches) == 1
+    assert any("Search 37 requested" in message.value for message in app.success)

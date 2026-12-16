@@ -18,6 +18,9 @@ def advertisement(**updates):
     [
         ({"location": "Athens, Greece"}, "greece_based"),
         ({"location": "Πειραιάς"}, "greece_based"),
+        ({"location": "Chalandri"}, "greece_based"),
+        ({"location": "Χαλάνδρι"}, "greece_based"),
+        ({"location": "Chalandri / London"}, "relocation_required"),
         ({"country": "GR"}, "greece_based"),
         ({"location": "Athens", "arrangement": "hybrid"}, "greece_based"),
         ({"location": "Thessaloniki, Greece"}, "greece_based"),
@@ -180,11 +183,37 @@ def test_title_synonyms_and_exclusion():
         ("Χειριστής Ελαστικοφόρου Φορτωτή", False),
         ("Senior Java Developer", False),
         ("Project Development & M&A Manager", False),
+        ("Head of Internal Audit", False),
+        ("Duty Baggage Services Supervisor", False),
+        ("Senior SAP IT Project Manager", False),
+        ("Senior Consultant – Pay Transparency, Reward & ESG (Social)", False),
+        ("HR & ESG Manager", False),
     ],
 )
 def test_profile_scope(title, expected):
     posting = advertisement().model_copy(update={"title": title})
     assert rank(posting, "greece_based", {}, {}).criteria["profile_relevant"] is expected
+
+
+@pytest.mark.parametrize(
+    ("title", "description", "expected"),
+    [
+        ("Operations Manager", "Manage arrivals and room service.", False),
+        ("Operation Manager – Dry Fleet", "Oversee our dry bulk fleet.", True),
+        ("Operations Manager - Wet Fleet", "Coordinate the tanker fleet.", True),
+        ("Operation Manager - Wet Fleet", "Manage a fleet of road trucks.", False),
+        ("Head of Operations", "A shipping company in Piraeus.", True),
+        ("Head of Operations", "Coordinate hotel and resort operations.", False),
+        ("Head of Operations IT", "A shipping company in Piraeus.", False),
+        ("Operations Manager", "Manage fleet operations and vessel schedules.", True),
+        ("Senior Project Manager", "Manage delivery for wind farms.", True),
+        ("General Manager", "Lead housekeeping and guest services.", False),
+    ],
+)
+def test_generic_leadership_titles_require_role_context(title, description, expected):
+    posting = advertisement().model_copy(update={"title": title, "description": description})
+    profile = {"experience": [{"skills": ["delivery", "operations", "manage"]}]}
+    assert rank(posting, "greece_based", {}, profile).criteria["profile_relevant"] is expected
 
 
 @pytest.mark.parametrize(
@@ -216,6 +245,34 @@ def test_overseas_site_assignment_is_held_even_if_the_office_is_in_greece():
         update={"title": "New Buildings Site Supervisor for China NB projects"}
     )
     assert geography(posting)[0] == "greece_needs_verification"
+
+
+@pytest.mark.parametrize(
+    ("description", "expected"),
+    [
+        ("Join us to oversee construction at shipyards in China.", "greece_needs_verification"),
+        (
+            "You will join the team for shipbuilding projects in South Korea.",
+            "greece_needs_verification",
+        ),
+        ("Past experience at shipyards in China preferred.", "greece_based"),
+        ("You will oversee projects in Greece and visit shipyards abroad.", "greece_based"),
+    ],
+)
+def test_site_manager_worksite_evidence_is_separate_from_experience(description, expected):
+    posting = advertisement(location="Athens", description=description).model_copy(
+        update={"title": "Newbuilding Site Manager"}
+    )
+    assert geography(posting)[0] == expected
+
+
+def test_plant_location_overrides_the_recruiter_city_without_excluding_greek_macedonia():
+    posting = advertisement(location="Thessaloniki, GR", country="GR").model_copy(
+        update={"title": "Production Manager – Kumanovo Plant, North Macedonia"}
+    )
+    assert geography(posting)[0] == "greece_needs_verification"
+    local = posting.model_copy(update={"title": "Production Manager – Plant, Central Macedonia"})
+    assert geography(local)[0] == "greece_based"
 
 
 def test_cybersecurity_leadership_requires_specific_candidate_experience():

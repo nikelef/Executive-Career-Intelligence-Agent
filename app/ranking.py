@@ -13,7 +13,7 @@ GREECE_BASED = "greece_based"
 GREEK_COUNTRIES = {"gr", "grc", "el", "greece", "hellas", "hellenic republic", "ελλαδα"}
 GREECE = (
     r"\b(?:greece|hellas|athens|piraeus|attica|attiki|kifissia|thessaloniki|patras|heraklion|"
-    r"volos|larissa|ioannina|chania|kalamata|rhodes|crete|ελλαδα|αθηνα|αθηνεσ|πειραιασ|αττικη|"
+    r"chalandri|halandri|χαλανδρι|volos|larissa|ioannina|chania|kalamata|rhodes|crete|ελλαδα|αθηνα|αθηνεσ|πειραιασ|αττικη|"
     r"θεσσαλονικη|πατρα|ηρακλειο|βολοσ|λαρισα|ιωαννινα|χανια|καλαματα|ροδοσ|κρητη)\b"
 )
 US_ATHENS = re.compile(
@@ -29,11 +29,14 @@ ABROAD = (
     r"switzerland|zurich|japan|australia|san francisco|new york|seattle|singapore|india|israel|"
     r"poland|netherlands|amsterdam|ireland|dublin|dubai|united arab emirates|spain|italy|sweden|"
     r"belgium|austria|portugal|cyprus|nicosia|limassol|larnaca|paphos|κυπροσ|κυπρο|λευκωσια|"
-    r"λεμεσοσ|λεμεσο|λαρνακα|παφοσ|παφο)\b"
+    r"λεμεσοσ|λεμεσο|λαρνακα|παφοσ|παφο|north macedonia|βορεια μακεδονια|skopje|kumanovo)\b"
 )
-OVERSEAS_SITE = re.compile(
-    rf"\b(?:site supervisor|site manager|site engineer|shipyard supervisor)\b.*"
-    rf"(?:\bchina\b|\bsouth korea\b|\bvietnam\b|{ABROAD})"
+SITE_ROLE = r"\b(?:site supervisor|site manager|site engineer|shipyard supervisor)\b"
+OVERSEAS_WORKSITE = rf"(?:\bchina\b|\bsouth korea\b|\bvietnam\b|{ABROAD})"
+OVERSEAS_SITE = re.compile(rf"(?:{SITE_ROLE}|\bplant\b|\bfactory\b).*{OVERSEAS_WORKSITE}")
+OVERSEAS_ASSIGNMENT = re.compile(
+    rf"\b(?:to|will) (?:join|oversee|supervise|lead|manage)\b(?: \w+){{0,10}} "
+    rf"(?:shipyards?|shipbuilding projects?|newbuilding projects?) in {OVERSEAS_WORKSITE}"
 )
 EUR_LETTERS = r"(?:EUR|USD|GBP|CHF|CAD|AUD)"
 NUMBER = r"\d[\d,.]*(?:\s*[kK])?"
@@ -54,6 +57,12 @@ def title_key(title: str) -> str:
     for alias, canonical in title_config()["synonyms"].items():
         value = re.sub(rf"\b{re.escape(normalize(alias))}\b", normalize(canonical), value)
     return value
+
+
+@lru_cache(maxsize=1)
+def priority_keys(terms: tuple[str, ...]) -> tuple[str, ...]:
+    # Only cache the public title configuration, never a vacancy or candidate.
+    return tuple(title_key(term) for term in terms)
 
 
 def geography(posting: Posting) -> tuple[str, str | None]:
@@ -77,7 +86,10 @@ def geography(posting: Posting) -> tuple[str, str | None]:
         description,
     ):
         return "greece_excluded", arrangement or None
-    if OVERSEAS_SITE.search(normalize(posting.title)):
+    title = normalize(posting.title)
+    if OVERSEAS_SITE.search(title) or (
+        re.search(SITE_ROLE, title) and OVERSEAS_ASSIGNMENT.search(description)
+    ):
         return "greece_needs_verification", arrangement or None
     country = normalize(posting.country or "")
     if country and country not in GREEK_COUNTRIES | {"eu", "eea", "europe", "emea"}:
@@ -270,14 +282,20 @@ def relevance_reason(
     priority: bool,
     senior: bool,
     contextual_leadership: str | None,
-    experience: list[str],
-    projects: list[str],
+    description: str,
     profile: dict,
 ) -> str | None:
     focus = title_config()["profile_focus"]
     if any(re.search(rf"\b(?:{pattern})\b", title) for pattern in focus["excluded"]):
         return None
-    if priority:
+    has_domain = any(
+        re.search(rf"\b(?:{pattern})\b", f"{title} {description}")
+        for pattern in focus["leadership_context"]
+    )
+    ambiguous_priority = any(
+        re.search(rf"\b(?:{pattern})\b", title) for pattern in focus["ambiguous_priority"]
+    )
+    if priority and (not ambiguous_priority or has_domain):
         return "Matches a target leadership title"
     for constraint in focus.get("requires_domain_evidence", []):
         if not re.search(constraint["title"], title):
@@ -289,16 +307,20 @@ def relevance_reason(
             for skill in item.get("skills", [])
         ):
             return None
+        if senior:
+            return "Leadership role with the required domain experience"
     if contextual_leadership:
         return contextual_leadership
     if any(re.search(rf"\b(?:{pattern})\b", title) for pattern in focus["direct"]):
         return "Role aligns with an engineering or environmental specialism"
-    if senior and any(
-        re.search(rf"\b(?:{pattern})\b", title) for pattern in focus["leadership_domains"]
+    if senior and (
+        any(re.search(rf"\b(?:{pattern})\b", title) for pattern in focus["leadership_domains"])
+        or (
+            has_domain
+            and re.search(r"\b(?:project|programme|operations|o m|site|plant|facilities)\b", title)
+        )
     ):
         return "Technical, project or operational leadership"
-    if senior and (experience or projects):
-        return "Senior role with stated experience or project alignment"
     return None
 
 
@@ -310,7 +332,10 @@ def rank(
     description = normalize(posting.description)
     text = f"{normalize(posting.title)} {description}"
     focus = title_config()
-    priority = any(re.search(rf"\b{re.escape(title_key(term))}\b", title) for term in focus["priority"])
+    priority = any(
+        re.search(rf"\b{re.escape(priority_key)}\b", title)
+        for priority_key in priority_keys(tuple(focus["priority"]))
+    )
     excluded = any(re.search(rf"\b{re.escape(normalize(term))}\b", title) for term in focus["excluded"])
     job_context = f"{normalize(posting.company)} {description}"
     contextual_leadership = next(
@@ -337,8 +362,7 @@ def rank(
             priority=priority,
             senior=executive or managerial,
             contextual_leadership=contextual_leadership,
-            experience=experience,
-            projects=projects,
+            description=description,
             profile=profile,
         )
     )

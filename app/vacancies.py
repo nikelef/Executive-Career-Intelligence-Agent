@@ -2,6 +2,7 @@ import hashlib
 import json
 import re
 from collections import defaultdict
+from collections.abc import Iterable
 from datetime import datetime
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
@@ -9,12 +10,13 @@ from rapidfuzz import fuzz
 from sqlalchemy import or_, select, update
 from sqlalchemy.orm import Session
 
-from app.config import SourceSpec
+from app.config import CONFIG, SourceSpec, load_yaml
 from app.db import utcnow
 from app.models import Application, Match, Observation, Source, Vacancy, VacancyHistory
 from app.ranking import GREECE_BASED, geography, normalize_salary, rank, title_key
 from app.registry import employer_for, normalize
 from collectors.base_collector import Posting
+from collectors.parsing import panel_position_code
 
 ARCHIVED_VACANCY_STATUSES = ("superseded", "general_application")
 CAREERNET_PATHS = {"www.careernet.gr": "aggelia", "marine.careernet.gr": "job"}
@@ -191,6 +193,13 @@ def ingest(
             description_hash=description_hash,
             normalized_title=title_key(posting.title),
         )
+    publisher_ad = careernet_ad_id(posting.url)
+    same_careernet_ad = (
+        not is_new and publisher_ad is not None and publisher_ad == careernet_ad_id(vacancy.source_url)
+    )
+    fills_publication_date = (
+        same_careernet_ad and vacancy.published_at is None and posting.published_at is not None
+    )
     identity = digest(posting.requisition or canonical(posting.url))
     payload = posting.model_dump(mode="json")
     payload_hash = json_digest(payload)
@@ -211,8 +220,10 @@ def ingest(
         )
         needs_deadline_update = deadline_transition and vacancy.source_id == spec.source_id
         can_keep_status = vacancy.status == "active" or authority(spec.category) < 3
-        if vacancy.eligibility == eligibility and (
-            already_current or (can_keep_status and not needs_deadline_update)
+        if (
+            not fills_publication_date
+            and vacancy.eligibility == eligibility
+            and (already_current or (can_keep_status and not needs_deadline_update))
         ):
             return vacancy, "unchanged"
     existing_source = session.get(Source, vacancy.source_id) if not is_new else None
@@ -221,12 +232,7 @@ def ingest(
         or existing_source is None
         or vacancy.source_id == spec.source_id
         or (authority(spec.category) > authority(existing_source.category))
-        or (
-            spec.sector == "maritime"
-            and existing_source.sector == "general"
-            and (publisher_ad := careernet_ad_id(posting.url))
-            and publisher_ad == careernet_ad_id(vacancy.source_url)
-        )
+        or (spec.sector == "maritime" and existing_source.sector == "general" and same_careernet_ad)
     )
     changes: dict = {}
     if replace:
@@ -250,7 +256,11 @@ def ingest(
             "canonical_url": canonical(posting.url),
             "application_url": posting.application_url,
             "requisition_id": posting.requisition,
-            "published_at": posting.published_at,
+            "published_at": (
+                vacancy.published_at
+                if same_careernet_ad and posting.published_at is None
+                else posting.published_at
+            ),
             "closing_at": posting.closing_at,
             "salary": salary,
             "mandatory_qualifications": posting.mandatory,
@@ -321,6 +331,12 @@ def ingest(
                 evaluated_at=now,
             )
         )
+    elif fills_publication_date and posting.published_at is not None:
+        # A dated copy can supply evidence without replacing the preferred maritime listing.
+        vacancy.published_at = posting.published_at
+        vacancy.updated_at = now
+        changes["published_at"] = {"before": None, "after": posting.published_at.isoformat()}
+        event = "updated"
     else:
         event = "duplicate_advertisement"
     vacancy.last_seen = now
@@ -352,9 +368,38 @@ def reconcile_careernet_vacancies(session: Session) -> int:
     ):
         if publisher_ad := careernet_ad_id(vacancy.source_url):
             groups[(vacancy.employer_id, publisher_ad)].append(vacancy)
+    return merge_advertisements(session, groups.values())
+
+
+def reconcile_position_panels(session: Session) -> int:
+    """Retain every observation, matching only panels with identical ad content."""
+    groups: dict[tuple, list[Vacancy]] = defaultdict(list)
+    for row in session.scalars(
+        select(Vacancy).where(
+            Vacancy.source_id == "messaritis-renewables-careers",
+            Vacancy.status == "active",
+            Vacancy.requisition_id.like("#acceluid%"),
+        )
+    ):
+        code = panel_position_code(row.title, row.requisition_id or "")
+        if not code or not row.description or ":~:text=" not in row.source_url:
+            continue
+        url = re.sub(r"#acceluid[a-f0-9]+:~:text=", "#:~:text=", row.source_url, flags=re.I)
+        if row.source_url == url:
+            continue
+        groups[(row.employer_id, code, row.location, row.title, row.description_hash, url)].append(row)
+    for (_, code, _, _, _, url), rows in groups.items():
+        for row in rows:
+            row.requisition_id = code
+            row.source_url = url
+            row.canonical_url = canonical(url)
+    return merge_advertisements(session, groups.values())
+
+
+def merge_advertisements(session: Session, groups: Iterable[list[Vacancy]]) -> int:
     tracked = set(session.scalars(select(Application.vacancy_id)))
     merged = 0
-    for vacancies in groups.values():
+    for vacancies in groups:
         if len(vacancies) < 2 or sum(row.id in tracked for row in vacancies) > 1:
             continue
         primary = min(
@@ -397,6 +442,7 @@ def reconcile_careernet_vacancies(session: Session) -> int:
 def rescore(session: Session, profile: dict) -> int:
     count = 0
     version = json_digest(profile)
+    scoring = load_yaml(CONFIG / "scoring.yaml")
     for vacancy in session.scalars(select(Vacancy).order_by(Vacancy.id)):
         posting = Posting(
             company=vacancy.company_name,
@@ -416,7 +462,7 @@ def rescore(session: Session, profile: dict) -> int:
         if eligibility != GREECE_BASED:
             continue
         salary = normalize_salary(posting, profile.get("fx_rates"))
-        result = rank(posting, eligibility, salary, profile)
+        result = rank(posting, eligibility, salary, profile, scoring)
         vacancy.match_score = result.score
         vacancy.seniority = result.seniority
         vacancy.salary = salary

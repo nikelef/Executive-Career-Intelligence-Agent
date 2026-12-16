@@ -1,16 +1,16 @@
 import asyncio
 import logging
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import cast
 from uuid import uuid4
 
-from sqlalchemy import Engine, and_, case, or_, select, update
+from sqlalchemy import Engine, and_, case, func, or_, select, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.config import RECENT_VACANCY_DAYS, Settings, SourceSpec
+from app.config import CONFIG, RECENT_VACANCY_DAYS, Settings, SourceSpec, load_yaml
 from app.db import utcnow
 from app.intelligence import ingest_item
 from app.models import (
@@ -26,15 +26,22 @@ from app.models import (
 )
 from app.profile import get_profile
 from app.ranking import GREECE_BASED
-from app.registry import employer_for, interval
+from app.registry import employer_for, excluded_source_ids, interval, normalize
 from app.vacancies import ingest, profile_match_filter
 from app.verification import apply_verification, check
-from collectors.http import CollectionError, PublicHTTP
+from collectors.http import TRANSIENT, CollectionError, PublicHTTP
 from collectors.registry import ADAPTERS
 
 LOG = logging.getLogger(__name__)
 SUCCESS = {"successful_with_vacancies", "successful_with_no_vacancies"}
+RETRY_DELAY = timedelta(minutes=15)
 LEASE_MINUTES = 5
+
+
+def scheduled_search_filter():
+    return func.coalesce(SearchRun.scope["mode"].as_string(), "").in_(
+        ("daily_registry", "daily_registry_retry")
+    )
 
 
 def whole_registry_filter():
@@ -109,19 +116,29 @@ def enqueue(
     retry_run: int | None = None,
     mode="full",
     full_registry: bool = False,
+    source_ids: set[str] | None = None,
 ) -> SearchRun:
-    query = select(Source)
+    query = select(Source).where(Source.id.not_in(excluded_source_ids()))
     now = utcnow()
     if source_id:
         query = query.where(Source.id == source_id)
+    elif source_ids is not None:
+        query = query.where(Source.enabled.is_(True), Source.id.in_(source_ids))
     elif retry_run is not None:
         query = query.where(
             Source.id.in_(
                 select(Execution.source_id).where(
                     Execution.run_id == retry_run,
+                    Execution.finished_at.is_not(None),
                     Execution.outcome.not_in(SUCCESS | {"not_attempted"}),
                 )
-            )
+            ),
+            Source.id.not_in(
+                select(Execution.source_id).where(
+                    Execution.run_id == retry_run,
+                    Execution.outcome.in_(SUCCESS),
+                )
+            ),
         )
     elif not full_registry:
         query = query.where(Source.enabled.is_(True))
@@ -157,10 +174,14 @@ def enqueue(
     return run
 
 
-def registry_skip(run_id: int, source: Source, onboarding: SourceOnboarding | None = None) -> Execution:
+def registry_skip(
+    run_id: int, source: Source, onboarding: SourceOnboarding | None = None, *, excluded: bool = False
+) -> Execution:
     options = source.settings.get("options", {})
     research = options.get("website_research") or {}
-    if onboarding:
+    if excluded:
+        reason = "Outside the monitoring scope"
+    elif onboarding:
         reason = onboarding.reason
     elif options.get("ignore_discoveries"):
         reason = "Directory intentionally disabled"
@@ -194,6 +215,7 @@ class SourceResult:
     outcome: str
     error: str | None = None
     status: int | None = None
+    retry_not_before: datetime | None = None
 
 
 async def collect_one(engine: Engine, client: PublicHTTP, run_id: int, source_id: str) -> bool:
@@ -204,21 +226,37 @@ async def collect_one(engine: Engine, client: PublicHTTP, run_id: int, source_id
             return False
         if not source:
             return True
-        if run.scope.get("full_registry") and not source.enabled:
+        if source_id in excluded_source_ids():
+            session.add(registry_skip(run_id, source, excluded=True))
+            return True
+        if not source.enabled and (
+            run.scope.get("full_registry") or run.scope.get("mode") == "daily_registry_retry"
+        ):
             session.add(registry_skip(run_id, source))
             return True
-        spec = source_spec(session, source)
         execution = Execution(run_id=run_id, source_id=source.id, outcome="running")
         session.add(execution)
         session.flush()
         execution_id = execution.id
         source.last_attempt = execution.started_at
         circuit_until = source.circuit_until
+        try:
+            spec = source_spec(session, source)
+        except ValueError:
+            execution.outcome = "configuration_missing"
+            execution.error = "Invalid source configuration"
+            execution.finished_at = utcnow()
+            source.last_failure = execution.finished_at
+            source.verification_status = execution.outcome
+            source.operational_at = None
+            return True
     data = None
     adapter = ADAPTERS.get(spec.adapter)
     try:
         if circuit_until and circuit_until > utcnow():
             raise CollectionError("temporarily_unavailable", "Circuit breaker cooling down")
+        if spec.options.get("local_only") and client.settings.environment != "local":
+            raise CollectionError("access_prohibited", "Publisher permits individual local use only")
         if spec.requires_subscription:
             raise CollectionError("subscription_required", "Source requires a subscription")
         if spec.requires_authentication:
@@ -241,6 +279,11 @@ async def collect_one(engine: Engine, client: PublicHTTP, run_id: int, source_id
         result = SourceResult(exc.outcome, str(exc), exc.status)
     except (ValueError, KeyError, TypeError):
         result = SourceResult("configuration_missing", "Invalid adapter configuration")
+    except Exception as exc:
+        LOG.error("Collector failed source=%s error_type=%s", source_id, type(exc).__name__)
+        result = SourceResult("collector_failure", f"Collector failed: {type(exc).__name__}")
+    if result.outcome in TRANSIENT or (data and data.retryable):
+        result.retry_not_before = client.retry_not_before(spec)
     redirects = client.redirect_evidence(source_id)
     try:
         record_result(engine, execution_id, spec, result, data, redirects)
@@ -268,20 +311,34 @@ def record_result(engine, execution_id, spec, result, data, redirects) -> None:
         now = utcnow()
         if data:
             profile = get_profile(session)
+            if data.advertiser_links and result.outcome in SUCCESS:
+                from app.onboarding import record_advertisers
+
+                record_advertisers(session, execution.run_id, spec, data.advertiser_links)
             for posting in data.postings:
                 vacancy, event = ingest(session, posting, spec, profile)
                 execution.inserted += int(event == "new")
                 execution.discovered += int(vacancy is not None and vacancy.eligibility == GREECE_BASED)
-            item_count = sum(ingest_item(session, spec, item) for item in data.items)
+            item_count = sum(
+                ingest_item(session, spec, item, complete=result.outcome in SUCCESS)
+                for item in data.items
+            )
             execution.stats = {
                 "pages": data.pages,
+                **({"advertiser_links": len(data.advertiser_links)} if data.advertiser_links else {}),
                 **({"listing_pages": data.listing_pages} if data.listing_pages else {}),
                 "rejected": data.rejected,
                 "skipped": data.skipped,
+                **(
+                    {"detail_pages_not_found": data.unavailable_details}
+                    if data.unavailable_details
+                    else {}
+                ),
                 "postings_fetched": len(data.postings),
                 "postings_outside_scope": len(data.postings) - execution.discovered,
                 "greece_only": True,
                 "intelligence_or_discovery_items": item_count,
+                **({"retryable": True} if data.retryable else {}),
             }
             if result.outcome in SUCCESS:
                 result.outcome = (
@@ -305,6 +362,12 @@ def record_result(engine, execution_id, spec, result, data, redirects) -> None:
         else:
             source.last_failure = now
             source.consecutive_failures += 1
+            if result.retry_not_before:
+                source.circuit_until = max(source.circuit_until or now, result.retry_not_before)
+            if result.outcome in TRANSIENT or (
+                result.outcome == "partial_success" and data and data.retryable
+            ):
+                source.next_due = max(now + RETRY_DELAY, source.circuit_until or now)
             if result.outcome == "partial_success" and data and data.pages:
                 source.verification_status = "partial"
             if result.outcome in {
@@ -316,10 +379,7 @@ def record_result(engine, execution_id, spec, result, data, redirects) -> None:
             }:
                 source.verification_status = result.outcome
                 source.operational_at = None
-            if source.consecutive_failures >= 3 and result.outcome in {
-                "rate_limited",
-                "temporarily_unavailable",
-            }:
+            if source.consecutive_failures >= 3 and result.outcome in TRANSIENT:
                 if not source.circuit_until or source.circuit_until <= now:
                     source.circuit_until = now + timedelta(hours=2)
                 source.next_due = source.circuit_until
@@ -347,12 +407,27 @@ async def run_collection(
     active_id = None
     try:
         with Session(engine) as session, session.begin():
-            query = (
-                select(SearchRun)
-                .where(SearchRun.status.in_(("running", "queued")))
-                .order_by(SearchRun.id)
-            )
-            run = session.get(SearchRun, run_id) if run_id else session.scalars(query).first()
+            pending = SearchRun.status.in_(("running", "queued"))
+            if run_id is None:
+                # Retire pending work from versions that scheduled searches automatically.
+                for scheduled in session.scalars(
+                    select(SearchRun).where(pending, scheduled_search_filter())
+                ):
+                    now = utcnow()
+                    scheduled.cancel_requested = True
+                    scheduled.status = "cancelled"
+                    scheduled.finished_at = now
+                    for execution in session.scalars(
+                        select(Execution).where(
+                            Execution.run_id == scheduled.id, Execution.outcome == "running"
+                        )
+                    ):
+                        execution.outcome = "interrupted"
+                        execution.finished_at = now
+                        execution.error = "Automatic search retired after switching to manual searches"
+                run = session.scalars(select(SearchRun).where(pending).order_by(SearchRun.id)).first()
+            else:
+                run = session.get(SearchRun, run_id)
             if not run or run.status not in {"queued", "running"}:
                 return None
             active_id = run.id
@@ -390,7 +465,14 @@ async def run_collection(
                             .where(Source.enabled.is_(False))
                         ):
                             if source.id in skipped:
-                                session.add(registry_skip(active_id, source, entry))
+                                session.add(
+                                    registry_skip(
+                                        active_id,
+                                        source,
+                                        entry,
+                                        excluded=source.id in excluded_source_ids(),
+                                    )
+                                )
                                 completed.add(source.id)
 
             remaining = [source for source in sources if source not in completed]
@@ -420,7 +502,14 @@ async def run_collection(
         release(engine, key, owner)
 
 
-async def reverify(engine: Engine, settings: Settings, limit: int = 30, *, force: bool = False) -> int:
+async def reverify(
+    engine: Engine,
+    settings: Settings,
+    limit: int = 30,
+    *,
+    force: bool = False,
+    days: int = RECENT_VACANCY_DAYS,
+) -> int:
     owner = uuid4().hex
     key = "collection"
     if not acquire(engine, key, owner):
@@ -436,7 +525,7 @@ async def reverify(engine: Engine, settings: Settings, limit: int = 30, *, force
                 .where(
                     Vacancy.status == "active",
                     Vacancy.eligibility == GREECE_BASED,
-                    Vacancy.published_at.between(now - timedelta(days=RECENT_VACANCY_DAYS), now),
+                    Vacancy.published_at.between(now - timedelta(days=days), now),
                     profile_match_filter(),
                 )
                 .order_by(Vacancy.previously_reported.desc(), Vacancy.match_score.desc().nulls_last())
@@ -453,7 +542,9 @@ async def reverify(engine: Engine, settings: Settings, limit: int = 30, *, force
             tasks = [
                 (vacancy, source_spec(session, source))
                 for vacancy in session.scalars(query)
-                if (source := session.get(Source, vacancy.source_id))
+                if vacancy.source_id not in excluded_source_ids()
+                and (source := session.get(Source, vacancy.source_id))
+                and source.settings.get("access_policy") != "restricted"
             ]
         async with PublicHTTP(settings, engine) as client:
             records = await asyncio.gather(*(check(client, vacancy, spec) for vacancy, spec in tasks))
@@ -474,12 +565,15 @@ async def reverify(engine: Engine, settings: Settings, limit: int = 30, *, force
 
 
 def validated_shipping_count(session: Session) -> int:
-    return len(
-        session.scalars(
-            select(Employer.id).where(
-                Employer.country.in_(("GR", "Greece")),
-                Employer.sector == "maritime",
-                Employer.validated_at.is_not(None),
-            )
-        ).all()
+    # Keep the original records and their separate evidence in the registry.
+    # A shared group website alone does not establish that employers are aliases.
+    groups = load_yaml(CONFIG / "employers.yaml").get("shipping_reporting_aliases", {})
+    aliases = {normalize(label): normalize(name) for label, name in groups.items()}
+    names = session.scalars(
+        select(Employer.normalized_name).where(
+            Employer.country.in_(("GR", "Greece")),
+            Employer.sector == "maritime",
+            Employer.validated_at.is_not(None),
+        )
     )
+    return len({aliases.get(name, name) for name in names})

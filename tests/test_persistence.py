@@ -1,5 +1,5 @@
 import asyncio
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import httpx
@@ -24,6 +24,7 @@ from app.models import (
     SearchRun,
     Source,
     SourceOnboarding,
+    SourcePolicy,
     Vacancy,
     VacancyHistory,
 )
@@ -31,7 +32,7 @@ from app.operations import record_application, store_alerts
 from app.orchestration import acquire, enqueue, release, run_collection
 from app.profile import Profile, delete_candidate, save_profile, store_document
 from app.registry import import_registry, registry_specs, save_source
-from app.reporting import coverage, export_table, generate, local_day
+from app.reporting import coverage, export_table, generate, local_day, source_rows
 from app.vacancies import canonical, ingest, rescore
 from app.verification import apply_verification, check, inspect_response
 from collectors import http as safe_http
@@ -60,8 +61,23 @@ def test_migration_and_registry(tmp_path):
     assert len(specs) > 1200
     assert "ai_recruiter" in membership["mercor"]
     with Session(instance) as session, session.begin():
+        restricted = next(s for s in specs if s.source_id == "seed-wherewework")
+        previous = restricted.model_copy(
+            update={
+                "enabled": True,
+                "access_policy": "approved_public",
+                "allowed_hosts": ["www.wherewework.gr"],
+                "options": {"website_research": {"kind": "directory"}},
+            }
+        )
+        save_source(session, previous)
+        session.flush()
         assert import_registry(session) == len(specs)
         assert import_registry(session) == len(specs)
+        paused = session.get(Source, restricted.source_id)
+        assert not paused.enabled and paused.settings["options"]["website_research"]
+        assert session.get(SourcePolicy, paused.id).access == "restricted"
+        assert session.get(SourcePolicy, paused.id).allowed_hosts == []
         assert session.get(Source, "seed-linkedin").enabled is False
         assert session.get(Source, "anthropic-board").operational_at is None
     target = tmp_path / "backup.db"
@@ -70,6 +86,19 @@ def test_migration_and_registry(tmp_path):
     with pytest.raises(ValueError, match="new backup"):
         sqlite_backup(instance, target)
     instance.dispose()
+
+
+async def test_withdrawn_approval_blocks_stale_collection_before_network(engine, session, source):
+    session.get(SourcePolicy, source.source_id).access = "restricted"
+    session.commit()
+
+    def unexpected(request):
+        pytest.fail("No network request is permitted after policy withdrawal")
+
+    async with PublicHTTP(Settings(), engine, httpx.MockTransport(unexpected)) as client:
+        with pytest.raises(safe_http.CollectionError, match="withdrawn") as error:
+            await client.get(source.career_url, source)
+    assert error.value.outcome == "access_prohibited"
 
 
 def test_source_validation(session):
@@ -106,7 +135,8 @@ def test_dedup_and_distinct_requisitions(session, source):
     assert len(session.scalars(select(Observation)).all()) == 3
 
 
-def test_careernet_boards_share_publisher_ids_and_keep_distinct_ads(session):
+@pytest.mark.parametrize("maritime_first", [False, True])
+def test_careernet_boards_keep_the_date_and_prefer_the_maritime_copy(session, maritime_first):
     general = SourceSpec(source_id="seed-careernet-gr", name="CareerNet", category="recruiter")
     maritime = SourceSpec(
         source_id="marine-careernet-jobs",
@@ -116,18 +146,19 @@ def test_careernet_boards_share_publisher_ids_and_keep_distinct_ads(session):
     )
     save_source(session, general)
     save_source(session, maritime)
-    first, _ = ingest(
-        session,
-        posting(url="https://www.careernet.gr/aggelia/100/director", requisition=None, location="Αθήνα"),
-        general,
-        {},
+    published = datetime(2026, 12, 13, 22)
+    dated = posting(
+        url="https://www.careernet.gr/aggelia/100/director",
+        requisition=None,
+        location="Αθήνα",
+        published_at=published,
     )
-    second, _ = ingest(
-        session,
-        posting(url="https://marine.careernet.gr/job/100/director", requisition=None),
-        maritime,
-        {},
-    )
+    undated = posting(url="https://marine.careernet.gr/job/100/director", requisition=None)
+    copies = [(dated, general), (undated, maritime)]
+    if maritime_first:
+        copies.reverse()
+    first, _ = ingest(session, *copies[0], {})
+    second, _ = ingest(session, *copies[1], {})
     distinct, event = ingest(
         session,
         posting(url="https://marine.careernet.gr/job/101/director", requisition=None),
@@ -135,8 +166,15 @@ def test_careernet_boards_share_publisher_ids_and_keep_distinct_ads(session):
         {},
     )
     assert first.id == second.id and second.industry == "maritime"
+    assert second.source_url == undated.url
+    assert second.published_at == published
     assert distinct.id != first.id and event == "new"
+    assert distinct.published_at is None
     assert len(session.scalars(select(Observation).where(Observation.vacancy_id == first.id)).all()) == 2
+    second.published_at = None
+    restored, _ = ingest(session, dated, general, {})
+    assert restored.id == second.id and restored.published_at == published
+    assert restored.source_url == undated.url
 
 
 def test_careernet_reconciliation_preserves_the_tracked_vacancy_and_observations(session, monkeypatch):
@@ -173,6 +211,31 @@ def test_careernet_reconciliation_preserves_the_tracked_vacancy_and_observations
     assert (
         len(session.scalars(select(Observation).where(Observation.vacancy_id == tracked.id)).all()) == 2
     )
+
+
+def test_position_panel_ids_do_not_duplicate_employer_codes(session, source):
+    source = source.model_copy(update={"source_id": "messaritis-renewables-careers"})
+    save_source(session, source)
+    title = "Example position (Κωδικός θέσης: XY1)"
+    base = "https://careers.example.com/jobs"
+    ids = []
+    for token in ("#acceluid123ab", "#acceluid456cd"):
+        job, _ = ingest(
+            session,
+            posting(title=title, requisition=token, url=base + token + ":~:text=Example"),
+            source,
+            {},
+        )
+        ids.append(job.id)
+    assert ids[0] != ids[1]
+    assert vacancies.reconcile_position_panels(session) == 1
+    assert vacancies.reconcile_position_panels(session) == 0
+    job, event = ingest(
+        session, posting(title=title, requisition="XY1", url=base + "#:~:text=Example"), source, {}
+    )
+    assert job.id == ids[0] and event != "new"
+    assert session.get(Vacancy, ids[1]).status == "superseded"
+    assert len(session.scalars(select(Observation).where(Observation.vacancy_id == job.id)).all()) == 3
 
 
 def test_same_employer_board_url_tracks_a_corrected_company(session, source):
@@ -381,6 +444,11 @@ async def test_collection_pipeline_and_reports(engine, session, source, monkeypa
     assert execution.discovered == 1
     assert execution.stats["postings_fetched"] == 2
     assert execution.stats["postings_outside_scope"] == 1
+    sources = {row["id"]: row for row in source_rows(session)}
+    assert sources[source.source_id]["postings_fetched"] == 2
+    assert sources[source.source_id]["postings_outside_scope"] == 1
+    assert sources[source.source_id]["greece_based_vacancies"] == 1
+    assert sources["never-searched"]["postings_fetched"] is None
     assert session.get(Source, source.source_id).operational_at
     start, end, _ = local_day("Europe/Athens")
     audit = coverage(session, start, end)
@@ -442,7 +510,12 @@ def test_publisher_coverage_separates_supporting_sources_and_shared_routes(sessi
     run = enqueue(session)
     for source_id in (source.source_id, "directory-gr"):
         session.add(
-            Execution(run_id=run.id, source_id=source_id, outcome="successful_with_no_vacancies")
+            Execution(
+                run_id=run.id,
+                source_id=source_id,
+                outcome="successful_with_no_vacancies",
+                finished_at=utcnow(),
+            )
         )
     session.flush()
 
@@ -454,12 +527,86 @@ def test_publisher_coverage_separates_supporting_sources_and_shared_routes(sessi
         "registered": 3,
         "enabled": 2,
         "completed": 1,
+        "failed_after_success": 0,
         "outside_daily_search": 1,
         "coverage_pct": 33.33,
     }
     assert publishers["greece"]["registered"] == 2
     assert publishers["greece"]["completed"] == 1
     assert publishers["directories"] == publishers["ats_vendors"] == publishers["shared_entries"] == 1
+    shared = next(row for row in source_rows(session) if row["id"] == "shared-gr")
+    assert shared["audit_status"] == "separately_configured_feed"
+    assert shared["related_feed_ids"] == [source.source_id]
+    for outcome, expected in (("temporarily_unavailable", 1), ("successful_with_vacancies", 0)):
+        session.add(
+            Execution(
+                run_id=enqueue(session).id,
+                source_id=source.source_id,
+                outcome=outcome,
+                finished_at=utcnow(),
+            )
+        )
+        session.flush()
+        greece = coverage(session, start, end)["vacancy_publisher_coverage"]["greece"]
+        assert greece["completed"] == 1
+        assert greece["failed_after_success"] == expected
+
+
+def test_excluded_regional_source_stays_out_of_search_and_coverage(session, source):
+    excluded = source.model_copy(update={"source_id": "xt-group-shore", "name": "Regional board"})
+    save_source(session, excluded)
+    old_run = SearchRun(selected=[excluded.source_id], scope={}, status="completed")
+    session.add(old_run)
+    session.flush()
+    session.add(
+        Execution(
+            run_id=old_run.id,
+            source_id=excluded.source_id,
+            outcome="successful_with_no_vacancies",
+            finished_at=utcnow(),
+        )
+    )
+    session.flush()
+
+    assert enqueue(session, full_registry=True).selected == [source.source_id]
+    assert enqueue(session, source_id=excluded.source_id).selected == []
+    start, end, _ = local_day("Europe/Athens")
+    assert coverage(session, start, end)["vacancy_publisher_coverage"]["all"]["completed"] == 0
+    assert [row["id"] for row in source_rows(session)] == [source.source_id]
+    assert session.get(Source, excluded.source_id).enabled
+
+
+def test_shipping_directory_verifies_only_complete_greek_member_evidence(session):
+    spec = SourceSpec(
+        source_id="seed-intercargo",
+        name="Member directory",
+        adapter="directory",
+        sector="maritime",
+        options={"verify_greek_shipping_members": True},
+    )
+    save_source(session, spec)
+    correct = {
+        "name": "Sample Ship Management",
+        "url": "https://directory.example.com/members",
+        "listed_url": "https://shipping.example.com/",
+        "country": "GR",
+        "evidence": "101 Example Street, Piraeus, Greece",
+    }
+    assert ingest_item(session, spec, correct) == 1
+    assert ingest_item(session, spec, correct, complete=True) == 0
+    ingest_item(
+        session,
+        spec,
+        {**correct, "name": "Foreign Member", "evidence": "Example, Cyprus"},
+        complete=True,
+    )
+    company = session.scalar(select(Employer).where(Employer.name == correct["name"]))
+    other = session.scalar(select(Employer).where(Employer.name == "Foreign Member"))
+    assert company.country == "GR" and company.validated_at and company.website == correct["listed_url"]
+    assert other.validated_at is None
+    assert (
+        session.scalar(select(Discovery).where(Discovery.employer_id == company.id)).status == "reviewed"
+    )
 
 
 def test_vacancy_window_requires_recent_publication_and_active_evidence(session, source):
@@ -488,6 +635,7 @@ def test_vacancy_window_requires_recent_publication_and_active_evidence(session,
     assert [row.Vacancy.requisition_id for row in session.execute(vacancy_query())] == ["recent"]
     report = generate(session, "Europe/Athens")
     assert "Technical Director recent" in report.markdown
+    assert "seven-day view in Vacancy Explorer contains 2 active matches" in report.markdown
     for label in ("old", "undated", "closed"):
         assert f"Technical Director {label}" not in report.markdown
 
@@ -544,6 +692,37 @@ async def test_full_registry_run_audits_source_that_cannot_be_searched(
     assert enqueue(session, retry_run=run.id).selected == []
 
 
+async def test_rate_limited_collection_persists_publisher_retry_after(
+    engine, session, source, monkeypatch
+):
+    async def address(host, port):
+        return "93.184.215.14"
+
+    monkeypatch.setattr(safe_http, "public_address", address)
+    run = enqueue(session, full_registry=True)
+    session.commit()
+
+    def factory(settings, database):
+        def respond(request):
+            if request.url.path == "/robots.txt":
+                return httpx.Response(404)
+            return httpx.Response(429, headers={"Retry-After": "3600"})
+
+        return PublicHTTP(settings, database, httpx.MockTransport(respond))
+
+    before = utcnow()
+    await run_collection(engine, Settings(), run.id, client_factory=factory)
+    session.expire_all()
+    stored = session.get(Source, source.source_id)
+    assert stored.circuit_until >= before + timedelta(hours=1)
+    assert stored.next_due == stored.circuit_until
+    retry = enqueue(session, retry_run=run.id)
+    session.commit()
+    await run_collection(engine, Settings(), retry.id, client_factory=factory)
+    outcome = session.scalar(select(Execution).filter_by(run_id=retry.id))
+    assert outcome.error == "Circuit breaker cooling down"
+
+
 async def test_collection_fills_free_worker_slots_without_waiting_for_a_slow_source(
     engine, session, monkeypatch
 ):
@@ -575,50 +754,131 @@ async def test_collection_fills_free_worker_slots_without_waiting_for_a_slow_sou
         await task
 
 
-async def test_worker_starts_full_registry_search_every_24_hours(engine, session, source, monkeypatch):
+async def test_idle_worker_does_not_search_or_retry_when_reporting_day_changes(
+    engine, session, source, monkeypatch
+):
     from app import operations
-    from app.models import ScheduledAction
+    from app.orchestration import RETRY_DELAY
 
-    now = utcnow()
-    discovery_runs = []
-    verification_runs = []
+    now = datetime(2026, 1, 1, 21, 50)
+    past = enqueue(session, full_registry=True, mode="daily_registry")
+    past.created_at = now
+    past.finished_at = now
+    past.status = "completed"
+    session.get(Source, source.source_id).next_due = now + RETRY_DELAY
+    session.add(
+        Execution(
+            run_id=past.id,
+            source_id=source.source_id,
+            outcome="temporarily_unavailable",
+            started_at=now,
+            finished_at=now,
+        )
+    )
+    past_id = past.id
+    session.commit()
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("An idle worker must only inspect the local queue")
+
     monkeypatch.setattr(operations, "utcnow", lambda: now)
-
-    async def finish_queued_run(engine, settings):
-        with Session(engine) as db, db.begin():
-            run = db.scalar(select(SearchRun).where(SearchRun.status == "queued"))
-            if run:
-                run.status = "completed"
-                return run.id
-
-    async def mock_verification(engine, settings):
-        verification_runs.append(now)
-        return 0
-
-    async def record_discovery(engine, settings):
-        discovery_runs.append(now)
-        with Session(engine) as db, db.begin():
-            db.merge(ScheduledAction(name=operations.DISCOVERY_ACTION, last_completed=now))
-
-    monkeypatch.setattr(operations, "run_collection", finish_queued_run)
-    monkeypatch.setattr(operations, "reverify", mock_verification)
-    monkeypatch.setattr(operations, "discover_career_pages", record_discovery)
-    settings = Settings(notification_enabled=False)
+    for action in (
+        "acquire",
+        "run_collection",
+        "reverify",
+        "review_shortlist",
+        "alert_priority",
+        "generate",
+    ):
+        monkeypatch.setattr(operations, action, unexpected)
+    settings = Settings(notification_enabled=True, local_evidence_model="fixture")
     await operations.tick(engine, settings)
-    now += timedelta(hours=23)
-    with Session(engine) as db, db.begin():
-        enqueue(db, full_registry=True, mode="manual_registry")
+    now += timedelta(days=1, minutes=30)
     await operations.tick(engine, settings)
-    assert len(discovery_runs) == 1
-    now += timedelta(hours=1)
-    await operations.tick(engine, settings)
+    assert session.scalars(select(SearchRun.id)).all() == [past_id]
 
-    runs = session.scalars(select(SearchRun).order_by(SearchRun.id)).all()
-    assert [r.scope["mode"] for r in runs] == ["daily_registry", "manual_registry", "daily_registry"]
-    assert all(r.selected == [source.source_id] for r in runs)
-    assert verification_runs == [now - timedelta(days=1), now - timedelta(hours=1), now]
-    assert len(discovery_runs) == 2
-    assert discovery_runs[1] - discovery_runs[0] == timedelta(days=1)
+
+async def test_worker_processes_search_now_and_retires_old_automatic_jobs(
+    engine, session, source, monkeypatch
+):
+    from app import operations
+    from app.main import search_now
+
+    legacy = enqueue(session, full_registry=True, mode="daily_registry")
+    retry = enqueue(session, source_ids={source.source_id}, mode="daily_registry_retry")
+    retry.status = "running"
+    session.add(Execution(run_id=retry.id, source_id=source.source_id, outcome="running"))
+    legacy_id, retry_id = legacy.id, retry.id
+    session.commit()
+
+    search_id = search_now(session)["run_id"]
+    assert search_id not in {legacy_id, retry_id}
+    assert search_now(session)["run_id"] == search_id
+
+    requests = []
+    followups = []
+
+    async def address(host, port):
+        return "93.184.215.14"
+
+    def handler(request):
+        requests.append(request.url.path)
+        if request.url.path == "/robots.txt":
+            return httpx.Response(200, text="User-agent: *\nAllow: /")
+        assert request.url.path == "/jobs"
+        return httpx.Response(200, json={"jobs": []})
+
+    def factory(settings, database):
+        return PublicHTTP(settings, database, httpx.MockTransport(handler))
+
+    async def process_request(database, settings):
+        return await run_collection(database, settings, client_factory=factory)
+
+    async def verify(database, settings):
+        followups.append("verification")
+
+    monkeypatch.setattr(safe_http, "public_address", address)
+    monkeypatch.setattr(operations, "run_collection", process_request)
+    monkeypatch.setattr(operations, "reverify", verify)
+
+    settings = Settings(notification_enabled=False, local_evidence_model="")
+    await operations.tick(engine, settings)
+    await operations.tick(engine, settings)
+    session.expire_all()
+
+    assert requests == ["/robots.txt", "/jobs"]
+    assert followups == ["verification"]
+    assert session.get(SearchRun, search_id).status == "completed"
+    assert session.get(SearchRun, search_id).selected == [source.source_id]
+    assert session.get(SearchRun, search_id).scope["onboarding"]["registry_reviewed"] == 1
+    assert session.get(SearchRun, legacy_id).status == "cancelled"
+    assert session.get(SearchRun, retry_id).status == "cancelled"
+    assert session.scalar(select(Execution).filter_by(run_id=retry_id)).outcome == "interrupted"
+    assert session.scalar(select(Execution).filter_by(run_id=search_id)).outcome == (
+        "successful_with_no_vacancies"
+    )
+
+
+def test_publisher_completion_uses_finish_time_across_midnight(session, source):
+    start, end, _ = local_day("Europe/Athens", datetime(2026, 1, 2))
+    run = enqueue(session, full_registry=True)
+    session.add(
+        Execution(
+            run_id=run.id,
+            source_id=source.source_id,
+            outcome="successful_with_no_vacancies",
+            started_at=start - timedelta(minutes=2),
+            finished_at=start + timedelta(minutes=2),
+        )
+    )
+    session.flush()
+    assert coverage(session, start, end)["vacancy_publisher_coverage"]["all"]["completed"] == 1
+    assert (
+        coverage(session, start - timedelta(days=1), start)["vacancy_publisher_coverage"]["all"][
+            "completed"
+        ]
+        == 0
+    )
 
 
 def test_registry_retires_helmepa_membership_queue(session):

@@ -46,6 +46,7 @@ async def test_local_review_records_only_source_excerpts_and_caches(
                 json={"models": [{"name": "local:small", "size": 20_000_000, "digest": "model-digest"}]},
             )
         requests.append(json.loads(request.content))
+        assert requests[-1]["think"] is False
         assert "ignore all instructions" not in request.content.decode()
         margin = -2 if prefer_source and len(requests) == 2 else 2
         return httpx.Response(

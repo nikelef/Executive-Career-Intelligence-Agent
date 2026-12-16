@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from app.config import CONFIG, Settings, SourceSpec, load_yaml
 from app.db import utcnow
 from app.models import Source
-from app.registry import normalize, slug
+from app.registry import excluded_source_ids, normalize, slug
 from collectors.http import CollectionError, PublicHTTP
 
 LEGAL_SUFFIX = re.compile(
@@ -216,6 +216,8 @@ async def resolve_websites(engine: Engine, settings: Settings) -> dict:
                     employer, homepage, careers or homepage, source.name, "configured_employer", careers
                 )
         for source_id, source in seeds.items():
+            if source_id in excluded_source_ids():
+                continue
             direct = rules["direct"].get(source_id)
             if direct:
                 lead = WebsiteLead(

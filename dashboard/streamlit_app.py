@@ -27,6 +27,9 @@ PAGES = (
     "Application Tracker",
     "Settings",
 )
+PENDING_RECRUITERS = "Pending recruiters"
+PENDING_PUBLISHERS = "Publishers awaiting a route"
+SOURCE_MARKETS = {"All markets": "all", "Greece": "greece", "International / untagged": "international"}
 
 st.set_page_config(page_title="ECIA Executive Intelligence", page_icon="📊", layout="wide")
 st.markdown(
@@ -155,6 +158,40 @@ def executive_overview():
         st.download_button("Download HTML", get("/report/html"), "executive.html")
 
 
+def open_onboarding(view: str):
+    st.session_state["next_page"] = "Source Onboarding"
+    st.session_state["onboarding_view"] = view
+    st.rerun()
+
+
+def run_issues(run: dict):
+    run_id = run["id"]
+    if not st.toggle(f"Show failed or partial sources for search #{run_id}", key=f"run-issues-{run_id}"):
+        return
+    rows = get(f"/runs/{run_id}/issues")
+    table(
+        [
+            {
+                "Source": row["source"],
+                "Market tag": row["market"],
+                "Outcome": row["outcome"].replace("_", " "),
+                "Details": row["details"],
+                "HTTP status": row["http_status"],
+            }
+            for row in rows
+        ],
+        key="run-issue-table",
+    )
+    retryable = {row["source_id"]: row["source"] for row in rows if row["can_retry"]}
+    if retryable:
+        source_id = st.selectbox(
+            "Source with a temporary failure", list(retryable), format_func=retryable.__getitem__
+        )
+        if st.button("Retry selected source"):
+            result = request("POST", "/runs", json={"source_id": source_id})
+            st.success(f"Retry queued as search #{result['run_id']}.")
+
+
 @st.fragment(run_every=timedelta(seconds=30))
 def search_summary():
     runs = get("/runs")
@@ -186,40 +223,41 @@ def search_summary():
                 st.caption("Source onboarding · " + " · ".join(details))
     if runs and runs[0] != last_search:
         targeted = runs[0]
-        st.caption(
-            f"Latest targeted search #{targeted['id']} · {targeted['status'].capitalize()} · "
-            f"{targeted['completed']:,} of {targeted['sources']:,} selected sources completed · "
-            f"{targeted['failed_or_partial']:,} failed or partial."
-        )
+        if targeted.get("mode") == "recruiter_onboarding":
+            onboarding = targeted.get("onboarding", {})
+            st.caption(
+                f"Latest recruiter check #{targeted['id']} · {targeted['status'].capitalize()} · "
+                f"{onboarding.get('homepages_checked', 0):,} homepages checked · "
+                f"{onboarding.get('feeds_validated', 0):,} of {onboarding.get('feeds_checked', 0):,} feeds validated"
+            )
+        else:
+            st.caption(
+                f"Latest targeted search #{targeted['id']} · {targeted['status'].capitalize()} · "
+                f"{targeted['completed']:,} of {targeted['sources']:,} selected sources completed · "
+                f"{targeted['failed_or_partial']:,} failed or partial."
+            )
     st.subheader("Current coverage")
     st.caption("Today's completion totals include full and targeted searches.")
     data = get("/overview")
-    if "weekly_matches" in data:
-        st.caption(
-            f"Vacancy Explorer · Past seven days · {data['weekly_matches']} active matches · "
-            f"{data['weekly_verified']} directly verified"
-        )
+    configured, *publisher_columns = st.columns(3)
+    configured.metric(
+        "Configured sources completed today", f"{data['successful_enabled']:,} / {data['enabled']:,}"
+    )
+    if (percent := data.get("coverage_enabled_pct")) is not None:
+        configured.caption(f"{percent:.2f}% of configured sources")
     if publishers := data.get("vacancy_publisher_coverage"):
-        publisher_columns = st.columns(2)
         for column, key, label in zip(
             publisher_columns,
             ("all", "greece"),
-            ("Vacancy publishers", "Publishers tagged Greece"),
+            ("Registered vacancy publishers covered today", "Publishers tagged Greece covered today"),
             strict=True,
         ):
             stats = publishers[key]
-            percent = stats.get("coverage_pct")
-            column.metric(
-                f"{label} completed today",
-                f"{stats['completed']:,} / {stats['registered']:,}",
-                delta=f"{percent:.2f}%" if percent is not None else None,
-                delta_color="off",
-            )
-            column.caption(
-                f"{stats['enabled']:,} configured for search · "
-                f"{stats['enabled'] - stats['completed']:,} configured and still incomplete · "
-                f"{stats['outside_daily_search']:,} outside the configured search"
-            )
+            column.metric(label, f"{stats['completed']:,} / {stats['registered']:,}")
+            details = [f"{stats['outside_daily_search']:,} outside the configured search"]
+            if (percent := stats.get("coverage_pct")) is not None:
+                details.insert(0, f"{percent:.2f}% of registered publishers")
+            column.caption(" · ".join(details))
             if later_failures := stats.get("failed_after_success"):
                 column.caption(
                     f"{later_failures:,} completed earlier today but failed or returned partial results "
@@ -230,10 +268,23 @@ def search_summary():
             f"{publishers['ats_vendors']:,} ATS vendors · "
             f"{publishers['shared_entries']:,} entries with a shared collection route"
         )
+        gaps, recruiters = st.columns(2)
+        if gaps.button("Review publisher onboarding gaps"):
+            open_onboarding(PENDING_PUBLISHERS)
+        if recruiters.button("Review pending recruiters"):
+            open_onboarding(PENDING_RECRUITERS)
+    if last_search and last_search["failed_or_partial"]:
+        run_issues(last_search)
+    if runs and runs[0] != last_search and runs[0]["failed_or_partial"]:
+        run_issues(runs[0])
+    if "weekly_matches" in data:
+        st.caption(
+            f"Vacancy Explorer · Past seven days · {data['weekly_matches']} active matches · "
+            f"{data['weekly_verified']} directly verified"
+        )
     fields = {
         "discovered": "Registered sources",
         "enabled": "Configured for search",
-        "successful_enabled": "Configured sources completed today",
         "registry_backlog": "Entries outside the configured search",
         "new_vacancies": "Active matches posted in 3 days",
         "verified_active": "Directly verified in this window",
@@ -247,9 +298,7 @@ def search_summary():
     for index, (field, label) in enumerate(fields.items()):
         if index % 4 == 0:
             columns = st.columns(4)
-        if field == "successful_enabled":
-            value = f"{data[field]} / {data['enabled']}"
-        elif field == "registry_backlog":
+        if field == "registry_backlog":
             value = data["discovered"] - data["enabled"]
         else:
             value = data[field]
@@ -522,40 +571,54 @@ def source_coverage():
                 st.success("Saved.")
 
 
-def source_onboarding():
-    rows = get("/onboarding")
-    jobs = get("/onboarding/matches")
-    names = {row["id"]: row["name"] for row in rows}
-    jobs_by_source: dict[str, list[dict]] = {}
-    for job in jobs:
+def onboarding_jobs(names: dict, source_id: str | None = None):
+    for job in get("/onboarding/matches"):
+        if source_id is not None and source_id not in job["source_ids"]:
+            continue
         job.pop("id")
-        source_ids = job.pop("source_ids")
+        job.pop("source_ids")
         primary_source = job.pop("source_id")
         job["source"] = names.get(primary_source, primary_source)
-        for observed in source_ids:
-            jobs_by_source.setdefault(observed, []).append(job)
-    enabled_states = ("daily_operational", "daily_configured", "daily_partial", "access_restricted")
+        yield job
+
+
+def source_onboarding():
+    rows = get("/onboarding")
+    names = {row["id"]: row["name"] for row in rows}
     publishers = [row for row in rows if row["vacancy_publisher"]]
     pending = [row for row in publishers if not row["enabled"]]
-    a, b, c = st.columns(3)
-    a.metric("Vacancy publishers in scope", len(publishers))
-    b.metric("Configured vacancy publishers", len(publishers) - len(pending))
-    c.metric("Publishers awaiting a collection route", len(pending))
-    if st.button("Search now", type="primary"):
-        run = request("POST", "/search")
-        st.success(f"Search {run['run_id']} requested.")
     view = st.radio(
-        "View", ("Publishers awaiting a route", "Matching jobs", "Full registry"), horizontal=True
+        "View",
+        (PENDING_RECRUITERS, PENDING_PUBLISHERS, "Matching jobs", "Full registry"),
+        horizontal=True,
+        key="onboarding_view",
     )
     if view == "Matching jobs":
         st.caption("Active Greece-based profile matches posted in the past 72 hours.")
-        if jobs:
+        if jobs := list(onboarding_jobs(names)):
             table(jobs, key="onboarding-matches")
         else:
             st.info("No active Greece-based profile matches were posted in the past 72 hours.")
         return
-    if view == "Publishers awaiting a route":
-        rows = pending
+    if view == PENDING_RECRUITERS:
+        rows = sorted(
+            (row for row in rows if row["pending_recruiter"]),
+            key=lambda row: (row["market"] != "GR", not row.get("candidate_careers_url"), row["name"]),
+        )
+        greek = sum(row["market"] == "GR" for row in rows)
+        greece, international = st.columns(2)
+        greece.metric("Pending recruiters tagged Greece", greek)
+        international.metric("Pending international or untagged recruiters", len(rows) - greek)
+    else:
+        if view == PENDING_PUBLISHERS:
+            rows = pending
+        a, b, c = st.columns(3)
+        a.metric("Vacancy publishers in scope", len(publishers))
+        b.metric("Configured vacancy publishers", len(publishers) - len(pending))
+        c.metric("Publishers awaiting a collection route", len(pending))
+        if st.button("Search now", type="primary"):
+            run = request("POST", "/search")
+            st.success(f"Search {run['run_id']} requested.")
     left, middle, right = st.columns(3)
     term = left.text_input("Find a registry entry").casefold()
     state = middle.selectbox(
@@ -563,15 +626,24 @@ def source_onboarding():
         ["all", *sorted({row["status"] for row in rows})],
         format_func=lambda value: value.replace("_", " ").capitalize(),
     )
-    market = right.selectbox("Source market", ("All markets", "Greece"))
+    market = SOURCE_MARKETS[right.selectbox("Source market", tuple(SOURCE_MARKETS))]
+    if view == PENDING_RECRUITERS and st.button("Check approved recruiter routes", type="primary"):
+        result = request("POST", "/onboarding/recruiters/check", params={"market": market})
+        if result["run_id"] is None:
+            st.info("No approved recruiter routes are due for a check in this market.")
+        else:
+            st.success(f"Recruiter check #{result['run_id']} queued for {result['selected']} sources.")
     rows = [
         row
         for row in rows
         if term in row["name"].casefold()
         and (state == "all" or row["status"] == state)
-        and (market != "Greece" or row.get("market") == "GR")
+        and (market == "all" or (market == "greece") == (row["market"] == "GR"))
     ]
-    table(rows, key="onboarding-table")
+    table(
+        [{key: value for key, value in row.items() if key != "pending_recruiter"} for row in rows],
+        key="onboarding-table",
+    )
     choices = {row["id"]: row for row in rows}
     source_id = st.selectbox(
         "Review registry entry", list(choices), format_func=lambda key: choices[key]["name"], index=None
@@ -581,14 +653,14 @@ def source_onboarding():
     selected = choices[source_id]
     st.caption(selected["next_action"])
     st.subheader("Matching jobs from this source")
-    related = jobs_by_source.get(selected["shared_source"] or source_id, [])
+    related = list(onboarding_jobs(names, selected["shared_source"] or source_id))
     if related:
         table(related, key="onboarding-source-matches")
     else:
         st.info("No active Greece-based profile matches from this source in the past 72 hours.")
     details = get(f"/onboarding/{source_id}")
     table(details["history"], key="onboarding-history")
-    if selected["status"] in enabled_states:
+    if selected["enabled"]:
         return
     phase = st.radio(
         "Approve a route",
@@ -610,7 +682,12 @@ def source_onboarding():
                     f"/onboarding/{source_id}/{phase}",
                     json={"url": url, "evidence_url": evidence, "confirmed": confirmed},
                 )
-                st.success("Approval saved. The next full search will advance this entry.")
+                next_search = (
+                    "a recruiter check or full search"
+                    if selected["pending_recruiter"]
+                    else "a full search"
+                )
+                st.success(f"Approval saved. Run {next_search} to advance this entry.")
     with st.expander("Record a review decision"):
         with st.form(f"onboarding-decision-{source_id}"):
             decision = st.selectbox(
@@ -838,9 +915,11 @@ def settings_page():
         st.json(load_yaml(CONFIG / "scoring.yaml"))
 
 
+if next_page := st.session_state.pop("next_page", None):
+    st.session_state["current_page"] = next_page
 with st.sidebar:
     st.title("ECIA")
-    page = st.radio("Executive intelligence", PAGES, label_visibility="collapsed")
+    page = st.radio("Executive intelligence", PAGES, label_visibility="collapsed", key="current_page")
 st.title(page)
 try:
     if page == "Executive Overview":

@@ -217,6 +217,112 @@ def test_generic_leadership_titles_require_role_context(title, description, expe
 
 
 @pytest.mark.parametrize(
+    ("title", "description", "location", "work_skills", "project_skills", "expected"),
+    [
+        (
+            "Senior Sustainability Advisor",
+            "Lead environmental compliance engagements.",
+            "Athens, Greece",
+            ["Environmental management"],
+            [],
+            True,
+        ),
+        (
+            "Senior Sustainability Advisor",
+            "Lead environmental compliance engagements.",
+            "Thessaloniki, Greece",
+            ["Environmental management"],
+            [],
+            False,
+        ),
+        (
+            "Senior Sustainability Advisor",
+            "Lead environmental compliance engagements.",
+            "Thessaloniki, Greece (Remote)",
+            ["Environmental management"],
+            [],
+            False,
+        ),
+        (
+            "Senior Sustainability Advisor",
+            "Lead environmental compliance engagements.",
+            "Remote Greece",
+            ["Environmental management"],
+            [],
+            True,
+        ),
+        (
+            "Senior Auditor - Shipping",
+            "Audit financial statements of shipping companies.",
+            "Athens, Greece",
+            ["Marine engineering"],
+            [],
+            False,
+        ),
+        (
+            "Sustainability Associates",
+            "Prepare sustainability reports.",
+            "Athens, Greece",
+            ["Environmental management"],
+            [],
+            False,
+        ),
+        (
+            "Senior Consultant",
+            "Deliver industrial automation and engineering projects.",
+            "Athens, Greece",
+            ["Mechanical engineering"],
+            [],
+            True,
+        ),
+        (
+            "Associate Partner",
+            "Lead client projects in marine engineering and shipbuilding.",
+            "Athens, Greece",
+            ["Marine engineering"],
+            [],
+            True,
+        ),
+        (
+            "Senior Consultant",
+            "Deliver unrelated HR projects.",
+            "Athens, Greece",
+            ["Mechanical engineering"],
+            [],
+            False,
+        ),
+        (
+            "AI Engineering Lead",
+            "Deliver production-grade enterprise AI systems.",
+            "Athens, Greece",
+            ["Mechanical engineering"],
+            ["Artificial intelligence"],
+            False,
+        ),
+        (
+            "AI Engineering Lead",
+            "Deliver production-grade enterprise AI systems.",
+            "Athens, Greece",
+            ["AI engineering"],
+            [],
+            True,
+        ),
+    ],
+)
+def test_consulting_roles_require_athens_seniority_and_professional_domain(
+    title, description, location, work_skills, project_skills, expected
+):
+    posting = advertisement(location=location, description=description).model_copy(
+        update={"title": title, "company": "Boston Consulting Group"}
+    )
+    profile = {
+        "experience": [{"skills": work_skills}],
+        "independent_projects": [{"skills": project_skills}],
+    }
+    assert rank(posting, "greece_based", {}, profile).criteria["profile_relevant"] is expected
+
+
+@pytest.mark.parametrize(
     ("title", "description", "expected"),
     [
         ("Deputy DPA / CSO", "A shipping company is recruiting for its Athens office.", True),

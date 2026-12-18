@@ -127,6 +127,8 @@ def structured(
 
 
 def general_application(title: str) -> bool:
+    if title.strip().lstrip(".").strip().casefold() == "join our talent network":
+        return True
     if re.search(r"\btalent community(?:\s*\(open application\))?\s*$", title, re.I) or re.match(
         r"stay connected\s*[-–—]\s*talent community\b", title.strip(), re.I
     ):

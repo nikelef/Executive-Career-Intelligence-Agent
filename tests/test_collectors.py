@@ -12,7 +12,7 @@ from app.ranking import GREECE_BASED, geography
 from app.registry import registry_specs
 from app.vacancies import canonical
 from collectors import http as safe_http
-from collectors.ats import parse_posting, personio_postings
+from collectors.ats import ATSCollector, parse_posting, personio_postings
 from collectors.base_collector import Collected
 from collectors.http import CollectionError, PublicHTTP, retry_delay
 from collectors.parsing import structured
@@ -476,6 +476,105 @@ async def test_public_phenom_jobs_use_embedded_dates_and_result_count(policy, no
     assert posting.description == detail["description"]
 
 
+@pytest.mark.parametrize("repeat_page", [False, True])
+async def test_paginated_phenom_targeted_jobs_check_total_and_unique_ids(policy, no_dns, repeat_page):
+    source = policy.model_copy(
+        update={
+            "adapter": "html",
+            "career_url": "https://jobs.example.com/careers?keywords=Athens&from=0&s=1",
+            "options": {
+                "employer": "Example",
+                "phenom_search_key": "targetedJobs",
+                "phenom_page_size": 2,
+                "phenom_job_url_prefix": "/job/",
+                "preserve_listing_scope": True,
+                "detail_structured": True,
+            },
+        }
+    )
+    offsets = []
+
+    def handler(request):
+        if request.url.path == "/robots.txt":
+            return httpx.Response(404)
+        if request.url.path.startswith("/job/"):
+            assert offsets == [0, 2]
+            return httpx.Response(
+                200,
+                text='<script type="application/ld+json">'
+                '{"@type":"JobPosting","title":"Technical Programme Manager","description":"Lead a programme."}'
+                "</script>",
+            )
+        assert request.url.params["keywords"] == "Athens"
+        offset = int(request.url.params.get("from", "0"))
+        offsets.append(offset)
+        if offset:
+            assert request.url.params["s"] == "1"
+        identifiers = ["1", "2"] if offset == 0 else ["1" if repeat_page else "3"]
+        rows = [
+            {"jobId": job_id, "title": "Technical Programme Manager", "location": "Athens, Greece"}
+            for job_id in identifiers
+        ]
+        data = {"targetedJobs": {"status": 200, "totalHits": 3, "data": {"jobs": rows}}}
+        return httpx.Response(200, text=f"<script>phApp.ddo = {json.dumps(data)};</script>")
+
+    async with PublicHTTP(Settings(http_retries=1), transport=httpx.MockTransport(handler)) as client:
+        result = await ADAPTERS["html"].collect(client, source)
+    assert result.pages == 2
+    assert [job.requisition for job in result.postings] == (
+        ["1", "2"] if repeat_page else ["1", "2", "3"]
+    )
+    assert bool(result.partial_reason) == repeat_page
+
+
+async def test_phenom_detail_uses_matching_requisition_and_skips_explicit_closure(policy, no_dns):
+    source = policy.model_copy(
+        update={
+            "adapter": "html",
+            "options": {
+                "employer": "Example",
+                "phenom_job_url_prefix": "/job/",
+                "detail_structured": True,
+                "detail_closed_selector": 'h2 [data-ph-at-id="job-completion-info"]:-soup-contains("the job you are trying to apply for has been filled")',
+            },
+        }
+    )
+    rows = [
+        {"jobId": job_id, "title": "Technical Programme Manager", "location": "Athens, Greece"}
+        for job_id in ("1", "2")
+    ]
+    data = {"eagerLoadRefineSearch": {"status": 200, "totalHits": 2, "data": {"jobs": rows}}}
+    detail = {
+        "@type": "JobPosting",
+        "title": "Technical Programme Director",
+        "identifier": {"value": "1"},
+        "description": "Lead the engineering programme.",
+    }
+
+    def handler(request):
+        if request.url.path == "/robots.txt":
+            return httpx.Response(404)
+        if request.url.path == "/job/1":
+            return httpx.Response(
+                200, text=f'<script type="application/ld+json">{json.dumps(detail)}</script>'
+            )
+        if request.url.path == "/job/2":
+            return httpx.Response(
+                200,
+                text='<h2><div data-ph-at-id="job-completion-info">'
+                "<span>We're sorry, the job you are trying to apply for has been filled.</span></div></h2>",
+            )
+        return httpx.Response(200, text=f"<script>phApp.ddo = {json.dumps(data)};</script>")
+
+    async with PublicHTTP(Settings(http_retries=1), transport=httpx.MockTransport(handler)) as client:
+        result = await ADAPTERS["html"].collect(client, source)
+    assert result.partial_reason is None
+    assert result.skipped == 1
+    (posting,) = result.postings
+    assert posting.title == detail["title"]
+    assert posting.description == detail["description"]
+
+
 async def test_invalid_selector_reports_a_source_parser_failure(policy, no_dns):
     source = policy.model_copy(
         update={"adapter": "html", "options": {"employer": "Example", "entry_selector": "a["}}
@@ -784,6 +883,61 @@ def test_recruitee_parses_provider_utc_timestamps_and_closing_date():
     )
     assert item.published_at == datetime(2026, 12, 8, 13, 31, 58)
     assert item.closing_at == datetime(2026, 12, 23, 9)
+
+
+async def test_recruitee_xml_feed_keeps_dates_and_rejects_unreviewed_links(monkeypatch):
+    from collectors import http as safe_http
+
+    async def public_address(host, port):
+        assert host == "careers.example.com"
+        return "93.184.215.14"
+
+    monkeypatch.setattr(safe_http, "public_address", public_address)
+    body = """<offers>
+      <offer><id>11</id><title>Engineering Lead</title>
+        <careers_url>https://careers.example.com/o/11</careers_url>
+        <apply_url>https://careers.example.com/o/11/c/new</apply_url>
+        <location>Athens, Greece</location><country_code>GR</country_code>
+        <remote>false</remote><on_site>true</on_site>
+        <published_at>2026-12-08 13:31:58 UTC</published_at>
+      </offer>
+      <offer><id>12</id><title>Technical Lead</title>
+        <careers_url>https://careers.example.com/o/12</careers_url>
+        <country_code>GR</country_code><locations>
+          <location><city>Athens</city><country>Greece</country><country_code>GR</country_code></location>
+          <location><city>Sofia</city><country>Bulgaria</country><country_code>BG</country_code></location>
+        </locations>
+      </offer>
+      <offer><id>13</id><title>Service Lead</title>
+        <careers_url>https://unreviewed.example/o/13</careers_url>
+      </offer>
+    </offers>"""
+
+    def handle(request):
+        if request.url.path == "/robots.txt":
+            return httpx.Response(404)
+        assert request.url.path == "/api/feeds/offers.xml"
+        return httpx.Response(200, text=body)
+
+    spec = SourceSpec(
+        source_id="fixture-recruitee-xml",
+        name="Fixture recruiter",
+        career_url="https://careers.example.com/api/feeds/offers.xml",
+        adapter="recruitee",
+        access_policy="approved_public",
+        allowed_hosts=["careers.example.com"],
+        options={"employer": "Fixture recruiter", "recruitee_xml": True},
+    )
+    async with PublicHTTP(Settings(), transport=httpx.MockTransport(handle)) as client:
+        result = await ATSCollector().validate(client, spec)
+    local, multiple = result.postings
+    assert result.rejected == 1
+    assert local.published_at == datetime(2026, 12, 8, 13, 31, 58)
+    assert local.arrangement == "onsite"
+    assert local.application_url == "https://careers.example.com/o/11/c/new"
+    assert geography(local)[0] == GREECE_BASED
+    assert multiple.location == "Athens, Greece or Sofia, Bulgaria"
+    assert geography(multiple)[0] != GREECE_BASED
 
 
 def test_workable_widget_does_not_infer_greece_from_the_first_of_multiple_countries():

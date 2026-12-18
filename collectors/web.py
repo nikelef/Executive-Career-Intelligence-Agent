@@ -71,9 +71,7 @@ def teamtailor_locations(content: bytes, base: str) -> dict[str, tuple[str | Non
     return result
 
 
-def collect_phenom_jobs(
-    soup: BeautifulSoup, source: SourceSpec, base: str, prefix: str, result: Collected
-) -> None:
+def phenom_search(soup: BeautifulSoup, key: str) -> tuple[list[dict], int]:
     for script in soup.select("script:not([src])"):
         content = script.get_text()
         assignment = re.search(r"\bphApp\.ddo\s*=\s*(?=\{)", content)
@@ -83,15 +81,19 @@ def collect_phenom_jobs(
         raise ValueError("Missing embedded Phenom job search")
     try:
         payload, _ = json.JSONDecoder().raw_decode(content[assignment.end() :])
-        search = payload["eagerLoadRefineSearch"]
+        search = payload[key]
         rows = search["data"]["jobs"]
         total = search["totalHits"]
     except (KeyError, TypeError, ValueError) as exc:
         raise ValueError("Invalid embedded Phenom job search") from exc
     if search.get("status") != 200 or not isinstance(rows, list) or type(total) is not int or total < 0:
         raise ValueError("Invalid embedded Phenom job search")
-    if total != len(rows):
-        result.partial_reason = f"The public page contains {len(rows)} of {total} Phenom results"
+    return rows, total
+
+
+def collect_phenom_jobs(
+    rows: list[dict], source: SourceSpec, base: str, prefix: str, result: Collected
+) -> None:
     for row in rows:
         try:
             job_id = str(row["jobId"])
@@ -363,6 +365,7 @@ class WebCollector:
         listing_total: int | None = None
         tile_offset, tile_total = 0, None
         seen: set[str] = set()
+        phenom_ids: set[str] = set()
         for count in range(page_limit):
             if not url:
                 return result
@@ -381,12 +384,43 @@ class WebCollector:
                     if any(
                         response.url.params.get_list(key) != requested.params.get_list(key)
                         for key in requested.params
+                        if key != "from" or not opts.get("phenom_page_size")
                     ):
                         raise ValueError("Vacancy search lost a reviewed filter")
                 if opts.get("sap_group_index") and response.url.path != urlsplit(listing).path:
                     raise ValueError("SAP redirected away from the reviewed subsidiary board")
                 first_posting = len(result.postings)
-                url = self.parse(response, source, result, count)
+                if size := opts.get("phenom_page_size"):
+                    rows, total = phenom_search(
+                        BeautifulSoup(response.text, "lxml"),
+                        opts.get("phenom_search_key", "eagerLoadRefineSearch"),
+                    )
+                    offset = len(phenom_ids)
+                    identifiers = {
+                        str(row["jobId"]) for row in rows if isinstance(row, dict) and row.get("jobId")
+                    }
+                    if (
+                        response.url.path.rstrip("/") != urlsplit(listing).path.rstrip("/")
+                        or response.url.params.get("from", "0") != str(offset)
+                        or (listing_total is not None and listing_total != total)
+                        or len(identifiers) != len(rows)
+                        or any(not re.fullmatch(r"[A-Za-z0-9_-]+", job_id) for job_id in identifiers)
+                        or phenom_ids.intersection(identifiers)
+                        or len(rows) != min(size, total - offset)
+                    ):
+                        raise ValueError("Phenom vacancies or pages disagree with the published total")
+                    listing_total = total
+                    phenom_ids.update(identifiers)
+                    collect_phenom_jobs(
+                        rows, source, str(response.url), opts["phenom_job_url_prefix"], result
+                    )
+                    url = (
+                        str(httpx.URL(listing).copy_merge_params({"from": len(phenom_ids), "s": 1}))
+                        if len(phenom_ids) < total
+                        else None
+                    )
+                else:
+                    url = self.parse(response, source, result, count)
                 if opts.get("facetwp_pagination"):
                     raw = response.text.partition("window.FWP_JSON = ")[2].lstrip()
                     state, _ = json.JSONDecoder().raw_decode(raw)
@@ -415,16 +449,22 @@ class WebCollector:
                     url, tile_offset, tile_total = sap_tile_next(
                         response, endpoint, tile_offset, tile_total
                     )
+                if opts.get("phenom_page_size"):
+                    # Keep the publisher's paginated search together before visiting details,
+                    # which can change its search session or take longer than the listing crawl.
+                    if url:
+                        continue
+                    first_posting = 0
                 page_postings = result.postings[first_posting:]
                 if selector := opts.get("listing_total_selector"):
                     soup = BeautifulSoup(response.text, "lxml")
                     label = soup.select_one(selector)
-                    total = re.fullmatch(
+                    total_match = re.fullmatch(
                         opts["listing_total_pattern"], label.get_text(" ", strip=True) if label else ""
                     )
-                    if not total:
+                    if not total_match:
                         raise ValueError("Missing or unreadable vacancy result count")
-                    current_total = int(total[1].replace(",", ""))
+                    current_total = int(total_match[1].replace(",", ""))
                     if (
                         (listing_total is not None and current_total != listing_total)
                         or len({job.url for job in result.postings}) > current_total
@@ -468,13 +508,21 @@ class WebCollector:
                         for job, outcome in zip(to_enrich, outcomes, strict=True)
                         if outcome == "detail_not_found"
                     }
-                    if unavailable:
+                    closed = {
+                        job.url
+                        for job, outcome in zip(to_enrich, outcomes, strict=True)
+                        if outcome == "detail_closed"
+                    }
+                    if unavailable or closed:
                         result.postings[first_posting:] = [
-                            job for job in page_postings if job.url not in unavailable
+                            job for job in page_postings if job.url not in (unavailable | closed)
                         ]
                         result.unavailable_details += len(unavailable)
-                        result.skipped += len(unavailable)
-                    failed = sum(outcome not in {None, "detail_not_found"} for outcome in outcomes)
+                        result.skipped += len(unavailable | closed)
+                    failed = sum(
+                        outcome not in {None, "detail_not_found", "detail_closed"}
+                        for outcome in outcomes
+                    )
                     if failed and (
                         opts.get("detail_title_selector") or source.source_id == "seed-esa-bic-greece"
                     ):
@@ -603,7 +651,10 @@ class WebCollector:
         if source.source_id in {"seed-careernet-gr", "marine-careernet-jobs"}:
             result.advertiser_links.update(careernet_advertisers(soup, base))
         if prefix := opts.get("phenom_job_url_prefix"):
-            collect_phenom_jobs(soup, source, base, prefix, result)
+            rows, total = phenom_search(soup, opts.get("phenom_search_key", "eagerLoadRefineSearch"))
+            if total != len(rows):
+                result.partial_reason = f"The public page contains {len(rows)} of {total} Phenom results"
+            collect_phenom_jobs(rows, source, base, prefix, result)
             return None
         if opts.get("teamtailor_pagination") and soup.select_one("turbo-stream"):
             streams = soup.select(
@@ -898,6 +949,12 @@ class WebCollector:
                 (item for item in entries if normalize(item.title) == listed_title),
                 None,
             )
+            if job is None and opts.get("phenom_job_url_prefix") and posting.requisition:
+                # The publisher can revise a title between indexing and rendering the detail.
+                # A matching explicit requisition on the reviewed board still identifies the role.
+                candidates = [item for item in entries if item.requisition == posting.requisition]
+                if len(candidates) == 1:
+                    job = candidates[0]
             if job is None and listed_title and posting.title.rstrip().endswith(("…", "...")):
                 page_url = response.url.copy_with(query=None, fragment=None)
                 candidates = [
@@ -919,6 +976,10 @@ class WebCollector:
                 ):
                     job = posting.model_copy(update={"description": body})
             if not job:
+                closed_selector = opts.get("detail_closed_selector")
+                if closed_selector and not entries and soup.select_one(closed_selector):
+                    if response.url.path.rstrip("/") == urlsplit(posting.url).path.rstrip("/"):
+                        return "detail_closed"
                 return "parser_failure"
             posting.title = job.title
             posting.company = job.company

@@ -71,13 +71,13 @@ seed-accel:
   recorded_utc: '2026-12-09T21:21:02.407235'
   website: https://accel.com/
 seed-accenture:
-  careers_page: null
-  evidence_url: https://www.wikidata.org/wiki/Q338825
-  kind: public_index
+  careers_page: https://www.accenture.com/gr-en/careers/jobsearch
+  evidence_url: https://www.accenture.com/gr-en/careers
+  kind: first_party
   name: Accenture
-  publisher: Wrenfield Entity Index / Wikidata
-  recorded_utc: '2026-12-09T21:21:02.355692'
-  website: https://accenture.com/
+  publisher: Accenture
+  recorded_utc: '2026-12-18T13:25:47'
+  website: https://www.accenture.com/gr-en
 seed-acre:
   careers_page: null
   evidence_url: https://www.acresearch.com/environmental-jobs
@@ -750,6 +750,14 @@ seed-atkinsrealis:
   publisher: Wrenfield Entity Index / Wikidata
   recorded_utc: '2026-12-09T21:21:02.350861'
   website: https://atkinsrealis.com/
+seed-atlas-professionals:
+  careers_page: null
+  evidence_url: https://atlasnextwave.com/insight/unite-under-new-brand-atlas-nextwave/
+  kind: first_party
+  name: Atlas Professionals
+  publisher: Atlas NextWave
+  recorded_utc: '2026-12-17T13:04:53'
+  website: https://atlasnextwave.com/
 seed-atlantic-bulk:
   careers_page: null
   evidence_url: https://www.intercargo.org/membership/member-directory/
@@ -903,13 +911,13 @@ seed-bae-systems:
   recorded_utc: '2026-12-09T21:21:02.417758'
   website: https://baesystems.com/
 seed-bain:
-  careers_page: null
-  evidence_url: https://www.wikidata.org/wiki/Q764850
-  kind: public_index
+  careers_page: https://www.bain.com/careers/find-a-role/?filters=offices%281552714%29
+  evidence_url: https://www.bain.com/offices/athens/
+  kind: first_party
   name: Bain & Company
-  publisher: Wrenfield Entity Index / Wikidata
-  recorded_utc: '2026-12-09T21:21:02.357097'
-  website: https://bain.com/
+  publisher: Bain & Company
+  recorded_utc: '2026-12-18T13:25:47'
+  website: https://www.bain.com/offices/athens/
 seed-balderton:
   careers_page: null
   evidence_url: https://www.balderton.com/about-balderton
@@ -959,13 +967,13 @@ seed-baywa-r-e:
   recorded_utc: '2026-12-09T21:21:02.336531'
   website: https://baywa-re.de/
 seed-bcg:
-  careers_page: null
-  evidence_url: https://www.wikidata.org/wiki/Q135635
-  kind: public_index
+  careers_page: https://careers.bcg.com/global/en/locations/greece
+  evidence_url: https://careers.bcg.com/global/en/locations/greece
+  kind: first_party
   name: Boston Consulting Group
-  publisher: Wrenfield Entity Index / Wikidata
-  recorded_utc: '2026-12-09T21:21:02.356591'
-  website: https://bcg.com/
+  publisher: Boston Consulting Group
+  recorded_utc: '2026-12-18T13:25:47'
+  website: https://www.bcg.com/
 seed-bentley-systems:
   careers_page: null
   evidence_url: https://www.wikidata.org/wiki/Q818314
@@ -1294,6 +1302,14 @@ seed-careernet-gr:
   publisher: CareerNet.gr
   recorded_utc: '2026-12-09T20:56:21.144316'
   website: https://www.careernet.gr/
+seed-careerstream-maritime:
+  careers_page: null
+  evidence_url: https://career.unipi.gr/2018/01/08/careerstream-the-first-shipping-recruitment-company-in-greece/
+  kind: directory
+  name: CareerStream Maritime
+  publisher: University of Piraeus Career Office
+  recorded_utc: '2026-12-17T13:04:53'
+  website: https://www.careerstream.gr/
 seed-cassini:
   careers_page: null
   evidence_url: https://www.cassini.eu/spacecamps/sites/default/files/2025-05/RECRUITMENT%20REGULATIONS.pdf
@@ -3960,12 +3976,12 @@ seed-hyperjobs:
   website: https://hyperjobs.io/
 seed-iac:
   careers_page: null
-  evidence_url: https://iac.welcomekit.co/
+  evidence_url: https://www.iac-recruit.com/
   kind: first_party
   name: IAC
-  publisher: IAC
-  recorded_utc: '2026-12-09T21:21:02.611678'
-  website: https://iac.welcomekit.co/
+  publisher: IAC Recruit
+  recorded_utc: '2026-12-17T13:04:53'
+  website: https://www.iac-recruit.com/
 seed-iai:
   careers_page: null
   evidence_url: https://www.iai.co.il/
@@ -4639,13 +4655,13 @@ seed-kpler:
   recorded_utc: '2026-12-09T20:56:21.144316'
   website: https://www.kpler.com/
 seed-kpmg:
-  careers_page: null
-  evidence_url: https://kpmg.com/uk/en/industries/energy.html
+  careers_page: https://careers.smartrecruiters.com/KPMGGlobalSolutionsGroupEurope/experienced-professionals-jobs
+  evidence_url: https://kpmg.com/gr/en/careers/search-and-apply/experienced-professionals.html
   kind: first_party
   name: KPMG
   publisher: KPMG
-  recorded_utc: '2026-12-09T21:21:02.514822'
-  website: https://kpmg.com/
+  recorded_utc: '2026-12-18T13:25:47'
+  website: https://kpmg.com/gr/en/home.html
 seed-kuiper:
   careers_page: null
   evidence_url: https://kuiper-group.com/jobs
@@ -5159,13 +5175,13 @@ seed-mbda:
   recorded_utc: '2026-12-09T21:21:02.416752'
   website: https://mbda-systems.com/
 seed-mckinsey:
-  careers_page: null
-  evidence_url: https://www.wikidata.org/wiki/Q310207
-  kind: public_index
+  careers_page: https://www.mckinsey.com/careers/search-jobs?cities=Athens
+  evidence_url: https://www.mckinsey.com/gr/careers
+  kind: first_party
   name: McKinsey & Company
-  publisher: Wrenfield Entity Index / Wikidata
-  recorded_utc: '2026-12-09T21:21:02.357097'
-  website: https://mckinsey.com/
+  publisher: McKinsey & Company
+  recorded_utc: '2026-12-18T13:25:47'
+  website: https://www.mckinsey.com/gr/careers
 seed-mda-space:
   careers_page: https://mda.space/careers
   evidence_url: https://mda.space/
@@ -6190,6 +6206,14 @@ seed-profile-software:
   publisher: Wrenfield Entity Index / Wikidata
   recorded_utc: '2026-12-09T21:21:02.388818'
   website: https://profilesw.com/
+seed-progressive-recruitment:
+  careers_page: null
+  evidence_url: https://www.progressiverecruitment.com/en-gb/employers/
+  kind: first_party
+  name: Progressive Recruitment
+  publisher: Progressive Recruitment
+  recorded_utc: '2026-12-17T13:04:53'
+  website: https://www.progressiverecruitment.com/en-gb/
 seed-project-connect:
   careers_page: null
   evidence_url: https://www.intercargo.org/membership/member-directory/
@@ -6231,13 +6255,13 @@ seed-pv-magazine:
   recorded_utc: '2026-12-09T21:26:24.250481'
   website: https://www.pv-magazine.com/
 seed-pwc:
-  careers_page: null
-  evidence_url: https://www.wikidata.org/wiki/Q488048
-  kind: public_index
+  careers_page: https://jobs.gr.pwc.com/gr/en/search-results
+  evidence_url: https://jobs.gr.pwc.com/gr/en
+  kind: first_party
   name: PricewaterhouseCoopers
-  publisher: Wrenfield Entity Index / Wikidata
-  recorded_utc: '2026-12-09T21:21:02.431652'
-  website: https://pwc.com/
+  publisher: PwC Greece
+  recorded_utc: '2026-12-18T13:25:47'
+  website: https://www.pwc.com/gr/en.html
 seed-qinetiq:
   careers_page: null
   evidence_url: https://www.wikidata.org/wiki/Q1759946

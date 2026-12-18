@@ -1,10 +1,11 @@
 import httpx
 import pytest
 from bs4 import BeautifulSoup
+from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 from app.config import Settings, SourceSpec
-from app.models import Execution, OnboardingAttempt, Source, SourceOnboarding, Vacancy
+from app.models import Execution, OnboardingAttempt, SearchRun, Source, SourceOnboarding, Vacancy
 from app.onboarding import (
     advance_registry,
     approve_feed,
@@ -183,6 +184,63 @@ async def test_full_search_reviews_every_entry_and_collects_validated_feeds(
     await run_collection(engine, Settings(), run_id, client_factory=client_factory)
     assert len(seen) == before
     assert len(session.scalars(select(OnboardingAttempt)).all()) == 3
+
+
+async def test_recruiter_check_visits_only_approved_pending_sources_in_selected_market(
+    engine, session, monkeypatch
+):
+    from app import main
+
+    monkeypatch.setattr(main, "engine", engine)
+    token = "recruiter-test-authentication-token"
+    monkeypatch.setattr(main, "settings", Settings(environment="production", auth_token=token))
+    for source_id, category, country in (
+        ("greek-firm", "recruiter", "GR"),
+        ("foreign-firm", "executive_search", None),
+        ("unapproved-firm", "recruiter", "GR"),
+        ("greek-board", "job_board", "GR"),
+    ):
+        source = save_source(
+            session, SourceSpec(source_id=source_id, name=source_id, category=category, country=country)
+        )
+        if source_id != "unapproved-firm":
+            url = f"https://{source_id}.example/"
+            approve_homepage(session, source, url, url)
+    sync_registry(session)
+    session.commit()
+    with TestClient(main.api) as client:
+        auth = ("ecia", token)
+        queue = {row["id"]: row for row in client.get("/api/onboarding", auth=auth).json()}
+        assert not queue["greek-board"]["pending_recruiter"]
+        assert queue["unapproved-firm"]["pending_recruiter"]
+        greek_run = client.post("/api/onboarding/recruiters/check?market=greece", auth=auth).json()[
+            "run_id"
+        ]
+        foreign_run = client.post(
+            "/api/onboarding/recruiters/check?market=international", auth=auth
+        ).json()["run_id"]
+    assert session.get(SearchRun, greek_run).selected == ["greek-firm"]
+    assert session.get(SearchRun, foreign_run).selected == ["foreign-firm"]
+
+    async def public_address(host, port):
+        assert host == "greek-firm.example"
+        return "93.184.215.14"
+
+    def request_handler(request):
+        if request.url.path == "/robots.txt":
+            return httpx.Response(404)
+        return httpx.Response(200, text='<a href="/opportunities">Open positions</a>')
+
+    def client_factory(settings, database):
+        return PublicHTTP(settings, database, httpx.MockTransport(request_handler))
+
+    monkeypatch.setattr(safe_http, "public_address", public_address)
+    await run_collection(engine, Settings(), greek_run, client_factory=client_factory)
+    session.expire_all()
+    attempt = session.scalars(select(OnboardingAttempt)).one()
+    assert (attempt.source_id, attempt.phase) == ("greek-firm", "homepage")
+    assert session.get(SearchRun, greek_run).scope["onboarding"]["homepages_checked"] == 1
+    assert not session.get(Source, "greek-firm").enabled
 
 
 async def test_jobfind_directory_discovery_requires_a_separate_publisher_review(

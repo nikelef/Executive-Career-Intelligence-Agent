@@ -297,8 +297,14 @@ def test_overview_distinguishes_full_and_targeted_runs_from_daily_totals(monkeyp
     }
 
     searches = []
+    retries = []
 
     def api(self, method, url, **kwargs):
+        if method == "POST" and url.endswith("/runs"):
+            retries.append(kwargs["json"])
+            return httpx.Response(
+                202, headers={"X-ECIA-Vacancy-Scope": "greece_based"}, json={"run_id": 38}
+            )
         if method == "POST" and url.endswith("/search"):
             searches.append(url)
             return httpx.Response(
@@ -306,14 +312,59 @@ def test_overview_distinguishes_full_and_targeted_runs_from_daily_totals(monkeyp
                 headers={"X-ECIA-Vacancy-Scope": "greece_based"},
                 json={"run_id": 37, "selected": 1264, "status": "queued"},
             )
+        payload = daily
+        if url.endswith("/runs"):
+            payload = runs
+        elif url.endswith("/runs/35/issues"):
+            payload = [
+                {
+                    "source_id": "recruiter-gr",
+                    "source": "Greek recruiter",
+                    "market": "GR",
+                    "outcome": "temporarily_unavailable",
+                    "details": "ConnectTimeout",
+                    "http_status": None,
+                    "can_retry": True,
+                }
+            ]
+        elif url.endswith("/onboarding"):
+            payload = [
+                {
+                    "id": "recruiter-gr",
+                    "name": "Greek recruiter",
+                    "market": "GR",
+                    "enabled": False,
+                    "vacancy_publisher": True,
+                    "pending_recruiter": True,
+                    "status": "feed_review",
+                },
+                {
+                    "id": "recruiter-global",
+                    "name": "International recruiter",
+                    "market": None,
+                    "enabled": False,
+                    "vacancy_publisher": True,
+                    "pending_recruiter": True,
+                    "status": "feed_review",
+                },
+                {
+                    "id": "employer",
+                    "name": "Employer",
+                    "market": "GR",
+                    "enabled": False,
+                    "vacancy_publisher": True,
+                    "pending_recruiter": False,
+                    "status": "feed_review",
+                },
+            ]
         return httpx.Response(
             200,
             headers={"X-ECIA-Vacancy-Scope": "greece_based"},
-            json=runs if url.endswith("/runs") else daily,
+            json=payload,
         )
 
     monkeypatch.setattr(httpx.Client, "request", api)
-    app = AppTest.from_file(ROOT / "dashboard" / "streamlit_app.py").run()
+    app = AppTest.from_file(ROOT / "dashboard" / "streamlit_app.py", default_timeout=10).run()
     assert not app.exception
     assert "Corporate Intelligence" not in app.radio[0].options
     captions = [item.value for item in app.caption]
@@ -327,8 +378,8 @@ def test_overview_distinguishes_full_and_targeted_runs_from_daily_totals(monkeyp
         == "83 / 88"
     )
     values = {metric.label: metric.value for metric in app.metric}
-    assert values["Vacancy publishers completed today"] == "78 / 1,010"
-    assert values["Publishers tagged Greece completed today"] == "52 / 57"
+    assert values["Registered vacancy publishers covered today"] == "78 / 1,010"
+    assert values["Publishers tagged Greece covered today"] == "52 / 57"
     assert "Share of all registered sources completed today" not in values
     assert any("87 directories" in text and "65 ATS vendors" in text for text in captions)
     assert all("0 of 0" not in text for text in captions)
@@ -336,3 +387,22 @@ def test_overview_distinguishes_full_and_targeted_runs_from_daily_totals(monkeyp
     next(button for button in app.button if button.label == "Search now").click().run()
     assert len(searches) == 1
     assert any("Search 37 requested" in message.value for message in app.success)
+    app.toggle[0].set_value(True).run()
+    assert app.dataframe[0].value["Details"].tolist() == ["ConnectTimeout"]
+    next(button for button in app.button if button.label == "Retry selected source").click().run()
+    assert retries == [{"source_id": "recruiter-gr"}]
+    next(
+        button for button in app.button if button.label == "Review publisher onboarding gaps"
+    ).click().run()
+    assert not app.exception
+    assert app.sidebar.radio[0].value == "Source Onboarding"
+    assert app.dataframe[0].value["name"].tolist() == [
+        "Greek recruiter",
+        "International recruiter",
+        "Employer",
+    ]
+    app.sidebar.radio[0].set_value("Executive Overview").run()
+    next(button for button in app.button if button.label == "Review pending recruiters").click().run()
+    assert app.dataframe[0].value["name"].tolist() == ["Greek recruiter", "International recruiter"]
+    next(select for select in app.selectbox if select.label == "Source market").set_value("Greece").run()
+    assert app.dataframe[0].value["name"].tolist() == ["Greek recruiter"]

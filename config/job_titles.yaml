@@ -111,4 +111,28 @@ profile_focus:
   requires_domain_evidence:
     - title: '\b(?:ciso|chief information security officer|head of (?:cybersecurity|cyber security|information security)|(?:cybersecurity|cyber security|information security) (?:director|manager|lead))\b'
       candidate_skill: '\b(?:cybersecurity|cyber security|information security|security operations|penetration testing|iso 27001|cism|cissp)\b'
+  consulting:
+    employers: '^(?:ey|ernst (?:and )?young|boston consulting group|bcg|mckinsey|bain company|bain$|kpmg|accenture|deloitte|pwc|pricewaterhousecoopers|grant thornton|forvis mazars|oliver wyman|d one|planet s a|planet consulting|octane management consultants|vk premium|priority quality consultants)\b'
+    athens_location: '\b(?:athens|athina|athena|αθηνα|αθηνεσ|attica|attiki|αττικη|piraeus|πειραιασ|marousi|μαρουσι|kifissia|κηφισια|chalandri|halandri|χαλανδρι|agias paraskevis|agia paraskevi|αγια παρασκευη|gerakas|γερακασ|paiania|peania|παιανια|pallini|παλληνη|glyfada|γλυφαδα|koropi|κορωπι|nea smyrni|νεα σμυρνη)\b'
+    role_level: '\b(?:senior|lead|principal|managing|head of|director|manager|partner|experienced|specialist|architect|expert|advisor|adviser|project leader)\b'
+    excluded: '\b(?:associates|auditors?|audit|tax|financial reporting|financial advisory|bookkeeping|capital markets|valuation|financial due diligence)\b'
+    # An otherwise generic senior consulting role needs a specific domain in its duties.
+    contextual_title: '(?:(?:senior|lead|principal|managing) consultant|(?:senior )?(?:consulting|advisory|engagement|project|programme|operations|strategy|engineering|technical) (?:manager|director|lead)|(?:senior |principal )?manager|(?:senior |associate |managing )?director|(?:associate )?partner|principal|project leader)'
+    domains:
+      - title: '\b(?:environmental|sustainability|climate change|climate risk|decarbonisation|esg|carbon accounting|energy transition|energy management)\b'
+        description: '\b(?:environmental (?:management|compliance|impact assessment|consulting)|greenhouse gas inventor(?:y|ies)|ghg (?:accounting|inventor(?:y|ies))|carbon footprint|decarboni[sz]ation plans?|climate risk assessments?)\b'
+        professional_skill: '\b(?:environmental(?: manager| management| department)?|sustainability|decarboni[sz]ation|energy management|emissions)\b'
+        reason: Transferable professional environmental or sustainability experience
+      - title: '\b(?:maritime|marine engineering|shipping|shipbuilding|shipyard|fleet operations|fleet management|vessel operations|retrofit|naval architecture)\b'
+        description: '\b(?:ship management|vessel operations|fleet operations|fleet management|marine engineering|shipbuilding|shipyard|retrofit|maritime safety|maritime compliance)\b'
+        professional_skill: '\b(?:marine engineering|superintendent engineer|shipbuilding|shipbuilding engineer|bulk carriers?|container vessels?|technical operations?|retrofit|fleet management|vessel operations)\b'
+        reason: Consulting work aligned with professional maritime or ship engineering experience
+      - title: '\b(?:mechanical engineering|industrial engineering|industrial operations|industrial automation|manufacturing|technical operations|asset performance|energy|aerospace|defence|robotics)\b'
+        description: '\b(?:mechanical engineering|industrial (?:engineering|automation|operations)|manufacturing operations|technical operations|asset performance|engineering projects?|renewable energy|energy efficiency|aerospace engineering|defence systems|computational fluid dynamics|robotics)\b'
+        professional_skill: '\b(?:mechanical engineering|computational mechanics|computational fluid dynamics|cfd|technical (?:manager|operations?|support)|maintenance|industrial engineering|engineering project management|engineering design|commissioning|aerospace|robotics)\b'
+        reason: Transferable professional engineering or technical operations experience
+      - title: '\b(?:ai|artificial intelligence|data engineering|data architect(?:ure)?|cloud architect(?:ure)?|machine learning|digital transformation|it consulting|technology consulting)\b'
+        description: '\b(?:ai (?:engineering|consulting|strategy|transformation)|data (?:engineering|architecture)|machine learning engineering|enterprise software|cloud architecture|digital transformation|production grade software)\b'
+        professional_skill: '\b(?:ai (?:engineer(?:ing)?|consulting|strategy|transformation)|artificial intelligence|machine learning|data engineer(?:ing)?|data architect(?:ure)?|software engineer(?:ing)?|cloud architect(?:ure)?|enterprise software|digital transformation|it consulting|mlops|llmops)\b'
+        reason: Consulting technology role aligned with documented professional technology experience
 

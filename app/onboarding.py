@@ -11,7 +11,7 @@ from app.career_discovery import DISCOVERY_ACTION, Target, check_homepage
 from app.config import CONFIG, SourceSpec, load_yaml
 from app.db import utcnow
 from app.models import OnboardingAttempt, ScheduledAction, SearchRun, Source, SourceOnboarding
-from app.registry import excluded_source_ids, normalize, save_source, slug
+from app.registry import excluded_source_ids, is_recruiter, normalize, save_source, slug
 from app.source_websites import WebsiteLead, apply_website, website_host
 from collectors.http import TRANSIENT, CollectionError, PublicHTTP, canonical_host_pair
 from collectors.jobfind import DIRECTORY, advertisers, employer_search
@@ -29,6 +29,15 @@ NON_JOB_CATEGORIES = {
     "energy_directory",
     "directory",
 }
+
+
+def pending_recruiter(source: Source, entry: SourceOnboarding) -> bool:
+    return (
+        not source.enabled
+        and not entry.shared_source_id
+        and entry.status not in {"manual_alert", "no_public_listings", "excluded", "shared_feed"}
+        and is_recruiter(source)
+    )
 
 
 def public_url(value: str) -> str:

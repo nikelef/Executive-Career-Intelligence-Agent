@@ -34,6 +34,7 @@ from collectors.registry import ADAPTERS
 
 LOG = logging.getLogger(__name__)
 SUCCESS = {"successful_with_vacancies", "successful_with_no_vacancies"}
+NON_FAILURE_OUTCOMES = SUCCESS | {"running", "interrupted", "not_attempted"}
 RETRY_DELAY = timedelta(minutes=15)
 LEASE_MINUTES = 5
 
@@ -117,11 +118,14 @@ def enqueue(
     mode="full",
     full_registry: bool = False,
     source_ids: set[str] | None = None,
+    onboarding_ids: set[str] | None = None,
 ) -> SearchRun:
     query = select(Source).where(Source.id.not_in(excluded_source_ids()))
     now = utcnow()
     if source_id:
         query = query.where(Source.id == source_id)
+    elif onboarding_ids is not None:
+        query = query.where(Source.enabled.is_(False), Source.id.in_(onboarding_ids))
     elif source_ids is not None:
         query = query.where(Source.enabled.is_(True), Source.id.in_(source_ids))
     elif retry_run is not None:
@@ -432,7 +436,9 @@ async def run_collection(
                 return None
             active_id = run.id
             sources = list(run.selected)
-            full_registry = bool(run.scope.get("full_registry"))
+            advance_onboarding = bool(run.scope.get("full_registry")) or (
+                run.scope.get("mode") == "recruiter_onboarding"
+            )
             run.status = "running"
             run.started_at = run.started_at or utcnow()
             completed = set(
@@ -451,7 +457,7 @@ async def run_collection(
                 old.finished_at = utcnow()
                 old.error = "Worker stopped during collection; retrying source"
         async with client_factory(settings, engine) as client:
-            if full_registry:
+            if advance_onboarding:
                 from app.onboarding import advance_registry
 
                 await advance_registry(engine, client, active_id)

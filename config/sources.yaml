@@ -80,6 +80,7 @@ greece_market_sources:
   - seed-skywalker
   - seed-randstad
   - seed-amrop-hellas
+  - seed-careerstream-maritime
   - seed-stanton-chase-athens
   - seed-icap-executive-search
   - seed-isg-greece
@@ -154,6 +155,18 @@ greece_market_sources:
   - seed-fraport-greece
   - seed-goldair
   - seed-forvis-mazars
+  - seed-bcg
+  - seed-mckinsey
+  - seed-bain
+  - seed-kpmg
+  - seed-accenture
+  - seed-pwc
+  - seed-oliver-wyman
+  - seed-d-one
+  - seed-planet-consulting
+  - seed-octane-management-consultants
+  - seed-vk-premium
+  - seed-priority-quality
   # Greek offices and markets confirmed in the December 2026 publisher review.
   - seed-eurodry
   - seed-globus-maritime
@@ -211,6 +224,10 @@ reviewed_workable_boards:
   seed-goldair: {tenant: goldair-handling-s-dot-a, employer: Goldair Handling, sector: aerospace}
   seed-destinus: {tenant: destinusgroup, sector: aerospace}
   seed-forvis-mazars: {tenant: forvismazars-greece, employer: Forvis Mazars Greece, sector: general}
+  seed-d-one: {tenant: d-one, sector: consulting}
+  seed-planet-consulting: {tenant: planet-sa-1, employer: PLANET S.A., sector: consulting}
+  seed-octane-management-consultants: {tenant: octane-management-consultants, sector: consulting}
+  seed-vk-premium: {tenant: vkpremium, employer: VK PREMIUM Business Growth Consultants, sector: consulting}
   seed-minerva-marine: {tenant: minerva-marine-official, priority: 97}
   seed-signal-ocean: {tenant: thesignalgroup, employer: Signal Group, priority: 96}
   seed-optimal-hr-group: {tenant: optimal-hr, priority: 97}
@@ -2035,6 +2052,82 @@ sources:
     options:
       employer: Grant Thornton Greece
       official_career_url: https://careers.grantthornton.gr/jobs
+  - source_id: seed-bcg
+    name: Boston Consulting Group
+    category: employer
+    sector: consulting
+    country: GR
+    base_url: https://careers.bcg.com/global/en/locations/greece
+    career_url: https://careers.bcg.com/global/en/locations/greece
+    collection_method: Public Phenom Greece targeted vacancy pages and job descriptions
+    adapter: html
+    enabled: true
+    schedule: priority_sources
+    rate_limit: 1.0
+    max_concurrency: 1
+    access_policy: approved_public
+    allowed_hosts: [careers.bcg.com]
+    notes: The official Greece careers page publishes targeted jobs. Page through its public results and use each vacancy's stated location and publication date. Local personal use under https://www.bcg.com/about/terms-of-use.
+    options:
+      employer: Boston Consulting Group
+      official_career_url: https://careers.bcg.com/global/en/locations/greece
+      local_only: true
+      preserve_listing_scope: true
+      phenom_search_key: targetedJobs
+      phenom_page_size: 6
+      phenom_job_url_prefix: /global/en/job/
+      detail_structured: true
+      prefer_listing_publication: true
+  - source_id: pwc-greece-careers
+    name: PwC Greece careers
+    category: employer
+    sector: consulting
+    country: GR
+    base_url: https://jobs.gr.pwc.com/gr/en
+    career_url: https://jobs.gr.pwc.com/gr/en/search-results?from=0&s=1
+    collection_method: Public PwC Greece Phenom board and job descriptions
+    adapter: html
+    enabled: true
+    schedule: priority_sources
+    rate_limit: 1.0
+    max_concurrency: 1
+    access_policy: approved_public
+    allowed_hosts: [jobs.gr.pwc.com]
+    notes: Employer-published Greece careers search. Read the advertised result count and all public pages, using each job's work location and publication date.
+    options:
+      employer: PwC
+      official_career_url: https://jobs.gr.pwc.com/gr/en/search-results?from=0&s=1
+      preserve_listing_scope: true
+      phenom_page_size: 10
+      phenom_job_url_prefix: /gr/en/job/
+      detail_structured: true
+      prefer_listing_publication: true
+  - source_id: seed-oliver-wyman
+    name: Oliver Wyman
+    category: employer
+    sector: consulting
+    country: GR
+    base_url: https://www.oliverwyman.com/en/careers/
+    career_url: https://careers.marsh.com/global/en/oliver-wyman-search?keywords=Athens
+    collection_method: Public Oliver Wyman Phenom Athens search and individual job descriptions
+    adapter: html
+    enabled: true
+    schedule: priority_sources
+    rate_limit: 1.0
+    max_concurrency: 1
+    access_policy: approved_public
+    allowed_hosts: [careers.marsh.com]
+    notes: Use the Oliver Wyman careers search hosted by Marsh with the Athens keyword, and confirm each individual work location. Local use only.
+    options:
+      employer: Oliver Wyman
+      official_career_url: https://careers.marsh.com/global/en/oliver-wyman-search?keywords=Athens
+      local_only: true
+      preserve_listing_scope: true
+      phenom_page_size: 10
+      phenom_job_url_prefix: /global/en/job/
+      detail_structured: true
+      prefer_listing_publication: true
+      detail_closed_selector: 'h2 [data-ph-at-id="job-completion-info"]:-soup-contains("the job you are trying to apply for has been filled")'
   - source_id: seed-deloitte
     name: Deloitte Greece
     category: employer
@@ -3462,6 +3555,29 @@ sources:
     options:
       employer: Anduril
       official_career_url: https://www.anduril.com/open-roles
+  - source_id: seed-atg-europe
+    name: ATG Europe
+    category: recruiter
+    sector: aerospace
+    base_url: https://www.atg-europe.com/
+    career_url: https://jobs.atg-europe.com/api/feeds/offers.xml
+    collection_method: Public Recruitee XML offers feed on ATG Europe's own careers host
+    adapter: recruitee
+    schedule: international_remote
+    enabled: true
+    access_policy: approved_public
+    allowed_hosts: [jobs.atg-europe.com]
+    rate_limit: 0.25
+    max_concurrency: 1
+    notes: >-
+      ATG Europe links to this branded careers board from https://www.atg-europe.com/contact/.
+      The published offers export is documented at https://support.recruitee.com/en/articles/8213076-faq-api.
+      Collect published work locations and dates through the XML feed.
+    options:
+      employer: ATG Europe
+      official_career_url: https://jobs.atg-europe.com/
+      recruitee_xml: true
+      local_only: true
   - source_id: seed-agt-group
     name: AGT Group
     category: employer

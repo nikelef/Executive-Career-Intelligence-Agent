@@ -33,6 +33,20 @@ def is_vacancy_publisher(source: Source) -> bool:
     )
 
 
+def is_recruiter(source: Source) -> bool:
+    memberships = (source.settings.get("sub_category") or "").split(", ")
+    return (
+        source.category in {"recruiter", "executive_search"}
+        or "executive_search" in memberships
+        or source.id in recruiter_firm_ids()
+    )
+
+
+@cache
+def recruiter_firm_ids() -> frozenset[str]:
+    return frozenset(load_yaml(CONFIG / "onboarding.yaml").get("recruiter_firms", []))
+
+
 @cache
 def excluded_source_ids() -> frozenset[str]:
     config = load_yaml(CONFIG / "sources.yaml")

@@ -34,9 +34,22 @@ from app.models import (
     Vacancy,
     Verification,
 )
-from app.onboarding import approve_feed, approve_homepage, get_entry, public_url, sync_registry
+from app.onboarding import (
+    approve_feed,
+    approve_homepage,
+    get_entry,
+    pending_recruiter,
+    public_url,
+    sync_registry,
+)
 from app.operations import record_application, store_alerts
-from app.orchestration import SUCCESS, enqueue, scheduled_search_filter, whole_registry_filter
+from app.orchestration import (
+    NON_FAILURE_OUTCOMES,
+    SUCCESS,
+    enqueue,
+    scheduled_search_filter,
+    whole_registry_filter,
+)
 from app.profile import (
     MAX_DOCUMENT,
     Profile,
@@ -209,6 +222,7 @@ def onboarding_queue(session: DB):
             "sector": source.sector,
             "market": source.settings.get("country"),
             "vacancy_publisher": is_vacancy_publisher(source) and not entry.shared_source_id,
+            "pending_recruiter": pending_recruiter(source, entry),
             "enabled": source.enabled,
             "status": entry.status,
             "next_action": entry.reason,
@@ -225,6 +239,39 @@ def onboarding_queue(session: DB):
             .order_by(Source.priority.desc(), Source.name, Source.id)
         )
     ]
+
+
+@api.post("/api/onboarding/recruiters/check", dependencies=protected, status_code=202)
+def queue_recruiter_checks(session: DB, market: Literal["all", "greece", "international"] = "all"):
+    now = utcnow()
+    query = (
+        select(SourceOnboarding, Source)
+        .join(Source, Source.id == SourceOnboarding.source_id)
+        .where(
+            Source.enabled.is_(False),
+            Source.id.not_in(excluded_source_ids()),
+            or_(SourceOnboarding.next_check_at.is_(None), SourceOnboarding.next_check_at <= now),
+            SourceOnboarding.status.in_(
+                ("discovery_ready", "discovery_checked", "validation_ready", "validation_retry")
+            ),
+        )
+    )
+    country = func.coalesce(Source.settings["country"].as_string(), "")
+    if market == "greece":
+        query = query.where(country == "GR")
+    elif market == "international":
+        query = query.where(country != "GR")
+    selected = {
+        source.id
+        for entry, source in session.execute(query)
+        if pending_recruiter(source, entry)
+        and (entry.homepage_approval if entry.status.startswith("discovery") else entry.feed_approval)
+    }
+    if not selected:
+        return {"run_id": None, "selected": 0}
+    run = enqueue(session, mode="recruiter_onboarding", onboarding_ids=selected)
+    session.commit()
+    return {"run_id": run.id, "selected": len(run.selected)}
 
 
 @api.get("/api/onboarding/matches", dependencies=protected)
@@ -775,12 +822,35 @@ def runs(session: DB):
             "failed_or_partial": sum(
                 count
                 for status, count in outcomes.get(run.id, {}).items()
-                if status not in SUCCESS | {"running", "interrupted", "not_attempted"}
+                if status not in NON_FAILURE_OUTCOMES
             ),
             "cancel_requested": run.cancel_requested,
             **run.scope,
         }
         for run in recent
+    ]
+
+
+@api.get("/api/runs/{run_id}/issues", dependencies=protected)
+def run_issues(session: DB, run_id: int):
+    if session.get(SearchRun, run_id) is None:
+        raise HTTPException(404, "Collection run does not exist")
+    return [
+        {
+            "source_id": source.id,
+            "source": source.name,
+            "market": source.settings.get("country"),
+            "outcome": execution.outcome,
+            "http_status": execution.response_status,
+            "details": execution.error,
+            "can_retry": source.enabled and execution.outcome == "temporarily_unavailable",
+        }
+        for execution, source in session.execute(
+            select(Execution, Source)
+            .join(Source, Execution.source_id == Source.id)
+            .where(Execution.run_id == run_id, Execution.outcome.not_in(NON_FAILURE_OUTCOMES))
+            .order_by(Source.name, Execution.id)
+        )
     ]
 
 

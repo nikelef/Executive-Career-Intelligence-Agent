@@ -8,6 +8,7 @@ from typing import Any
 from app.config import CONFIG, load_yaml
 from app.registry import normalize
 from collectors.base_collector import Posting
+from collectors.parsing import clean
 
 GREECE_BASED = "greece_based"
 GREEK_COUNTRIES = {"gr", "grc", "el", "greece", "hellas", "hellenic republic", "ελλαδα"}
@@ -50,6 +51,11 @@ SALARY_PATTERN = re.compile(
 @lru_cache(maxsize=1)
 def title_config():
     return load_yaml(CONFIG / "job_titles.yaml")
+
+
+def consulting_employer(company: str) -> bool:
+    scope = title_config()["profile_focus"]["consulting"]
+    return bool(re.search(scope["employers"], normalize(company)))
 
 
 def title_key(title: str) -> str:
@@ -284,9 +290,33 @@ def relevance_reason(
     contextual_leadership: str | None,
     description: str,
     profile: dict,
+    consulting: bool = False,
 ) -> str | None:
     focus = title_config()["profile_focus"]
-    if any(re.search(rf"\b(?:{pattern})\b", title) for pattern in focus["excluded"]):
+    # Associate partner and associate director are leadership grades in consulting.
+    exclusion_title = (
+        re.sub(r"\bassociate (?=(?:director|partner)\b)", "", title) if consulting else title
+    )
+    if any(re.search(rf"\b(?:{pattern})\b", exclusion_title) for pattern in focus["excluded"]):
+        return None
+    if consulting:
+        scope = focus["consulting"]
+        if not re.search(scope["role_level"], title) or re.search(scope["excluded"], title):
+            return None
+        work_skills = [
+            normalize(str(skill))
+            for item in profile.get("experience", [])
+            for skill in item.get("skills", [])
+        ]
+        contextual_title = bool(re.fullmatch(scope["contextual_title"], title))
+        for domain in scope["domains"]:
+            if not (
+                re.search(domain["title"], title)
+                or (contextual_title and re.search(domain["description"], description))
+            ):
+                continue
+            if any(re.search(domain["professional_skill"], skill) for skill in work_skills):
+                return domain["reason"]
         return None
     has_domain = any(
         re.search(rf"\b(?:{pattern})\b", f"{title} {description}")
@@ -329,9 +359,29 @@ def rank(
 ) -> Rank:
     scoring = config or load_yaml(CONFIG / "scoring.yaml")
     title = title_key(posting.title)
-    description = normalize(posting.description)
+    consulting = consulting_employer(posting.company)
+    description = normalize(clean(posting.description) if consulting else posting.description)
     text = f"{normalize(posting.title)} {description}"
     focus = title_config()
+    consulting_location = True
+    if consulting:
+        location = normalize(posting.location or "")
+        remote = (
+            eligibility == GREECE_BASED
+            and bool(re.search(r"\bremote\b", f"{location} {normalize(posting.arrangement or '')}"))
+            and (
+                not location
+                or bool(
+                    re.fullmatch(
+                        r"(?:remote(?: (?:greece|gr|hellas|ελλαδα))?|(?:greece|gr|hellas|ελλαδα)(?: remote)?)",
+                        location,
+                    )
+                )
+            )
+        )
+        consulting_location = bool(
+            re.search(focus["profile_focus"]["consulting"]["athens_location"], location) or remote
+        )
     priority = any(
         re.search(rf"\b{re.escape(priority_key)}\b", title)
         for priority_key in priority_keys(tuple(focus["priority"]))
@@ -356,7 +406,7 @@ def rank(
     projects = skill_hits(profile.get("independent_projects", []), text)
     fit = (
         None
-        if excluded
+        if excluded or (consulting and not consulting_location)
         else relevance_reason(
             title,
             priority=priority,
@@ -364,6 +414,7 @@ def rank(
             contextual_leadership=contextual_leadership,
             description=description,
             profile=profile,
+            consulting=consulting,
         )
     )
     legal = [

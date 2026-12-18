@@ -8,7 +8,7 @@ Live operation requires a successful application collection against the configur
 | Lever | Public Postings API, paginated with limit and skip | Palantir and Kpler boards collected live |
 | Ashby | Public Job Posting API, listed jobs JSON | Configured OpenAI board blocked by its robots.txt HTTP 401 during the live run |
 | SmartRecruiters | Posting API, offset and limit | Bosch API path disallowed by robots.txt |
-| Recruitee | Published careers site JSON offers feed | Technomar Shipping, AEGIR-Marine and Angelicoussis onshore boards collected live |
+| Recruitee | Published careers site JSON offers and XML exports | Technomar Shipping, AEGIR-Marine and Angelicoussis onshore boards use JSON. ATG Europe uses the XML export on its approved careers host |
 | Workable | Token-authorised jobs response shape or reviewed careers-page extraction | Fixture-tested mapping. Workspace credential routing still pending |
 | Workable public widget | Published employer widget JSON, with explicit public posting locations | Live source for selected Greek employers, including Asso.subsea. The widget can provide vacancy metadata without full descriptions |
 | Personio | XML export, with reviewed job URL template | Fixture-tested parser |
@@ -29,6 +29,14 @@ The HTML adapter uses `options.public_index` for individual boards in `config/so
 * Reed and Outer Space Jobs are indexes. ECIA checks the listing against the individual posting. An employer link can help identify duplicates. Direct employer verification requires a separate check against the employer source.
 * Boston Dynamics uses the public careers page and a fixed, read-only pagination POST. The only variable is a page number from 2 through 20. Both requests require a permitted destination and robots policy. The collector does not follow POST redirects or submit applications.
 * Page Executive covers the reviewed engineering, technology, operations and industrial searches. RSK and Salt follow the published next-page links. Their results describe the reviewed listings and may include no Greek positions.
+
+## Athens consulting employers
+
+The [BCG Greece careers board](https://careers.bcg.com/global/en/locations/greece), [PwC Greece careers search](https://jobs.gr.pwc.com/gr/en/search-results) and [Oliver Wyman Athens search](https://careers.marsh.com/global/en/oliver-wyman-search?keywords=Athens) publish vacancy data in their careers HTML. ECIA reads the embedded Phenom records, follows public offset pages and checks that every page agrees on the advertised total and that requisitions are unique. Each posting keeps its advertised location and publication date. BCG and Oliver Wyman are limited to local use. The main PwC board supplements its existing Workable board.
+
+D ONE, PLANET, OCTANE and VK PREMIUM have individually registered public Workable boards. Existing EY, Deloitte, Grant Thornton, Forvis Mazars and PRIORITY sources remain part of the Greece search. The Greece market tag identifies publishers with Greek operations. Individual vacancy eligibility and profile relevance still use the deterministic rules.
+
+[McKinsey Athens](https://www.mckinsey.com/careers/search-jobs?cities=Athens) and [Bain Athens](https://www.bain.com/careers/find-a-role/?filters=offices%281552714%29) are recorded for manual review because their terms restrict automated access. [KPMG Greece](https://kpmg.com/gr/en/careers/search-and-apply/experienced-professionals.html) links to a SmartRecruiters board whose public posting API is blocked by its robots policy. [Accenture Greece](https://www.accenture.com/gr-en/careers/jobsearch) has a public search interface with dynamically loaded positions. Both retain manual review links. Exact advertiser names are registered for discovery through independently approved Greek job boards.
 
 ## Greek employer indexes
 

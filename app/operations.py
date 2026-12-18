@@ -189,7 +189,11 @@ async def tick(engine: Engine, settings: Settings) -> None:
             return
         with Session(engine) as session:
             run = session.get(SearchRun, run_id)
-            if run is None or run.status != "completed":
+            if (
+                run is None
+                or run.status != "completed"
+                or run.scope.get("mode") == "recruiter_onboarding"
+            ):
                 return
         await reverify(engine, settings)
         with Session(engine) as session, session.begin():

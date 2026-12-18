@@ -12,7 +12,7 @@ from collectors.parsing import structured
 
 CLOSED = re.compile(
     r"\b(?:no longer (?:accepting applications|available|open)|position (?:has been )?filled|"
-    r"job (?:has )?expired|job not found|posting (?:has been )?closed|"
+    r"job (?:has )?expired|job not found|job you are trying to apply for has been filled|posting (?:has been )?closed|"
     r"applications (?:are )?closed|this job is closed)\b",
     re.I,
 )

@@ -2,6 +2,7 @@ import re
 from typing import Any
 
 import httpx
+from lxml import etree
 from pydantic import ValidationError
 
 from app.config import SourceSpec
@@ -53,6 +54,62 @@ def combine_widget_rows(rows: list) -> list:
         seen[key] = copy
         combined.append(copy)
     return combined
+
+
+def recruitee_xml_offers(content: bytes) -> list[dict]:
+    try:
+        root = etree.fromstring(content, etree.XMLParser(resolve_entities=False, no_network=True))
+    except etree.XMLSyntaxError as exc:
+        raise ValueError("Invalid Recruitee XML") from exc
+    if root.tag != "offers" or root.getroottree().docinfo.doctype:
+        raise ValueError("Not a public Recruitee offers feed")
+    fields = (
+        "id",
+        "title",
+        "careers_url",
+        "location",
+        "country_code",
+        "department",
+        "description",
+        "requirements",
+        "published_at",
+        "close_at",
+        "employment_type_code",
+    )
+    workplace_types = (("hybrid", "hybrid"), ("remote", "remote"), ("on_site", "onsite"))
+    rows = []
+    for offer in root:
+        if not isinstance(offer.tag, str):
+            continue
+        if offer.tag != "offer":
+            raise ValueError("Unexpected element in Recruitee offers feed")
+        row = {field: offer.findtext(field) or None for field in fields}
+        row["careers_apply_url"] = offer.findtext("apply_url") or None
+        row["workplace_type"] = next(
+            (
+                label
+                for field, label in workplace_types
+                if (offer.findtext(field) or "").strip().lower() in {"true", "1"}
+            ),
+            None,
+        )
+        locations = offer.findall("locations/location")
+        if len(locations) > 1:
+            countries = {
+                place.findtext("country_code") or place.findtext("country") for place in locations
+            }
+            row["country_code"] = next(iter(countries)) if len(countries) == 1 else None
+            names = [
+                composite_location(
+                    {field: place.findtext(field) for field in ("city", "region", "country")}
+                )
+                or place.findtext("country_code")
+                or "Location unconfirmed"
+                for place in locations
+            ]
+            row["location"] = " or ".join(dict.fromkeys(names))
+        rows.append(row)
+    return rows
 
 
 def parse_posting(adapter: str, row: dict, employer: str) -> Posting:
@@ -202,6 +259,7 @@ class ATSCollector:
         if not source.career_url or not source.options.get("employer"):
             raise CollectionError("configuration_missing", "ATS board URL and employer are required")
         adapter = source.adapter
+        use_recruitee_xml = adapter == "recruitee" and source.options.get("recruitee_xml") is True
         fields = {
             "greenhouse": "jobs",
             "ashby": "jobs",
@@ -230,7 +288,11 @@ class ATSCollector:
             try:
                 response = await client.get(str(page), source)
                 result.response_status = response.status_code
-                body = response.json()
+                body: Any = (
+                    {"offers": recruitee_xml_offers(response.content)}
+                    if use_recruitee_xml
+                    else response.json()
+                )
                 if adapter == "workable_widget" and source.options.get("widget_name"):
                     if not isinstance(body, dict) or body.get("name") != source.options["widget_name"]:
                         raise ValueError("Unexpected Workable account")
@@ -266,6 +328,11 @@ class ATSCollector:
                         result.skipped += 1
                         continue
                     posting = parse_posting(adapter, row, source.options["employer"])
+                    if use_recruitee_xml:
+                        for posting_url in filter(None, (posting.url, posting.application_url)):
+                            if not posting_url.startswith("https://"):
+                                raise ValueError("Recruitee feed link must use HTTPS")
+                            client.destination(posting_url, source)
                     if general_application(posting.title):
                         result.skipped += 1
                         continue
@@ -275,7 +342,7 @@ class ATSCollector:
                         continue
                     seen.add(key)
                     result.postings.append(posting)
-                except (ValidationError, AttributeError, TypeError, ValueError):
+                except (ValidationError, AttributeError, TypeError, ValueError, CollectionError):
                     result.rejected += 1
             if adapter not in {"smartrecruiters", "lever", "workable"} or not rows:
                 return result

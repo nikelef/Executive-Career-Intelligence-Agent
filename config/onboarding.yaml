@@ -1,3 +1,72 @@
+# Staffing firms in seed categories shared with job boards, associations and employers.
+recruiter_firms:
+  - seed-actionline
+  - seed-acre
+  - seed-adecco
+  - seed-actalent
+  - seed-aeropeople
+  - seed-aeroprofessional
+  - seed-aerotek
+  - seed-akkodis
+  - seed-alchemy
+  - seed-allen-york
+  - seed-antal-maritime
+  - seed-atlas-professionals
+  - seed-atg-europe
+  - seed-brunel
+  - seed-careerstream-maritime
+  - seed-climate17
+  - seed-consortio
+  - seed-direct-search-global
+  - seed-dis-ag
+  - seed-dsj-global
+  - seed-earthstream
+  - seed-ersg
+  - seed-experis
+  - seed-expectra
+  - seed-faststream-asia
+  - seed-ferchau
+  - seed-flagship-management
+  - seed-freight-personnel
+  - seed-grs-recruitment
+  - seed-hapeko
+  - seed-hays
+  - seed-he-space
+  - seed-hrpartners
+  - seed-humani
+  - seed-hunter-philips
+  - seed-iac
+  - seed-icap-shipping
+  - seed-icap-employment-solutions
+  - seed-insight-global
+  - seed-isg-international
+  - seed-jac-recruitment
+  - seed-jd-ross-energy
+  - seed-jobot
+  - seed-kelly-services
+  - seed-kuiper
+  - seed-manpowergroup
+  - seed-marine-resources
+  - seed-matchtech
+  - seed-mint-selection
+  - seed-mnr
+  - seed-morson
+  - seed-navis-consulting
+  - seed-oceanic-resources-international
+  - seed-oj-crew
+  - seed-orion
+  - seed-persol
+  - seed-petroplan
+  - seed-piper-maddox
+  - seed-progressive-recruitment
+  - seed-rgf
+  - seed-randstad
+  - seed-samuel-knight
+  - seed-talent-merge
+  - seed-vhr
+  - seed-white-recruitment-logistics
+  - seed-wts
+
 jobfind_directory:
   source_id: seed-jobfind
   url: https://www.jobfind.gr/Companies/List/all/GR/Etaireies
@@ -6,7 +75,14 @@ jobfind_directory:
 # Exact public advertiser names to look for on Jobfind and the two Greek CareerNet searches.
 # A match is a lead only. The operator must approve that specific account before validation.
 greek_advertisers:
+  seed-bcg: [BCG, Boston Consulting Group, BCG Greece, Boston Consulting Group Greece]
+  seed-mckinsey: [McKinsey, McKinsey & Company, McKinsey Greece]
+  seed-bain: [Bain & Company, Bain & Company Greece]
+  seed-accenture: [Accenture, Accenture Greece]
+  seed-kpmg: [KPMG, KPMG Greece]
+  seed-oliver-wyman: [Oliver Wyman, Oliver Wyman Greece]
   seed-amrop-hellas: [Amrop Hellas]
+  seed-careerstream-maritime: [CareerStream, CareerStream Maritime, CareerStream Maritime Recruitment Experts]
   seed-stanton-chase-athens: [Stanton Chase Athens]
   seed-icap-executive-search: [ICAP Executive Search, ICAP Executive Search & Selection]
   seed-isg-greece: [ISG Greece]
@@ -67,6 +143,164 @@ greek_advertisers:
 # Public careers links checked 2026-12-14. These are review notes only.
 # Never use them to grant access, suppress a new advertiser lead or enable a collector.
 reviewed_links:
+  # Official Athens consulting routes with a separate access decision.
+  seed-mckinsey:
+    url: https://www.mckinsey.com/careers/search-jobs?cities=Athens
+    manual: true
+    reason: >-
+      The Athens search is available for manual review. McKinsey's terms require written permission for
+      automated collection (https://www.mckinsey.com/terms-of-use). Use independently approved publishers
+      or authorised job-alert imports when available.
+  seed-bain:
+    url: https://www.bain.com/careers/find-a-role/?filters=offices%281552714%29
+    manual: true
+    reason: >-
+      Bain's Athens office links to this search. Its terms prohibit automated access and extraction
+      (https://www.bain.com/about/terms/). Use independently approved publishers or authorised job alerts.
+  seed-kpmg:
+    url: https://careers.smartrecruiters.com/KPMGGlobalSolutionsGroupEurope/experienced-professionals-jobs
+    manual: true
+    reason: >-
+      KPMG Greece links this experienced-professional board from its careers site. The SmartRecruiters
+      Posting API path is disallowed by robots.txt and the board's redirect did not yield a safely
+      readable complete listing. Retain the official link for manual review.
+  seed-accenture:
+    url: https://www.accenture.com/gr-en/careers/jobsearch
+    manual: true
+    reason: >-
+      Accenture publishes a Greece careers search. The permitted public HTML only returns the search
+      shell without vacancy records. Use the official search or authorised job-alert imports until a
+      reviewed public feed is available.
+  # First-party recruiter indexes for operator review.
+  seed-acre:
+    url: https://www.acresearch.com/jobs
+    reason: >-
+      Acre publishes a sustainability recruitment job board. Review feed access and posting location
+      evidence.
+  seed-allen-york:
+    url: https://www.allen-york.com/jobs
+    reason: >-
+      Allen & York publishes an environmental and sustainability vacancy search. Review permitted
+      feed access and work locations.
+  seed-atlas-professionals:
+    url: https://atlasnextwave.com/jobs/
+    reason: >-
+      Atlas NextWave publishes jobs under its current brand. Confirm feed access and location
+      evidence for shore-based roles.
+  seed-berwick-partners:
+    url: https://berwickpartners.co.uk/opportunities/
+    reason: >-
+      Berwick Partners publishes its own opportunities page as an Odgers division. Review this route
+      before treating it as shared or enabling collection.
+  seed-brunel:
+    url: https://www.brunel.net/en/jobs
+    reason: >-
+      Brunel publishes a client vacancy search. Confirm an approved collection method for its
+      European postings.
+  seed-earthstream:
+    url: https://www.earthstreamglobal.com/jobs
+    reason: >-
+      EarthStream publishes an energy vacancy search. Confirm a permitted feed and explicit posting
+      locations.
+  seed-ersg:
+    url: https://www.ersg-global.com/job-seekers/jobs/
+    reason: >-
+      ERSG publishes a renewable energy job board. Review the board's access terms and any public
+      feed separately.
+  seed-halian:
+    url: https://www.halian.com/jobs
+    reason: >-
+      Halian publishes a global vacancy search. Confirm the region and permissions for its distinct
+      publisher route.
+  seed-harnham:
+    url: https://www.harnham.com/job-search/
+    reason: >-
+      Harnham publishes a data recruitment vacancy search. Confirm an approved data feed for its
+      European listings.
+  seed-korn-ferry:
+    url: https://interimjobs.kornferry.com/jobs/search
+    reason: >-
+      Korn Ferry's interim assignment search is separately hosted. Confirm permissions and
+      geographic scope for that exact board.
+  seed-kuiper:
+    url: https://kuiper-group.com/jobs/
+    reason: >-
+      Kuiper Group publishes a job search. Confirm a permitted vacancy feed and location evidence
+      for shore-based roles.
+  seed-la-fosse:
+    url: https://www.lafosse.com/jobs/
+    reason: >-
+      The publisher advertises an RSS option on its job search interface. The live discovery request
+      returned HTTP 403 before the client-vacancy feed URL could be verified.
+  seed-mint-selection:
+    url: https://www.mintselection.com/jobs/search
+    reason: >-
+      Mint Selection publishes an energy transition vacancy search. Confirm a permitted feed and
+      work locations.
+  seed-morgan-mckinley:
+    url: https://www.morganmckinley.com/jobs
+    reason: >-
+      Morgan McKinley publishes a worldwide vacancy search. Its website terms describe limited
+      personal use. Verify any separate feed permission before collection.
+  seed-navis-consulting:
+    url: https://navis-consulting.com/jobs
+    reason: >-
+      Navis Consulting publishes a maritime job-search page alongside an internal careers page.
+      Confirm the exact client-vacancy feed and its access terms.
+  seed-oj-crew:
+    url: https://ojcrew.com/all-vacancies/
+    reason: >-
+      OJ Crew publishes a vacancy page. Confirm permitted access and the distinction between
+      sea-going and shore-based assignments.
+  seed-piper-maddox:
+    url: https://www.pipermaddox.com/jobs/
+    reason: >-
+      Piper Maddox publishes a clean-energy client vacancy search. Review a permissioned syndication
+      route with explicit locations.
+  seed-russell-reynolds:
+    url: https://www.russellreynolds.com/en/about/careers/careers-with-our-clients
+    reason: >-
+      The firm publishes a client-careers page. Confirm the specific listing destinations and access
+      terms before collection.
+  seed-samuel-knight:
+    url: https://www.samuel-knight.com/job-search
+    reason: >-
+      Samuel Knight publishes a candidate job search. Business terms for clients do not establish
+      vacancy collection permission.
+  seed-taylor-hopkinson:
+    url: https://www.taylorhopkinson.com/candidates/renewable-energy-jobs/
+    reason: >-
+      Taylor Hopkinson publishes a renewables vacancy search under its own brand. Review it
+      separately from parent company Brunel.
+  seed-vhr:
+    url: https://www.v-hr.com/jobs/
+    reason: >-
+      VHR publishes a technical recruitment board. Confirm a permitted publisher feed or supplied
+      integration credentials.
+  seed-white-recruitment-logistics:
+    url: https://whiterecruitment.com/jobs/
+    reason: >-
+      White Recruitment publishes a group vacancy search. Verify the WR Logistics scope before using
+      any feed.
+  seed-wts:
+    url: https://www.wtsenergy.com/jobs/
+    reason: >-
+      WTS Energy publishes a jobs index. Review source-specific permissions and work locations.
+  seed-marine-resources:
+    url: https://www.marineresources.co.uk/jobs
+    reason: >-
+      The publisher lists client vacancies directly. The third-party RSS candidate returned a
+      browser verification page. Review access to an exact first-party feed.
+  seed-matchtech:
+    url: https://www.matchtech.com/job-search/
+    reason: >-
+      The publisher lists client vacancies directly. The third-party RSS candidate returned a
+      browser verification page. Review access to an exact first-party feed.
+  seed-progressive-recruitment:
+    url: https://www.progressiverecruitment.com/en-gb/find-a-job/
+    reason: >-
+      The publisher lists candidate roles on its regional site. Verify Greece scope and a
+      permitted first-party feed. The previous indexed route returned a browser verification page.
   # International careers links checked 2026-12-14.
   seed-akkodis:
     url: https://www.akkodis.com/en-us/careers
@@ -179,6 +413,10 @@ reviewed_links:
     reason: The official board could not be checked because its robots policy was unavailable.
 
 shared_routes:
+  # Faststream's Greece collection uses the group's public job board.
+  seed-faststream-asia:
+    shared_source_id: seed-faststream
+    evidence_url: https://www.faststream.com/branches/faststream-recruitment-singapore
   seed-sas-technology:
     shared_source_id: seed-spirit-aeronautical-systems
     evidence_url: https://sas-tech.gr/careers/

@@ -439,11 +439,14 @@ def merge_advertisements(session: Session, groups: Iterable[list[Vacancy]]) -> i
     return merged
 
 
-def rescore(session: Session, profile: dict) -> int:
+def rescore(session: Session, profile: dict, *, vacancy_ids: set[int] | None = None) -> int:
     count = 0
     version = json_digest(profile)
     scoring = load_yaml(CONFIG / "scoring.yaml")
-    for vacancy in session.scalars(select(Vacancy).order_by(Vacancy.id)):
+    query = select(Vacancy).order_by(Vacancy.id)
+    if vacancy_ids is not None:
+        query = query.where(Vacancy.id.in_(vacancy_ids))
+    for vacancy in session.scalars(query):
         posting = Posting(
             company=vacancy.company_name,
             title=vacancy.title,

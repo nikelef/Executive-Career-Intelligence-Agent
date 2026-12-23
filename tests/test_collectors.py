@@ -14,6 +14,7 @@ from app.vacancies import canonical
 from collectors import http as safe_http
 from collectors.ats import ATSCollector, parse_posting, personio_postings
 from collectors.base_collector import Collected
+from collectors.greek_notices import plastika_positions
 from collectors.http import CollectionError, PublicHTTP, retry_delay
 from collectors.parsing import structured
 from collectors.registry import ADAPTERS
@@ -45,6 +46,85 @@ def parse_board(source, html):
     result = Collected()
     ADAPTERS["html"].parse(response, source, result, 0)
     return result
+
+
+def test_greek_board_both_job_paths_and_badges(reviewed_boards):
+    source = reviewed_boards["seed-infinite-orbits"]
+    html = """<article class="io-c-card"><h3><a href="/jobs/123">Systems Lead</a>
+        <span class="io-c-badge">New</span></h3></article>"""
+    assert parse_board(source, html).postings[0].title == "Systems Lead"
+    for prefix in ("/job/", "/el/job/"):
+        html = f"""<div class="aggelia-row-card"><h4 class="aggelia-row-title">Engineer</h4>
+            <p class="aggelia-row-company">Test</p><a href="{prefix}123/view">View</a></div>"""
+        (role,) = parse_board(reviewed_boards["ergazomenos-gr"], html).postings
+        assert role.url.endswith(prefix + "123/view")
+
+
+async def test_explicit_closed_ad_requires_a_matching_url(reviewed_boards):
+    spec = reviewed_boards["ergazomenos-gr"]
+    html = """<div class="aggelia-row-card"><h4 class="aggelia-row-title">Engineer</h4>
+        <p class="aggelia-row-company">Test</p><a href="/job/123/view">View</a></div>"""
+    (role,) = parse_board(spec, html).postings
+
+    class Example:
+        final = role.url
+
+        async def get(self, url, source):
+            return httpx.Response(
+                200,
+                request=httpx.Request("GET", self.final),
+                text='<h1 class="job-unavailable-title">Η συγκεκριμένη αγγελία δεν είναι πλέον διαθέσιμη</h1>',
+            )
+
+    client = Example()
+    assert await ADAPTERS["html"].enrich_listing(client, spec, role) == "detail_closed"
+    client.final = role.url + "/other"
+    assert await ADAPTERS["html"].enrich_listing(client, spec, role) == "parser_failure"
+
+
+def test_structured_vocabulary_remote_scope_and_unknown_types():
+    posting = {
+        "@type": ["Thing", "https://schema.org/JobPosting"],
+        "name": "Test Engineer",
+        "jobLocationType": ["TELECOMMUTE"],
+        "applicantLocationRequirements": [{"name": "Greece"}],
+    }
+    rows = [
+        {"@type": 42},
+        {"@type": "https://other.invalid/JobPosting"},
+        posting,
+        {**posting, "applicantLocationRequirements": [{"name": "Greece"}, {"name": "Italy"}]},
+        {**posting, "jobLocation": {"address": {"addressCountry": "IT"}}},
+    ]
+    html = f'<script type="application/ld+json">{json.dumps(rows)}</script>'
+    roles, bad = structured(html, "https://example.org/1", "Example")
+    assert bad == 0 and len(roles) == 3 and roles[0].title == "Test Engineer"
+    assert geography(roles[0]) == (GREECE_BASED, "remote")
+    assert all(geography(job)[0] != GREECE_BASED for job in roles[1:])
+
+
+def test_position_panel_pairs_visible_titles_with_embedded_descriptions():
+    card = {
+        "id": "A",
+        "title": "Test Engineer",
+        "body": "$undefined",
+        "expandedContent": "$L2",
+        "apply": {"position": "Test Engineer"},
+    }
+    stream = (
+        json.dumps(card, separators=(",", ":"))
+        + '\n2:["$","p",null,{"children":"Run engineering projects."}]'
+    )
+    html = """<section data-section-id="sec-careers-positions"><h3><button>
+        <span>Test Engineer</span><span>More</span></button></h3></section>"""
+    html += f"<script>self.__next_f.push({json.dumps([1, stream])})</script>"
+    (job,) = plastika_positions(BeautifulSoup(html, "lxml"), "https://example.org/careers")
+    assert job.description == "Run engineering projects." and job.location is None
+    with pytest.raises(ValueError):
+        plastika_positions(
+            BeautifulSoup(html.replace("<span>Test", "<span>Wrong"), "lxml"),
+            "https://example.org/careers",
+        )
 
 
 def test_marine_account_checks_selected_filters_and_card_company(reviewed_boards):

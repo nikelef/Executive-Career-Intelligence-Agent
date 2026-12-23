@@ -6,7 +6,15 @@ ECIA monitors recruitment sources, stores vacancy histories and source evidence,
 
 Double-click **ECIA** on the Desktop to start the API, dashboard and scheduler in the background. The launcher reuses running services and opens the dashboard once it is ready. To launch from the project folder, run `.\scripts\start.ps1`. Service logs are saved under `logs\`.
 
-Click **Search now** in Executive Overview to start a full search. The worker waits for a request. To retry incomplete sources, select the run in Settings and click **Retry incomplete sources**. Source Onboarding tracks every entry and tests approved destinations before collection. Source Coverage shows completed searches. Vacancy Explorer and the executive report show active Greece-based profile matches posted in the past 72 hours.
+Use **Overview → Search now** for a full search or **Recruiters → Search this market** to search approved recruiter feeds in Greece, internationally or across both groups. The worker waits for a request. Overview previews three recent matches and their recommended next steps. **Opportunities** opens the full list of active Greece-based profile matches, initially covering the past 72 hours. Use **Undated** for postings that lack a publication date. [Reading a match](docs/USER_GUIDE.md#reading-a-match) explains the recommendations and evidence checks.
+
+**Publisher coverage and reliability** shows how many enabled publishers completed a search today, how many registered publishers are operational and how close the registry is to 500 operational publishers. Open **Search history and coverage details** for the reasons publishers are outside automatic search.
+
+In **Opportunities**, use **Role focus** to switch between all matches, the original core roles and additional related roles. Filter by Priority (80+), Strong (65 to under 80) or Exploratory (50 to under 65). The default view includes lower scores and roles needing review. Select **Vacancy evidence** to compare duties, seniority and qualifications with the selected CV. Salary has no effect on ranking or recommendations.
+
+Use **Opportunities → LinkedIn** for [LinkedIn job alerts](docs/USER_GUIDE.md#linkedin-alerts-for-greece). Choose a Greece search, enable daily email on LinkedIn, then import the alerts locally. Each lead is kept separate from the verified shortlist.
+
+The recruiter directory also links to shared boards, manual sources and sites awaiting approval. Go to **Settings → Advanced** for the administrative tools. **Source onboarding** tests approved destinations before collection. **Source coverage** shows completed searches. To retry incomplete sources, select the run in **Collection history** and click **Retry incomplete sources**. After updating, run `.\.venv\Scripts\python.exe -m app.cli init` to refresh the registry and older scores, then restart the local services.
 
 Run these commands from the project directory in PowerShell.
 
@@ -27,7 +35,7 @@ Visit the local dashboard. The API also serves a read-only overview with authent
 .\scripts\run.ps1 Scheduler
 ```
 
-The installer uses a project-local virtual environment and may download packages from PyPI. It imports the private local profile when present. For a fresh clone, copy `config/candidate_profile.example.yaml` to `config/candidate_profile.yaml` and edit it before initialisation, or use Candidate Profile after startup.
+The installer uses a project-local virtual environment and may download packages from PyPI. It imports the private local profile when present. For a fresh clone, copy `config/candidate_profile.example.yaml` to `config/candidate_profile.yaml` and edit it before initialisation, or use Settings → Profile & documents after startup.
 
 ## Command line
 

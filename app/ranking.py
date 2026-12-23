@@ -277,9 +277,59 @@ class Rank:
     seniority: str
 
 
+ACCEPTANCE_TEST = re.compile(r"\b(factory|site) acceptance (?:tests?|testing)\b")
+VESSEL_CLASS = re.compile(
+    r"\b(?:capesize|panamax|kamsarmax|handysize|handymax|supramax|ultramax|newcastlemax) "
+    r"(?:dry )?bulk carriers?\b"
+)
+
+
+def skill_text(text: str) -> str:
+    # Product names can contain role titles. Keep a separate mention of the role intact.
+    text = re.sub(r"\b(?:ms|microsoft) project(?: manager)?\b", "microsoft project", text)
+    text = re.sub(r"\btechnical fleet (manager|director)\b", r"fleet technical \1", text)
+    if re.search("[α-ω]", text):
+        for pattern, term in (
+            (r"(?:διαχειριση|διοικηση) εργων", "project management"),
+            (r"τεχνικοσ διευθυντησ|τεχνικη διευθυντρια", "technical director"),
+            (r"μηχανικοσ περιβαλλοντοσ", "environmental engineer"),
+            (r"ναυπηγοσ", "naval architect"),
+            (r"συντηρησησ?", "maintenance"),
+            (r"ενεργειακησ? αποδοσησ?", "energy efficiency"),
+        ):
+            text = re.sub(rf"\b(?:{pattern})\b", term, text)
+    return ACCEPTANCE_TEST.sub(r"\1 acceptance test", text)
+
+
 def skill_hits(profile_items: list[dict], text: str) -> list[str]:
-    skills = {str(skill) for item in profile_items for skill in item.get("skills", []) if skill}
-    return sorted(skill for skill in skills if re.search(rf"\b{re.escape(normalize(skill))}\b", text))
+    """Match complete phrases, counting equivalent forms of a skill once."""
+    skills: dict[str, str] = {}
+    for label in sorted({str(s) for item in profile_items for s in item.get("skills", []) if s}):
+        key = skill_text(normalize(label))
+        if not key or key.endswith(" department"):
+            continue
+        if re.search(rf"\b{re.escape(key)}\b", text):
+            skills.setdefault(key, label)
+    return sorted(skills.values())
+
+
+def vessel_experience(profile_items: list[dict], text: str, direct: list[str]) -> list[str]:
+    """A vessel size can support a broader fleet match, never a different specific size."""
+    if VESSEL_CLASS.search(text) or any("bulk carrier" in normalize(skill) for skill in direct):
+        return []
+    if not re.search(r"\b(?:bulk carriers?|dry bulk (?:fleet|vessels?|superintendent))\b", text):
+        return []
+    for item in profile_items:
+        for skill in item.get("skills", []):
+            if VESSEL_CLASS.fullmatch(normalize(str(skill))):
+                return ["Bulk carrier experience"]
+    return []
+
+
+@dataclass(frozen=True)
+class RoleMatch:
+    reason: str
+    related: bool = False
 
 
 def relevance_reason(
@@ -290,8 +340,9 @@ def relevance_reason(
     contextual_leadership: str | None,
     description: str,
     profile: dict,
+    work_overlap: bool,
     consulting: bool = False,
-) -> str | None:
+) -> RoleMatch | None:
     focus = title_config()["profile_focus"]
     # Associate partner and associate director are leadership grades in consulting.
     exclusion_title = (
@@ -316,7 +367,7 @@ def relevance_reason(
             ):
                 continue
             if any(re.search(domain["professional_skill"], skill) for skill in work_skills):
-                return domain["reason"]
+                return RoleMatch(domain["reason"])
         return None
     has_domain = any(
         re.search(rf"\b(?:{pattern})\b", f"{title} {description}")
@@ -326,7 +377,7 @@ def relevance_reason(
         re.search(rf"\b(?:{pattern})\b", title) for pattern in focus["ambiguous_priority"]
     )
     if priority and (not ambiguous_priority or has_domain):
-        return "Matches a target leadership title"
+        return RoleMatch("Matches a target leadership title")
     for constraint in focus.get("requires_domain_evidence", []):
         if not re.search(constraint["title"], title):
             continue
@@ -338,11 +389,14 @@ def relevance_reason(
         ):
             return None
         if senior:
-            return "Leadership role with the required domain experience"
+            return RoleMatch("Leadership role with the required domain experience")
     if contextual_leadership:
-        return contextual_leadership
+        return RoleMatch(contextual_leadership)
+    for role in focus["transferable_roles"]:
+        if re.search(role["title"], title) and (not role.get("requires_context") or has_domain):
+            return RoleMatch(role["reason"])
     if any(re.search(rf"\b(?:{pattern})\b", title) for pattern in focus["direct"]):
-        return "Role aligns with an engineering or environmental specialism"
+        return RoleMatch("Role aligns with an engineering or environmental specialism")
     if senior and (
         any(re.search(rf"\b(?:{pattern})\b", title) for pattern in focus["leadership_domains"])
         or (
@@ -350,18 +404,38 @@ def relevance_reason(
             and re.search(r"\b(?:project|programme|operations|o m|site|plant|facilities)\b", title)
         )
     ):
-        return "Technical, project or operational leadership"
+        return RoleMatch("Technical, project or operational leadership")
+    # Keep existing matches in their original group. Only the additional roles
+    # use these narrow title and duty combinations, without any scoring bonus.
+    for role in focus["related_roles"]:
+        if role.get("work_overlap") and not work_overlap:
+            continue
+        if not re.fullmatch(role["title"], title):
+            continue
+        if all(re.search(rf"\b(?:{pattern})\b", description) for pattern in role.get("evidence", ())):
+            return RoleMatch(role["reason"], related=True)
     return None
+
+
+def role_weights(scoring: dict) -> dict[str, float]:
+    """Keep the five role factors proportional, including with older configuration files."""
+    names = ("experience", "seniority", "technical", "geography", "strategic")
+    values = {key: float(scoring["weights"][key]) for key in names}
+    total = sum(values.values())
+    if not math.isfinite(total) or total <= 0 or min(values.values()) < 0:
+        raise ValueError("Role weights must be non-negative with a positive finite sum")
+    return {key: value * 100 / total for key, value in values.items()}
 
 
 def rank(
     posting: Posting, eligibility: str, salary: dict, profile: dict, config: dict | None = None
 ) -> Rank:
+    # Keep the existing call signature for collectors. Compensation is never a ranking input.
     scoring = config or load_yaml(CONFIG / "scoring.yaml")
     title = title_key(posting.title)
     consulting = consulting_employer(posting.company)
     description = normalize(clean(posting.description) if consulting else posting.description)
-    text = f"{normalize(posting.title)} {description}"
+    text = skill_text(f"{normalize(posting.title)} {description}")
     focus = title_config()
     consulting_location = True
     if consulting:
@@ -397,12 +471,37 @@ def rank(
         None,
     )
     executive = bool(re.search(r"\b(?:director|vice president|chief|head of)\b", title))
+    superintendent = bool(
+        re.search(r"\bsuperintendent\b", title)
+        and (
+            re.search(
+                r"\b(?:marine|technical|fleet|vessels?|drydock|dry bulk|vetting|hsqe|hseq|"
+                r"superintendent engineer)\b",
+                title,
+            )
+            or (
+                title == "superintendent"
+                and re.search(r"\b(?:ship management|shipmanagement|maritime|vessels?)\b", job_context)
+            )
+        )
+        and not excluded
+        and not re.search(r"\b(?:assistant|coordinator)\b", title)
+    )
     managerial = bool(
         contextual_leadership
+        or superintendent
         or re.search(r"\b(?:manager|lead|team leader|supervisor|principal|staff)\b", title)
     )
-    seniority = "executive" if executive else "senior" if managerial or priority else "unclassified"
+    specialist = bool(re.search(r"\bsenior\b", title) and not excluded)
+    seniority = (
+        "executive"
+        if executive
+        else "senior"
+        if managerial or priority or specialist
+        else "unclassified"
+    )
     experience = skill_hits(profile.get("experience", []), text)
+    related = vessel_experience(profile.get("experience", []), text, experience)
     projects = skill_hits(profile.get("independent_projects", []), text)
     fit = (
         None
@@ -414,6 +513,7 @@ def rank(
             contextual_leadership=contextual_leadership,
             description=description,
             profile=profile,
+            work_overlap=bool(experience or related),
             consulting=consulting,
         )
     )
@@ -451,50 +551,45 @@ def rank(
         "relocation_required": 20,
         "greece_excluded": 0,
     }
-    components: dict[str, float | None] = {
-        "experience": min(100, 25 + len(experience) * 15) if experience else 0,
-        "seniority": 100 if priority else 80 if executive else 65 if managerial else 20,
+    # Transferable vessel experience contributes to work history only. It cannot
+    # establish a specific technical skill, licence or mandatory qualification.
+    work_hits = len(experience) + len(related)
+    components: dict[str, float] = {
+        "experience": min(100, 25 + work_hits * 15) if work_hits else 0,
+        "seniority": 100 if priority else 80 if executive else 65 if managerial or specialist else 20,
         "technical": min(100, len(experience) * 14 + len(projects) * 10),
-        "compensation": None,
         "geography": location_scores[eligibility],
         "strategic": 90 if priority and executive else 75 if priority else 55 if executive else 30,
     }
-    target = float(profile.get("target_base_eur") or scoring["default_target_eur"])
-    minimum, maximum = salary.get("annual_min_eur"), salary.get("annual_max_eur")
-    if salary.get("type") == "published_base" and minimum is not None:
-        components["compensation"] = min(100, minimum / target * 100)
-    low = sum(float(value or 0) * scoring["weights"][name] / 100 for name, value in components.items())
-    maximum_comp = (
-        min(100, maximum / target * 100)
-        if (maximum is not None and salary.get("type") == "published_base" and minimum is None)
-        else 100
-    )
-    high = (
-        low + scoring["weights"]["compensation"] * maximum_comp / 100
-        if (components["compensation"] is None)
-        else low
-    )
-    score = round((low + high) / 2, 1)
-    tier = next(
-        (name for name in ("priority", "strong", "investigate") if score >= scoring["thresholds"][name]),
-        "lower",
-    )
-    if (gate != "eligible" or not fit) and tier == "priority":
-        tier = "review"
+    weights = role_weights(scoring)
+    score = round(sum(value * weights[name] for name, value in components.items()) / 100, 1)
+    tier = opportunity_tier(score, scoring["thresholds"], gate == "eligible" and bool(fit))
     return Rank(
         score,
-        round(low, 1),
-        round(high, 1),
+        score,
+        score,
         gate,
         tier,
         {
             "scores": components,
+            "weights": weights,
+            "priority_threshold": scoring["thresholds"]["priority"],
+            "strong_threshold": scoring["thresholds"]["strong"],
+            "exploratory_threshold": scoring["thresholds"]["exploratory"],
             "experience": experience,
+            "related_experience": related,
             "independent_projects": projects,
             "profile_relevant": fit is not None,
-            "profile_relevance": fit,
-            "compensation": "unknown" if components["compensation"] is None else "published_base",
+            "profile_relevance": fit.reason if fit else None,
+            "related_role": bool(fit and fit.related),
         },
         gaps,
         seniority,
     )
+
+
+def opportunity_tier(score: float, thresholds: dict[str, float], priority_allowed: bool) -> str:
+    for name in ("priority", "strong", "exploratory"):
+        if score >= thresholds[name]:
+            return "review" if name == "priority" and not priority_allowed else name
+    return "lower"

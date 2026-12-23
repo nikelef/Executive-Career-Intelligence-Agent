@@ -36,6 +36,9 @@ def json_digest(value) -> str:
 
 def canonical(url: str) -> str:
     parts = urlsplit(url)
+    if parts.hostname == "ergazomenos.gr":
+        if advert := re.fullmatch(r"/(?:el/)?job/(\d+)(?:/[^/]*)?/?", parts.path):
+            return f"https://ergazomenos.gr/job/{advert[1]}"
     query = [
         (key, value)
         for key, value in parse_qsl(parts.query, keep_blank_values=True)
@@ -99,8 +102,11 @@ def find_duplicate(
             continue
         if (same_source or shared_ats) and same_id:
             return existing
-        urls = {existing.canonical_url, canonical(existing.application_url or existing.source_url)}
-        if aliases & urls:
+        # A company can route many different positions to the same application form.
+        # Require a listing URL on at least one side of an exact URL match.
+        if canonical(existing.source_url) in aliases or (
+            existing.application_url and canonical(existing.application_url) == canonical(posting.url)
+        ):
             return existing
         existing_location = normalize(existing.location or "")
         location = normalize(posting.location or "")
@@ -188,6 +194,7 @@ def ingest(
         vacancy = Vacancy(
             employer_id=employer.id,
             source_id=spec.source_id,
+            first_seen=now,
             title=posting.title,
             company_name=posting.company,
             description_hash=description_hash,
@@ -460,15 +467,14 @@ def rescore(session: Session, profile: dict, *, vacancy_ids: set[int] | None = N
             salary=vacancy.salary,
         )
         eligibility, arrangement = geography(posting)
+        vacancy.normalized_title = title_key(vacancy.title)
         vacancy.eligibility = eligibility
         vacancy.working_arrangement = arrangement
         if eligibility != GREECE_BASED:
             continue
-        salary = normalize_salary(posting, profile.get("fx_rates"))
-        result = rank(posting, eligibility, salary, profile, scoring)
+        result = rank(posting, eligibility, vacancy.salary, profile, scoring)
         vacancy.match_score = result.score
         vacancy.seniority = result.seniority
-        vacancy.salary = salary
         vacancy.qualification_gaps = result.gaps
         session.merge(
             Match(

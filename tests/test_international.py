@@ -268,6 +268,25 @@ def test_indexed_application_links_require_an_explicit_host(sources):
     assert not general_application("Talent Community Manager")
 
 
+def test_current_space_board_matches_card_scope_and_count():
+    html = """<div class="result-list"><article class="job-card">
+        <h3><a class="title" href="/jobs/systems-123">Systems Engineer</a></h3>
+        <span class="meta"><span>Test Company</span><span>Athens, Greece</span></span>
+        <a href="/external">Apply</a></article></div>
+        <p class="limit-note">Showing 1–1 role.</p>"""
+    (role,) = space_jobs(soup(html), URL)
+    assert role.title == "Systems Engineer" and role.company == "Test Company"
+    assert role.url == "https://example.org/jobs/systems-123" and role.application_url is None
+    for wrong in (
+        html.replace("1–1", "1–2"),
+        html.replace("Athens, Greece", "Athens, GA"),
+        html.replace("/jobs/", "https://external.invalid/jobs/"),
+        html + '<a href="/jobs?page=2">More</a>',
+    ):
+        with pytest.raises(ValueError):
+            space_jobs(soup(wrong), URL)
+
+
 @pytest.mark.parametrize("repeat", [True, False])
 async def test_boston_only_submits_the_fixed_paging_form(sources, transport, repeat):
     spec = sources["seed-boston-dynamics"]

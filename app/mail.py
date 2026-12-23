@@ -9,16 +9,43 @@ from urllib.parse import urlsplit
 
 import httpx
 from bs4 import BeautifulSoup
-from pydantic import ValidationError
+from pydantic import SecretStr, ValidationError
 
 from app.config import Settings
+from app.linkedin_alerts import linkedin_postings
 from collectors.base_collector import Posting, date_value
 from collectors.parsing import structured
 
 MAX_MESSAGE = 3 * 1024 * 1024
+YAHOO_ALERT_FOLDER = "LinkedIn Jobs"
 
 
-def parse_email(raw: bytes) -> list[Posting]:
+def yahoo_alerts(settings: Settings, address: str, app_password: str) -> list[bytes]:
+    """One explicit, read-only import. Never save the form credentials in Settings."""
+    address = address.strip()
+    if settings.environment != "local":
+        raise ValueError("Yahoo imports are available only in the local dashboard.")
+    if not re.fullmatch(r"[a-zA-Z0-9._+-]+@yahoo\.com", address, re.I):
+        raise ValueError("Enter your full yahoo.com email address.")
+    password = app_password.replace(" ", "")
+    if not password or not password.isascii() or not password.isprintable():
+        raise ValueError("Enter a Yahoo app password.")
+    temporary = settings.model_copy(
+        update={
+            "imap_host": "imap.mail.yahoo.com",
+            "imap_user": address,
+            "imap_password": SecretStr(password),
+        }
+    )
+    try:
+        return authorized_mail(temporary, "imap", YAHOO_ALERT_FOLDER, 10)
+    except (imaplib.IMAP4.error, OSError, ValueError) as exc:
+        raise ValueError(
+            "Could not read LinkedIn Jobs. Check your Yahoo app password and folder name, or paste the alert instead."
+        ) from exc
+
+
+def parse_email(raw: bytes, *, linkedin_only: bool = False) -> list[Posting]:
     if len(raw) > MAX_MESSAGE:
         raise ValueError("Message exceeds the 3 MiB import limit")
     message = BytesParser(policy=policy.default).parsebytes(raw)
@@ -31,9 +58,16 @@ def parse_email(raw: bytes) -> list[Posting]:
         published = None
     html = message.get_body(preferencelist=("html",))
     text = message.get_body(preferencelist=("plain",))
+    body = html.get_content() if html else ""
+    plain = text.get_content() if text else ""
+    if (
+        linkedin_only
+        or re.search(r"@(?:[\w.-]+\.)?linkedin\.com\b", str(message.get("From", "")), re.I)
+        or any(re.search(r"linkedin\.com/(?:comm/)?jobs/view/", part, re.I) for part in (body, plain))
+    ):
+        return linkedin_postings(plain, BeautifulSoup(body, "lxml") if body else None, published)
     postings: dict[str, Posting] = {}
     if html:
-        body = html.get_content()
         for candidate in structured(body, "https://invalid.invalid/")[0]:
             if urlsplit(candidate.url).hostname != "invalid.invalid":
                 postings[candidate.url] = candidate
@@ -60,7 +94,7 @@ def parse_email(raw: bytes) -> list[Posting]:
                 except ValidationError:
                     continue
     if text:
-        lines = [line.strip() for line in text.get_content().splitlines() if line.strip()]
+        lines = [line.strip() for line in plain.splitlines() if line.strip()]
         for index, line in enumerate(lines[:-1]):
             match = re.match(r"(.+?)\s+(?:at|@|\|)\s+([^|]+)(?:\|\s*(.+))?$", line, re.I)
             if match and is_job_url(lines[index + 1]):
@@ -122,7 +156,9 @@ def authorized_mail(settings: Settings, provider: str, folder: str, limit: int) 
             )
             if status != "OK":
                 raise ValueError("Dedicated IMAP folder could not be opened")
-            _, ids = client.uid("search", "ALL")
+            status, ids = client.uid("search", "ALL")
+            if status != "OK" or not ids:
+                raise ValueError("Dedicated IMAP folder could not be searched")
             results: list[bytes] = []
             for uid in (ids[0] or b"").split()[-limit:]:
                 status, parts = client.uid(

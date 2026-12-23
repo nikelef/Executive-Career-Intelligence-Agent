@@ -21,9 +21,9 @@ ASSURANCE = {
     "relevant_experience": [],
     "mandatory_gaps": [],
     "transferable_qualifications": [],
-    "missing_information": ["salary"],
-    "uncertainty": "Salary was undisclosed.",
-    "recommended_next_action": "Request evidence.",
+    "missing_information": ["salary", "Reporting line"],
+    "uncertainty": "Salary was undisclosed. Team size unclear.",
+    "recommended_next_action": "Check base pay.",
 }
 
 
@@ -91,7 +91,9 @@ async def test_prompt_boundary_and_cache(session, source):
 
     settings = Settings(ai_routes={"career": {"provider": "ollama", "model": "configured-local-model"}})
     result = await analyse(session, settings, item, "career", Fake())
-    assert result.missing_information == ["salary"]
+    assert result.missing_information == ["Reporting line"]
+    assert result.uncertainty == "Team size unclear."
+    assert result.recommended_next_action == "Compare the job requirements with your CV."
     assert item.eligibility == "greece_based"
     session.commit()
     assert await analyse(session, settings, item, "career", Fake()) == result
@@ -101,6 +103,42 @@ async def test_prompt_boundary_and_cache(session, source):
         await analyse(session, forbidden, item, "career", Fake())
     with pytest.raises(ValueError):
         Assessment.model_validate({**ASSURANCE, "execute": "unsafe"})
+
+
+def test_related_role_filters_split_eligible_matches_before_pagination(session, source):
+    from app.main import overview, vacancies
+    from app.reporting import generate
+
+    for i, title in enumerate(("Technical Director", "Equipment Division Manager", "Sales Assistant")):
+        ingest(
+            session,
+            Posting(
+                title=title,
+                company="Example Equipment",
+                location="Athens",
+                url=f"https://example.com/role/{i}",
+                description="Lead commissioning of marine equipment.",
+                published_at=utcnow(),
+            ),
+            source,
+            {},
+        )
+    session.flush()
+    core = vacancies(session, role_scope="core")
+    related = vacancies(session, role_scope="related")
+    assert [row["position"] for row in core] == ["Technical Director"]
+    assert [row["position"] for row in related] == ["Equipment Division Manager"]
+    assert related[0]["role_scope"] == "related"
+    assert related[0]["cv_evidence"] == "CV unavailable"
+    assert "base_pay" not in related[0]
+    assert len(vacancies(session)) == 2
+    assert not vacancies(session, role_scope="related", offset=1)
+    assert len(vacancies(session, include_excluded=True, role_scope="core")) == 1
+    assert len(vacancies(session, role_scope="related", tier=related[0]["tier"])) == 1
+    assert overview(session)["weekly_related"] == 1
+    report = generate(session, "Europe/Athens", save=False)
+    assert "Related role" in report.markdown and "marine projects" in report.markdown
+    assert "CV evidence" in report.markdown and "salary" not in report.markdown.lower()
 
 
 def test_api_health_auth_and_csrf(engine, monkeypatch, session, source):
@@ -193,6 +231,28 @@ def test_api_health_auth_and_csrf(engine, monkeypatch, session, source):
         assert records[0]["company"] == "Example"
         assert records[0]["job_description_url"] == "https://example.com/job/1"
         assert records[0]["application_url"] == "https://example.com/job/1/apply"
+        detail = client.get(f"/api/vacancies/{relevant.id}", auth=auth).json()
+        assert detail["seniority"] == "executive"
+        assert records[0]["action"] == detail["assessment"]["action"] == "Investigate"
+        assert client.get("/api/vacancies", auth=auth, params={"undated": True}).json() == []
+        overview = client.get("/api/overview", auth=auth).json()
+        assert overview["undated_matches"] == 0
+        assert overview["preview"][0]["action"] == "Investigate"
+        assert detail["scoring"]["priority_threshold"] == 80
+        assert records[0]["cv_evidence"] == overview["preview"][0]["cv_evidence"] == "CV unavailable"
+        assert detail["cv_comparison"]["status"] == "absent"
+        assert "base_pay" not in records[0] and "compensation" not in detail["assessment"]
+        assert records[0]["role_scope"] == "core"
+        assert client.get("/api/vacancies", auth=auth, params={"role_scope": "related"}).json() == []
+        assert client.get("/api/vacancies", auth=auth, params={"role_scope": "none"}).status_code == 422
+        tier = records[0]["tier"]
+        assert tier == overview["preview"][0]["tier"]
+        assert client.get("/api/vacancies", auth=auth, params={"tier": tier}).json() == records
+        other = "strong" if tier != "strong" else "exploratory"
+        assert client.get("/api/vacancies", auth=auth, params={"tier": other}).json() == []
+        assert client.get("/api/vacancies", auth=auth, params={"tier": "bad"}).status_code == 422
+        assert overview["thresholds"] == {"priority": 80, "strong": 65, "exploratory": 50}
+        assert "compensation" not in detail["scoring"]["scores"]
         broader = client.get(
             "/api/vacancies", auth=auth, params={"days": 30, "include_excluded": True}
         ).json()
@@ -243,10 +303,68 @@ def test_streamlit_refuses_api_without_greece_scope(monkeypatch):
 
     monkeypatch.setattr(httpx.Client, "request", unscoped_api)
     app = AppTest.from_file(ROOT / "dashboard" / "streamlit_app.py", default_timeout=10).run()
-    app.sidebar.radio[0].set_value("Vacancy Explorer").run()
+    app.sidebar.radio[0].set_value("Opportunities").run()
     assert not app.exception
     assert not app.dataframe
     assert "Greece-only vacancy policy" in app.error[0].value
+
+
+def test_empty_undated_view_does_not_offer_older_or_dated_results(monkeypatch):
+    from streamlit.testing.v1 import AppTest
+
+    from app.config import ROOT
+
+    def fake(self, method, url, **kwargs):
+        assert method == "GET" and url.endswith("/vacancies")
+        assert kwargs["params"]["undated"] and kwargs["params"]["days"] == 3
+        return httpx.Response(200, headers={"X-ECIA-Vacancy-Scope": "greece_based"}, json=[])
+
+    monkeypatch.setattr(httpx.Client, "request", fake)
+    app = AppTest.from_file(ROOT / "dashboard" / "streamlit_app.py", default_timeout=10)
+    app.session_state["current_page"] = "Opportunities"
+    app.session_state["opportunity_view"] = "Undated"
+    app.run()
+    assert not app.exception and not app.error
+    assert any("72 hours from first discovery" in caption.value for caption in app.caption)
+    assert "No new undated openings" in app.info[0].value
+    assert not any("Export all matches" in expander.label for expander in app.expander)
+
+
+def test_next_step_can_return_to_all_matches(monkeypatch):
+    from streamlit.testing.v1 import AppTest
+
+    from app.config import ROOT
+
+    def fake(self, method, url, **kwargs):
+        assert method == "GET" and url.endswith("/vacancies")
+        rows = [
+            {
+                "id": index,
+                "company": "Example",
+                "position": f"Role {index}",
+                "action": action,
+                "location": "Athens",
+                "application_url": None,
+                "job_description_url": f"https://example.org/{index}",
+            }
+            for index, action in enumerate(("Apply", "Investigate", "Skip"), 1)
+        ]
+        return httpx.Response(200, headers={"X-ECIA-Vacancy-Scope": "greece_based"}, json=rows)
+
+    monkeypatch.setattr(httpx.Client, "request", fake)
+    app = AppTest.from_file(ROOT / "dashboard" / "streamlit_app.py", default_timeout=10)
+    app.session_state["current_page"] = "Opportunities"
+    app.session_state["vacancy-period"] = 7
+    app.run()
+    assert list(app.dataframe[0].value.columns[:4]) == [
+        "Position",
+        "Company",
+        "job_description_url",
+        "Location",
+    ]
+    for action, count in (("Investigate", 1), ("Skip", 1), ("All", 3)):
+        app.get("button_group")[0].set_value(action).run()
+        assert not app.exception and len(app.dataframe[0].value) == count
 
 
 def test_overview_distinguishes_full_and_targeted_runs_from_daily_totals(monkeypatch):
@@ -288,9 +406,40 @@ def test_overview_distinguishes_full_and_targeted_runs_from_daily_totals(monkeyp
         0,
     )
     daily.update(discovered=1265, enabled=88, successful_enabled=83, coverage_registry_pct=6.56)
+    daily.update(
+        preview_days=7,
+        weekly_matches=1,
+        preview=[
+            {
+                "position": "<script>unsafe()</script>",
+                "company": "A & B",
+                "location": "Greece",
+                "url": "javascript:alert(1)",
+                "verified": False,
+                "action": "Investigate",
+                "check": "<img src=x onerror=alert(1)>",
+            }
+        ],
+    )
     daily["vacancy_publisher_coverage"] = {
-        "all": {"registered": 1010, "enabled": 80, "completed": 78, "outside_daily_search": 930},
-        "greece": {"registered": 57, "enabled": 54, "completed": 52, "outside_daily_search": 3},
+        "all": {
+            "registered": 1010,
+            "enabled": 80,
+            "completed": 78,
+            "operational": 77,
+            "indexed_operational": 3,
+            "outside_daily_search": 930,
+        },
+        "greece": {
+            "registered": 57,
+            "enabled": 54,
+            "completed": 52,
+            "operational": 51,
+            "outside_daily_search": 3,
+        },
+        "target": 500,
+        "remaining": 423,
+        "outside_by_status": {"review_website": 930},
         "directories": 87,
         "ats_vendors": 65,
         "shared_entries": 25,
@@ -300,6 +449,17 @@ def test_overview_distinguishes_full_and_targeted_runs_from_daily_totals(monkeyp
     retries = []
 
     def api(self, method, url, **kwargs):
+        if method == "POST" and url.endswith("/onboarding/recruiters/search"):
+            assert kwargs["params"] == {"market": "greece"}
+            runs.insert(
+                0,
+                dict(id=39, status="running", sources=2, completed=1, failed_or_partial=0),
+            )
+            return httpx.Response(
+                202,
+                headers={"X-ECIA-Vacancy-Scope": "greece_based"},
+                json={"run_id": 39, "selected": 2, "status": "running"},
+            )
         if method == "POST" and url.endswith("/runs"):
             retries.append(kwargs["json"])
             return httpx.Response(
@@ -327,6 +487,8 @@ def test_overview_distinguishes_full_and_targeted_runs_from_daily_totals(monkeyp
                     "can_retry": True,
                 }
             ]
+        elif url.endswith("/onboarding/matches"):
+            payload = []
         elif url.endswith("/onboarding"):
             payload = [
                 {
@@ -357,6 +519,15 @@ def test_overview_distinguishes_full_and_targeted_runs_from_daily_totals(monkeyp
                     "status": "feed_review",
                 },
             ]
+            for entry in payload:
+                entry.update(
+                    recruiter=entry["pending_recruiter"],
+                    shared_source=None,
+                    last_success_utc=None,
+                    public_board=None,
+                    candidate_careers_url=None,
+                    website_url="https://example.org/",
+                )
         return httpx.Response(
             200,
             headers={"X-ECIA-Vacancy-Scope": "greece_based"},
@@ -367,20 +538,29 @@ def test_overview_distinguishes_full_and_targeted_runs_from_daily_totals(monkeyp
     app = AppTest.from_file(ROOT / "dashboard" / "streamlit_app.py", default_timeout=10).run()
     assert not app.exception
     assert "Corporate Intelligence" not in app.radio[0].options
+    assert [s.split()[-1] for s in app.sidebar.radio[0].options] == [
+        "Overview",
+        "Opportunities",
+        "Recruiters",
+        "Applications",
+        "Settings",
+    ]
     captions = [item.value for item in app.caption]
     assert any("Latest full search #35" in text and "1,181" in text for text in captions)
     assert any("Latest targeted search #36" in text and "5 of 5" in text for text in captions)
     assert any(
         "Today's completion totals include full and targeted searches." == text for text in captions
     )
-    assert (
-        dict((metric.label, metric.value) for metric in app.metric)["Configured sources completed today"]
-        == "83 / 88"
-    )
-    values = {metric.label: metric.value for metric in app.metric}
-    assert values["Registered vacancy publishers covered today"] == "78 / 1,010"
-    assert values["Publishers tagged Greece covered today"] == "52 / 57"
-    assert "Share of all registered sources completed today" not in values
+    html = "".join(item.proto.body for item in app.get("html"))
+    assert "javascript:" not in html and "<script>" not in html and "&lt;script&gt;" in html
+    assert "Investigate" in html and "&lt;img" in html and "<img" not in html
+    assert "Search reliability today<b>78 / 80" in html
+    assert "Publisher coverage<b>77 / 1,010" in html
+    assert "Expansion goal<b>77 / 500" in html
+    assert "423 more needed" in html
+    assert any("51 of 57 Greek publishers operational" in text for text in captions)
+    assert html.index("Matches · 72 hours") < html.index("Search reliability today")
+    assert "Share of all registered sources completed today" not in html
     assert any("87 directories" in text and "65 ATS vendors" in text for text in captions)
     assert all("0 of 0" not in text for text in captions)
     assert not searches
@@ -395,14 +575,31 @@ def test_overview_distinguishes_full_and_targeted_runs_from_daily_totals(monkeyp
         button for button in app.button if button.label == "Review publisher onboarding gaps"
     ).click().run()
     assert not app.exception
-    assert app.sidebar.radio[0].value == "Source Onboarding"
+    assert app.sidebar.radio[0].value == "Settings"
+    assert app.radio(key="settings_view").value == "Advanced"
+    assert app.selectbox(key="advanced_tool").value == "Source onboarding"
     assert app.dataframe[0].value["name"].tolist() == [
         "Greek recruiter",
         "International recruiter",
         "Employer",
     ]
-    app.sidebar.radio[0].set_value("Executive Overview").run()
+    app.sidebar.radio[0].set_value("Overview").run()
     next(button for button in app.button if button.label == "Review pending recruiters").click().run()
     assert app.dataframe[0].value["name"].tolist() == ["Greek recruiter", "International recruiter"]
     next(select for select in app.selectbox if select.label == "Source market").set_value("Greece").run()
     assert app.dataframe[0].value["name"].tolist() == ["Greek recruiter"]
+    app.sidebar.radio[0].set_value("Recruiters").run()
+    assert not app.exception
+    assert app.dataframe[0].value["Recruiter"].tolist() == ["Greek recruiter", "International recruiter"]
+    next(x for x in app.radio if x.label == "Recruiter market").set_value(
+        "International / untagged"
+    ).run()
+    assert app.dataframe[0].value["Recruiter"].tolist() == ["International recruiter"]
+    next(x for x in app.radio if x.label == "Recruiter market").set_value("Greece").run()
+    assert app.dataframe[0].value["Recruiter"].tolist() == ["Greek recruiter"]
+    next(x for x in app.button if x.label == "Search this market").click().run()
+    assert not app.exception and app.get("progress")[0].proto.value == 50
+    runs[0].update(status="completed", completed=2)
+    app.run()
+    assert not app.exception and not app.get("progress")
+    assert any("2 successful" in item.value for item in app.info)

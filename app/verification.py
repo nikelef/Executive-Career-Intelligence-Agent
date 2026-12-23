@@ -7,6 +7,7 @@ from app.config import SourceSpec
 from app.db import utcnow
 from app.models import Vacancy, VacancyHistory, Verification
 from app.registry import normalize
+from app.vacancies import careernet_ad_id
 from collectors.http import CollectionError, PublicHTTP
 from collectors.parsing import structured
 
@@ -51,6 +52,25 @@ def inspect_response(vacancy: Vacancy, response: httpx.Response) -> tuple[str, d
         )
     ]
     vacancy_specific = title in headings or bool(matched)
+    smartcv_action = None
+    original = httpx.URL(vacancy.source_url)
+    if "apply.smartcv.co" in {response.url.host, original.host}:
+        # SmartCV appends the company to the browser title. Only accept the
+        # exact job page and its active title, never a card on the listing.
+        job_path = re.fullmatch(r"/([\w-]+)/job/([\w-]+)/?", response.url.path)
+        if not job_path or response.url.scheme != "https" or response.url != original:
+            return "verification_pending", {**evidence, "reason": "SmartCV job URL changed"}
+        smartcv_action = f"/{job_path[1]}/apply/{job_path[2]}"
+        vacancy_specific = vacancy_specific or bool(
+            title
+            and soup.title
+            and normalize(soup.title.get_text(" ", strip=True)).startswith(title + " ")
+            and all(
+                (node := soup.select_one(selector))
+                and normalize(node.get_text(" ", strip=True)) == title
+                for selector in ("h3.mb-0", ".breadcrumb-item.active")
+            )
+        )
     if not vacancy_specific and response.url.host == "apply.workable.com" and vacancy.requisition_id:
         og_url = soup.select_one('meta[property="og:url"][content]')
         og_title = soup.select_one('meta[property="og:title"][content]')
@@ -71,6 +91,19 @@ def inspect_response(vacancy: Vacancy, response: httpx.Response) -> tuple[str, d
         return "expired", {**evidence, "reason": "expired published closing date"}
     if re.search(r"\b(?:sign in to apply|log in to apply|login required)\b", view):
         return "requires_authentication", {**evidence, "reason": "application requires account access"}
+    if smartcv_action:
+        # Inspect the link only. The tenant and the job must both match.
+        allowed = {smartcv_action, f"https://apply.smartcv.co{smartcv_action}"}
+        mechanism = any(
+            normalize(tag.get_text(" ", strip=True)) in {"apply for this job", "apply now", "αιτηση"}
+            and str(tag["href"]).partition("?")[0].rstrip("/") in allowed
+            for tag in soup.select("a[href]")
+        )
+        return ("verified_active" if mechanism else "employer_listed"), {
+            **evidence,
+            "reason": "vacancy identity matched",
+            "application_mechanism": mechanism,
+        }
     apply = [
         tag
         for tag in soup.select("a[href], form[action], button")
@@ -79,8 +112,21 @@ def inspect_response(vacancy: Vacancy, response: httpx.Response) -> tuple[str, d
         )
     ]
     hrefs = [str(tag.get("href") or tag.get("action") or "") for tag in apply]
+    # CareerNet renders a Greek action for an external application. Require this
+    # exact ad ID on the listed URL, final page and local action. Never follow it.
+    ad = careernet_ad_id(vacancy.source_url)
+    greek_application = bool(
+        ad
+        and careernet_ad_id(str(response.url)) == ad
+        and any(
+            normalize(tag.get_text(" ", strip=True)) == normalize("Αίτηση μέσω εξωτερικής πλατφόρμας")
+            and str(tag["href"]).rstrip("?") == f"/apply/applyexternal/{ad}"
+            for tag in soup.select("a[href]")
+        )
+    )
     mechanism = (
-        any(
+        greek_application
+        or any(
             link
             and not link.startswith(("javascript:", "mailto:", "/careers/"))
             and (

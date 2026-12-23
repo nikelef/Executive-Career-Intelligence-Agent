@@ -531,6 +531,7 @@ async def reverify(
                 .where(
                     Vacancy.status == "active",
                     Vacancy.eligibility == GREECE_BASED,
+                    Vacancy.source_id != "local-job-alerts",
                     Vacancy.published_at.between(now - timedelta(days=days), now),
                     profile_match_filter(),
                 )

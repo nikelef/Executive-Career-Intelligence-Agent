@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from agents.service import TASKS, analyse
 from app.career_discovery import discover_career_pages
-from app.config import ROOT, Settings
+from app.config import CONFIG, ROOT, Settings, load_yaml
 from app.db import engine_for
 from app.mail import MAX_MESSAGE, authorized_mail
 from app.models import Employer, Execution, Match, SearchRun, Source, Vacancy
@@ -22,7 +22,7 @@ from app.onboarding import sync_registry
 from app.operations import review_shortlist, scheduler, store_alerts
 from app.orchestration import acquire, enqueue, release, reverify, run_collection
 from app.profile import get_profile, import_profile
-from app.ranking import GREECE_BASED
+from app.ranking import GREECE_BASED, role_weights
 from app.registry import import_registry
 from app.reporting import export_table, generate, source_rows, summary
 from app.source_websites import import_website_snapshot, resolve_websites, save_website_snapshot
@@ -49,6 +49,8 @@ def initialize(engine: Engine) -> tuple[int, bool]:
         profile_imported = import_profile(session)
         from sqlalchemy import or_
 
+        scoring = load_yaml(CONFIG / "scoring.yaml")
+        thresholds = scoring["thresholds"]
         pending_scores = (
             select(Vacancy.id)
             .outerjoin(Match)
@@ -56,7 +58,19 @@ def initialize(engine: Engine) -> tuple[int, bool]:
                 or_(
                     Vacancy.eligibility == "greece_confirmed",
                     (Vacancy.eligibility == GREECE_BASED)
-                    & Match.criteria["profile_relevant"].as_boolean().is_(None),
+                    & or_(
+                        Match.criteria["profile_relevant"].as_boolean().is_(None),
+                        Match.criteria["related_role"].as_boolean().is_(None),
+                        Match.criteria["weights"]["compensation"].as_float().is_not(None),
+                        *(
+                            Match.criteria["weights"][name].as_float().is_distinct_from(value)
+                            for name, value in role_weights(scoring).items()
+                        ),
+                        *(
+                            Match.criteria[f"{name}_threshold"].as_float().is_distinct_from(value)
+                            for name, value in thresholds.items()
+                        ),
+                    ),
                 )
             )
             .limit(1)
@@ -122,6 +136,9 @@ def parser() -> argparse.ArgumentParser:
     ingress.add_argument("provider", choices=("gmail", "graph", "imap"))
     ingress.add_argument("--folder", required=True)
     ingress.add_argument("--limit", type=int, default=25)
+    ingress.add_argument(
+        "--linkedin-only", action="store_true", help="Only import matching Greek LinkedIn job cards"
+    )
     ai = commands.add_parser("analyse")
     ai.add_argument("vacancy", type=int)
     ai.add_argument("--task", choices=TASKS, default="career")
@@ -224,7 +241,7 @@ def main() -> None:
         print("Parsed, new:", store_alerts(engine, messages))
     elif args.command == "mail":
         mail = authorized_mail(settings, args.provider, args.folder, args.limit)
-        print("Parsed, new:", store_alerts(engine, mail))
+        print("Parsed, new:", store_alerts(engine, mail, linkedin_only=args.linkedin_only))
     else:
         with Session(engine) as session, session.begin():
             if args.command == "import-sources":

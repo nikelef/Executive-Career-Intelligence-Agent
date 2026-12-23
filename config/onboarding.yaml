@@ -140,9 +140,404 @@ greek_advertisers:
   seed-oasa: [ΟΑΣΑ, Οργανισμός Αστικών Συγκοινωνιών Αθηνών]
   seed-epsilon-net: [Epsilon Net, Epsilon Net A.E., Όμιλος Epsilon Net]
 
-# Public careers links checked 2026-12-14. These are review notes only.
+# Public careers links reviewed through 2026-12-22. These are review notes only.
 # Never use them to grant access, suppress a new advertiser lead or enable a collector.
 reviewed_links:
+  # Carry prior individual access reviews into new installations.
+  seed-amrop-hellas:
+    url: https://www.amrop.com/global-reach/global-offices/athens
+    manual: true
+    reason: >-
+      The Athens office handles candidate enquiries directly. The reviewed office page yielded no
+      public client board.
+  seed-searchlight-partners:
+    url: https://searchlight.gr/
+    manual: true
+    reason: >-
+      Use the Athens member manually. Automated access requires permission under
+      https://searchlight.gr/terms-and-conditions/
+  seed-stanton-chase-athens:
+    url: https://www.stantonchase.com/office/executive-search-firm-in-athens-greece
+    manual: true
+    reason: >-
+      The office's careers link concerns recruitment into the search firm. Review client assignments
+      separately.
+  seed-boyden:
+    url: https://www.boyden.com/
+    manual: true
+    reason: >-
+      Use the office directory for individual review. Aggregation is restricted under
+      https://www.boyden.com/terms-and-conditions/
+  seed-expectra:
+    url: https://www.randstadprofessional.fr/
+    manual: true
+    reason: >-
+      Expectra now operates as Randstad Professional France. Check regional vacancies manually under
+      https://www.randstadprofessional.fr/mentions-legales/
+  seed-iac:
+    url: https://www.iac-recruit.com/
+    manual: true
+    reason: >-
+      The candidate route leads to LinkedIn. Use manual review or authorised alerts.
+  seed-insight-global:
+    url: https://insightglobal.com/
+    manual: true
+    reason: >-
+      Review individual roles manually. Automated monitoring is restricted under
+      https://insightglobal.com/terms-of-use/
+  seed-irc:
+    url: https://kestria.com/irc-is-now-kestria/
+    retired_alias_of: seed-kestria
+    reason: >-
+      IRC is a former brand of Kestria. Use the Kestria candidate route.
+  seed-jd-ross-energy:
+    url: https://www.jdrossenergy.com/
+    manual: true
+    reason: >-
+      Use the public site manually. Automated extraction is restricted under
+      https://www.jdrossenergy.com/terms-of-use
+  seed-jobot:
+    url: https://jobot.com/
+    manual: true
+    reason: >-
+      The published terms restrict automated searching and aggregation without consent. See
+      https://jobot.com/terms-and-conditions
+  seed-kestria:
+    url: https://kestria.com/contact-candidate/
+    manual: true
+    reason: >-
+      The candidate contact page involves individual CV submission and consent.
+  seed-mercuri-urval:
+    url: https://mercuriurval.com/global/our-opportunities/
+    manual: true
+    reason: >-
+      Keep to manual review under https://www.mercuriurval.com/global/about-us/terms-of-use/
+  seed-michael-page:
+    url: https://www.michaelpage.com/job-search
+    manual: true
+    reason: >-
+      Use personal viewing under https://www.michaelpage.com/terms-and-conditions
+  seed-n2growth:
+    url: https://www.n2growth.com/
+    manual: true
+    reason: >-
+      No permission for ongoing monitoring of the firm's executive search listings was established.
+  seed-orion:
+    url: https://www.orionjobs.com/job-search/
+    manual: true
+    reason: >-
+      Use the official search manually. Site access is restricted under
+      https://www.orionjobs.com/terms-and-conditions/
+  seed-riviera-partners:
+    url: https://www.rivierapartners.com/
+    manual: true
+    reason: >-
+      Use manual review under https://www.rivierapartners.com/terms-of-service/
+  # Recruiter reviews, 2026-12-21. These links carry no collection permission.
+  seed-careerstream-maritime:
+    url: https://gr.linkedin.com/company/careerstream-maritime-recruitment-experts
+    manual: true
+    reason: >-
+      The old domain now advertises unrelated content. Use the maritime firm's profile manually or
+      import an authorised alert. Do not fetch LinkedIn.
+  seed-aims-international:
+    url: https://www.aimsinternational.com/company/aims-greece
+    manual: true
+    reason: >-
+      The Athens office page identifies the local team. The previous automated homepage check
+      returned HTTP 403. Use the office page manually.
+  seed-iic-partners:
+    url: https://iicpartners.com/global-offices/offices/athens/searchlight-partners
+    manual: true
+    reason: >-
+      The network lists Searchlight Partners in Athens. Its local site requires permission for
+      automated access. Review the member profile manually.
+  seed-pedersen-partners:
+    url: https://www.pedersenandpartners.com/regions/world
+    manual: true
+    reason: >-
+      Athens is listed in the office directory. This is a local executive search contact route
+      without a confirmed public assignment feed.
+  seed-alexander-hughes:
+    url: https://www.alexanderhughes.com/
+    manual: true
+    reason: >-
+      The executive search site identifies the firm. Its Join us page concerns the search firm
+      itself. Use the practice directory for client enquiries.
+  seed-altopartners:
+    url: https://altopartners.com/contact
+    manual: true
+    reason: >-
+      The network directs visitors to partner offices. Treat the contact directory as a manual lead.
+  seed-daversa:
+    url: https://daversa.com/team
+    manual: true
+    reason: >-
+      Use the current search team directory. The old domain failed discovery and the team page does
+      not establish a client vacancy feed.
+  seed-dhr-global:
+    url: https://www.dhrglobal.com/candidates/
+    manual: true
+    reason: >-
+      Use the candidate page manually. Access to the site's robots policy failed on the earlier
+      discovery check.
+  seed-ema-partners:
+    url: https://www.ema-partners.com/executive-search
+    manual: true
+    reason: >-
+      The executive search practice page describes services. No syndication route was verified for
+      client mandates.
+  seed-eton-bridge:
+    url: https://etonbridgepartners.com/contact-us/
+    manual: true
+    reason: >-
+      Use the firm's contact and candidate resources manually. Candidate advice is separate from
+      advertised roles.
+  seed-fesa:
+    url: https://fesagroup.com/contato/
+    manual: true
+    reason: >-
+      The FESA contact page offers a candidate channel. Use it manually until a client listing feed
+      is confirmed.
+  seed-fraser-dove:
+    url: https://fraserdove.com/contact-fraser-dove/
+    manual: true
+    reason: >-
+      The life sciences practice has a contact route. Its own recruitment careers page does not
+      establish coverage of client searches.
+  seed-hays:
+    url: https://www.hays.com/en-US/job-search
+    manual: true
+    reason: >-
+      The US job search path disallowed automated access in the robots check. Use its regional search
+      manually.
+  seed-hays-executive:
+    url: https://www.hays.co.uk/recruitment-services/executive-search
+    manual: true
+    reason: >-
+      Use the executive practice page manually. The UK site restricts automated extraction under
+      https://www.hays.co.uk/legal/terms-of-use
+  seed-heidrick-struggles:
+    url: https://www.heidrick.com/en/contact-us
+    manual: true
+    reason: >-
+      Use the executive search contact route. The firm's Workday board covers internal hiring.
+  seed-horton-international:
+    url: https://hortoninternational.com/contact/candidates/
+    manual: true
+    reason: >-
+      The candidate route offers CV intake. It requires a personal decision and does not establish a
+      public vacancy feed.
+  seed-hudson:
+    url: https://au.hudson.com/jobs/
+    manual: true
+    reason: >-
+      The historic Hudson address routed to Hudson Australia. Treat this as a regional lead only. The
+      original seed does not distinguish the Australian and Benelux businesses.
+  seed-kelly-services:
+    url: https://www.mykelly.com/candidate-portal/jobs
+    manual: true
+    reason: >-
+      The candidate portal's robots check was inaccessible. Use the public search manually and keep
+      internal Kelly vacancies separate.
+  seed-mackenzie-jones:
+    url: https://www.mackenziejones.co.uk/candidates/profile/
+    manual: true
+    reason: >-
+      Personal candidate registration is separate from a public FMCG assignment index. Use the
+      registration page manually.
+  seed-manpower-talent-solutions:
+    url: https://www.manpowergroup.com/what-we-do/talent-solutions
+    manual: true
+    reason: >-
+      This service overview does not establish which mandates appear on the existing ManpowerGroup
+      Greece board. Review separately.
+  seed-mnr:
+    url: https://www.mnrltd.com/
+    manual: true
+    reason: >-
+      Merchant Navy Resources is a maritime identity lead. The former UK domain redirected to a
+      domain seller. Confirm the operator and shore-based vacancy service before approving access.
+  seed-oceanic-resources-international:
+    url: https://www.oceanicresources.com/
+    manual: true
+    reason: >-
+      Use the freight recruitment firm's candidate services manually. The reviewed career coaching
+      link describes a service.
+  seed-persol:
+    url: https://www.persol-group.co.jp/en/corporate/group/
+    manual: true
+    reason: >-
+      Select a recruiting company from the group directory. Regional subsidiaries have distinct
+      vacancy and access policies.
+  seed-rgf:
+    url: https://www.rgf-hragent.asia/en/jobseeker
+    manual: true
+    reason: >-
+      Use the Asian recruitment service manually. The earlier RGF Connect website represents a
+      different programme.
+  seed-robert-walters:
+    url: https://www.robertwalters.us/jobs.html
+    manual: true
+    reason: >-
+      The US vacancy page returned HTTP 403. Use the regional job search manually.
+  seed-scede:
+    url: https://scede.io/
+    manual: true
+    reason: >-
+      Embedded recruiting teams support client hiring. Use each client's separately approved vacancy
+      board when identified.
+  seed-signium:
+    url: https://www.signium.com/
+    manual: true
+    reason: >-
+      Review the search network's offices and consultants manually. No public client listing feed has
+      been verified.
+  seed-spencer-stuart:
+    url: https://www.spencerstuart.com/connect
+    manual: true
+    reason: >-
+      The candidate connection service is for personal registration. Do not automate profile
+      submissions.
+  seed-talent-merge:
+    url: https://talent-merge.com/contact-us/
+    manual: true
+    reason: >-
+      Use the Singapore maritime recruitment contact page manually. A public shore assignment feed
+      remains unconfirmed.
+  seed-transearch:
+    url: https://transearch.com/contact/submit-resume
+    manual: true
+    reason: >-
+      This candidate service accepts a résumé. It is separate from public advertisements and requires
+      personal action.
+  seed-true-search:
+    url: https://trueplatform.com/contact/candidate-form/
+    manual: true
+    reason: >-
+      The candidate form is for individual use. The previous search practice homepage check returned
+      HTTP 403.
+  seed-zrg:
+    url: https://www.zrgpartners.com/jobboard
+    manual: true
+    reason: >-
+      Use the assignment board manually. ZRG requires advance consent for robot access under
+      https://www.zrgpartners.com/terms-of-use
+  # Public job searches that still need a separately authorised collection method.
+  seed-actalent:
+    url: https://careers.actalentservices.com/gb/en
+    reviewed_on: "2026-12-22"
+    permission_required: true
+    evidence: https://www.actalentservices.com/en-gb/terms-and-conditions
+    reason: >-
+      The UK careers portal is a regional search. No approved client feed or coverage of Greek
+      workplaces was established. Confirm access with the regional publisher.
+  seed-aerotek:
+    url: https://jobs.aerotek.com/us/en
+    reviewed_on: "2026-12-22"
+    manual: true
+    alert_url: https://jobs.aerotek.com/us/en
+    reason: >-
+      The US search offers email alerts. Use the site manually. A US search or alert does not
+      establish coverage in Greece.
+  seed-dis-ag:
+    url: https://jobs.de.dis-ag.com/
+    reviewed_on: "2026-12-22"
+    manual: true
+    evidence: https://www.dis-ag.com/de-de/nutzungsbedingungen
+    reason: >-
+      The German search lists locations and a further results link. The reviewed public terms did
+      not establish a permitted way to collect every page. Use its regional job agent manually.
+  seed-dsj-global:
+    url: https://www.dsjglobal.com/en-fr/jobs/lt-europe
+    reviewed_on: "2026-12-22"
+    manual: true
+    reason: >-
+      Earlier discovery was rate limited. Use the European search manually and confirm Greek work
+      locations in individual ads.
+  seed-experis:
+    url: https://www.experis.com/Search
+    reviewed_on: "2026-12-22"
+    manual: true
+    evidence: https://www.experis.com/en/terms-conditions
+    reason: >-
+      Experis provides an individual candidate search with personal use conditions. Its listings
+      cannot be inferred from ManpowerGroup Greece. Use the search or an authorised email alert.
+  seed-freight-personnel:
+    url: https://www.freightpersonnel.co.uk/jobsearch.php
+    reviewed_on: "2026-12-22"
+    manual: true
+    alert_url: https://www.freightpersonnel.co.uk/registration.php
+    reason: >-
+      The job alert service asks candidates to register. Check the UK search manually or import a
+      received alert. No account is created by ECIA.
+  seed-hapeko:
+    url: https://www.hapeko.de/bewerbende/stellenangebote
+    reviewed_on: "2026-12-22"
+    permission_required: true
+    reason: >-
+      The German search has individual assignment links. A complete feed with explicit workplace
+      locations and permission to collect its details is still required.
+  seed-hunter-philips:
+    url: https://www.hunterphilips.com/job/
+    reviewed_on: "2026-12-22"
+    manual: true
+    reason: >-
+      The archive has pagination controls. Its public HTML did not expose a complete list of linked
+      jobs and locations. Use the interactive search.
+  seed-jac-recruitment:
+    url: https://www.jac-recruitment.jp/search/
+    reviewed_on: "2026-12-22"
+    manual: true
+    evidence: https://www.jac-recruitment.jp/terms/
+    reason: >-
+      The Japanese service limits reuse of supplied information. No separately authorised Greek
+      vacancy feed was identified. Check the regional board manually.
+  seed-lhh:
+    url: https://www.lhh.com/en-us/search-jobs
+    reviewed_on: "2026-12-22"
+    manual: true
+    evidence: https://www.lhh.com/en-us/terms-of-use
+    reason: >-
+      The US page showed candidate registration and navigation without a complete public list. Use
+      the appropriate regional search manually.
+  seed-madison-pearl:
+    url: https://ie.linkedin.com/company/madison-pearl
+    reviewed_on: "2026-12-22"
+    manual: true
+    reason: >-
+      The former website's advertised feed contained unrelated gambling articles. Use the company
+      profile for manual review only. Automated LinkedIn access is disabled.
+  seed-nigel-wright:
+    url: https://www.nigelwright.com/nl/vacancies
+    reviewed_on: "2026-12-22"
+    manual: true
+    alert_url: https://www.nigelwright.com/uk/job-alerts
+    reason: >-
+      The global homepage returned HTTP 403. The recorded board covers the Netherlands. The optional
+      UK alert service covers a different market.
+  seed-odgers:
+    url: https://www.odgers.com/en-gb/opportunities/
+    manual: true
+    reason: >-
+      Review UK opportunities manually. Odgers limits reuse and copying across its regional sites.
+      https://www.odgers.com/en-us/legal-notices/terms-conditions/
+  seed-robert-half:
+    url: https://www.roberthalf.com/us/en/find-jobs
+    reviewed_on: "2026-12-22"
+    manual: true
+    evidence: https://www.roberthalf.com/us/en/terms
+    alert_url: https://www.roberthalf.com/us/en/find-jobs/job-alerts
+    reason: >-
+      The US terms prohibit automated retrieval and systematic storage. Use the regional job alert
+      service or check individual listings manually.
+  seed-spencer-ogden:
+    url: https://www.spencer-ogden.com/candidates/jobs
+    reviewed_on: "2026-12-22"
+    manual: true
+    reason: >-
+      The public search HTML contained keyword controls without a complete set of vacancy links. Use
+      the interactive search for energy assignments.
   # Official Athens consulting routes with a separate access decision.
   seed-mckinsey:
     url: https://www.mckinsey.com/careers/search-jobs?cities=Athens
@@ -174,136 +569,173 @@ reviewed_links:
   # First-party recruiter indexes for operator review.
   seed-acre:
     url: https://www.acresearch.com/jobs
+    reviewed_on: "2026-12-22"
+    permission_required: true
+    evidence: https://www.acresearch.com/legal/terms-conditions
     reason: >-
-      Acre publishes a sustainability recruitment job board. Review feed access and posting location
-      evidence.
+      The reviewed page showed a search fallback without a verifiable total. The linked business
+      terms do not establish permission for a complete recruitment feed.
   seed-allen-york:
     url: https://www.allen-york.com/jobs
+    reviewed_on: "2026-12-22"
+    manual: true
+    alert_url: https://www.allen-york.com/candidates
     reason: >-
-      Allen & York publishes an environmental and sustainability vacancy search. Review permitted
-      feed access and work locations.
+      The candidate service offers job alerts. Use the public search or import an authorised alert.
+      Automated client vacancy access was not established.
   seed-atlas-professionals:
     url: https://atlasnextwave.com/jobs/
+    manual: true
     reason: >-
-      Atlas NextWave publishes jobs under its current brand. Confirm feed access and location
-      evidence for shore-based roles.
+      Atlas NextWave restricts reproduction and adaptation of its material. Use the job search
+      manually under https://atlasnextwave.com/disclaimer/
   seed-berwick-partners:
     url: https://berwickpartners.co.uk/opportunities/
+    reviewed_on: "2026-12-22"
+    manual: true
     reason: >-
-      Berwick Partners publishes its own opportunities page as an Odgers division. Review this route
-      before treating it as shared or enabling collection.
+      The robots policy check returned HTTP 202. Review opportunities manually. Access to an Odgers
+      group site cannot authorise this separate board.
   seed-brunel:
     url: https://www.brunel.net/en/jobs
+    reviewed_on: "2026-12-22"
+    manual: true
+    evidence: https://www.brunel.net/en/disclaimer
+    alert_url: https://www.brunel.net/en/jobs
     reason: >-
-      Brunel publishes a client vacancy search. Confirm an approved collection method for its
-      European postings.
+      Brunel offers filtered email alerts and an interactive search. Use the Greece filter when
+      available. The initial result page cannot establish complete coverage.
   seed-earthstream:
     url: https://www.earthstreamglobal.com/jobs
+    reviewed_on: "2026-12-22"
+    manual: true
     reason: >-
-      EarthStream publishes an energy vacancy search. Confirm a permitted feed and explicit posting
-      locations.
+      The energy search returned navigation without job links. The previously checked regional route
+      returned HTTP 404. Use the interactive search.
   seed-ersg:
     url: https://www.ersg-global.com/job-seekers/jobs/
+    reviewed_on: "2026-12-22"
+    manual: true
+    evidence: https://www.ersg-global.com/terms-of-use/
     reason: >-
-      ERSG publishes a renewable energy job board. Review the board's access terms and any public
-      feed separately.
+      The initial results page displayed a filter-dependent empty state without a verifiable listing
+      count. Use the renewable energy search manually.
   seed-halian:
     url: https://www.halian.com/jobs
+    reviewed_on: "2026-12-22"
+    permission_required: true
+    evidence: https://www.halian.com/privacy/terms-of-use
     reason: >-
-      Halian publishes a global vacancy search. Confirm the region and permissions for its distinct
-      publisher route.
-  seed-harnham:
-    url: https://www.harnham.com/job-search/
-    reason: >-
-      Harnham publishes a data recruitment vacancy search. Confirm an approved data feed for its
-      European listings.
+      The website limits reproduction of its material. Obtain a permitted regional vacancy feed
+      before collecting Halian assignments.
   seed-korn-ferry:
     url: https://interimjobs.kornferry.com/jobs/search
+    reviewed_on: "2026-12-22"
+    manual: true
     reason: >-
-      Korn Ferry's interim assignment search is separately hosted. Confirm permissions and
-      geographic scope for that exact board.
+      The interim board terms check returned HTTP 500. Check client assignments manually. The
+      corporate careers site covers a different audience.
   seed-kuiper:
     url: https://kuiper-group.com/jobs/
+    reviewed_on: "2026-12-22"
+    manual: true
+    evidence: https://kuiper-group.com/feed/
     reason: >-
-      Kuiper Group publishes a job search. Confirm a permitted vacancy feed and location evidence
-      for shore-based roles.
+      The search page links to a news feed. All ten checked entries were company updates. Use the
+      jobs page manually and verify the actual shore location.
   seed-la-fosse:
     url: https://www.lafosse.com/jobs/
+    manual: true
     reason: >-
-      The publisher advertises an RSS option on its job search interface. The live discovery request
-      returned HTTP 403 before the client-vacancy feed URL could be verified.
+      The public search returned HTTP 403 during discovery. The separate Workable account shows
+      internal roles and does not establish client vacancy coverage. Use the job search manually.
   seed-mint-selection:
     url: https://www.mintselection.com/jobs/search
+    manual: true
     reason: >-
-      Mint Selection publishes an energy transition vacancy search. Confirm a permitted feed and
-      work locations.
+      The published next page was disallowed by robots.txt during validation. Use the search
+      manually. The first 20 listings alone cannot establish complete coverage.
   seed-morgan-mckinley:
     url: https://www.morganmckinley.com/jobs
+    manual: true
     reason: >-
-      Morgan McKinley publishes a worldwide vacancy search. Its website terms describe limited
-      personal use. Verify any separate feed permission before collection.
+      The global search has limited personal use terms and no confirmed separate feed permission.
+      Review individual results under https://www.morganmckinley.com/legal/terms-use
   seed-navis-consulting:
     url: https://navis-consulting.com/jobs
+    reviewed_on: "2026-12-22"
+    manual: true
+    evidence: https://navis-consulting.com/feed
     reason: >-
-      Navis Consulting publishes a maritime job-search page alongside an internal careers page.
-      Confirm the exact client-vacancy feed and its access terms.
+      The published RSS channel contained ten blog posts. The client board has a Greece filter and
+      an interactive Load More control. Use the filter manually for shore roles.
   seed-oj-crew:
     url: https://ojcrew.com/all-vacancies/
+    reviewed_on: "2026-12-22"
+    manual: true
+    alert_url: https://ojcrew.com/newsletter/
     reason: >-
-      OJ Crew publishes a vacancy page. Confirm permitted access and the distinction between
-      sea-going and shore-based assignments.
+      The board covers seagoing contracts and uses voyage location filters. Confirm a Greek shore
+      workplace separately. Its newsletter requires individual opt-in.
   seed-piper-maddox:
     url: https://www.pipermaddox.com/jobs/
+    reviewed_on: "2026-12-22"
+    manual: true
     reason: >-
-      Piper Maddox publishes a clean-energy client vacancy search. Review a permissioned syndication
-      route with explicit locations.
+      The public page contained a loading placeholder without complete job links. Use the clean
+      energy search manually.
   seed-russell-reynolds:
     url: https://www.russellreynolds.com/en/about/careers/careers-with-our-clients
+    reviewed_on: "2026-12-22"
+    permission_required: true
     reason: >-
-      The firm publishes a client-careers page. Confirm the specific listing destinations and access
-      terms before collection.
+      The client search uses pagination without an advertised job feed. Confirm permitted access to
+      the individual client boards separately from internal hiring.
   seed-samuel-knight:
     url: https://www.samuel-knight.com/job-search
+    reviewed_on: "2026-12-22"
+    manual: true
     reason: >-
-      Samuel Knight publishes a candidate job search. Business terms for clients do not establish
-      vacancy collection permission.
+      The search displayed a loading placeholder and page controls. Use the interactive search.
+      Client business terms do not establish feed permission.
   seed-taylor-hopkinson:
     url: https://www.taylorhopkinson.com/candidates/renewable-energy-jobs/
+    reviewed_on: "2026-12-22"
+    manual: true
+    evidence: https://www.taylorhopkinson.com/legal-and-compliance/
     reason: >-
-      Taylor Hopkinson publishes a renewables vacancy search under its own brand. Review it
-      separately from parent company Brunel.
+      The advertised RSS route returned HTTP 403. Use the renewable energy client board manually.
+      Access to Brunel cannot authorise this separate site.
   seed-vhr:
     url: https://www.v-hr.com/jobs/
+    reviewed_on: "2026-12-22"
+    manual: true
     reason: >-
-      VHR publishes a technical recruitment board. Confirm a permitted publisher feed or supplied
-      integration credentials.
-  seed-white-recruitment-logistics:
-    url: https://whiterecruitment.com/jobs/
-    reason: >-
-      White Recruitment publishes a group vacancy search. Verify the WR Logistics scope before using
-      any feed.
-  seed-wts:
-    url: https://www.wtsenergy.com/jobs/
-    reason: >-
-      WTS Energy publishes a jobs index. Review source-specific permissions and work locations.
+      The technical recruitment search showed keyword controls without vacancy links in the public
+      HTML. Use the interactive board until a documented integration is available.
   seed-marine-resources:
     url: https://www.marineresources.co.uk/jobs
+    manual: true
     reason: >-
-      The publisher lists client vacancies directly. The third-party RSS candidate returned a
-      browser verification page. Review access to an exact first-party feed.
+      Robots policy disallowed pagination during validation. A third-party RSS lead returned a
+      browser verification page. Use the original maritime search manually.
   seed-matchtech:
     url: https://www.matchtech.com/job-search/
+    manual: true
     reason: >-
-      The publisher lists client vacancies directly. The third-party RSS candidate returned a
-      browser verification page. Review access to an exact first-party feed.
+      Site terms restrict copying and reformatting, and the separate syndication lead returned a
+      verification page. Use personal viewing under https://www.matchtech.com/terms-and-conditions/
   seed-progressive-recruitment:
     url: https://www.progressiverecruitment.com/en-gb/find-a-job/
+    reviewed_on: "2026-12-22"
+    manual: true
     reason: >-
-      The publisher lists candidate roles on its regional site. Verify Greece scope and a
-      permitted first-party feed. The previous indexed route returned a browser verification page.
+      The regional route presented a browser verification page. Use the official search manually. No
+      authorised alternative feed was established.
   # International careers links checked 2026-12-14.
   seed-akkodis:
     url: https://www.akkodis.com/en-us/careers
+    manual: true
     reason: The global search lists country boards without a Greek market. The reviewed country job search page displayed no vacancy cards.
   seed-ameresco:
     url: https://www.ameresco.com/energy-careers-ameresco
@@ -316,6 +748,7 @@ reviewed_links:
     reason: The employer links to the jobs archive, which returned HTTP 403. The careers homepage contains only selected roles.
   seed-direct-search-global:
     url: https://directsearch.global/careers
+    manual: true
     reason: The public search displayed a loading message without vacancy cards or a verifiable total.
   seed-egon-zehnder:
     url: http://career.egonzehnder.com/
@@ -356,6 +789,7 @@ reviewed_links:
     reason: The NCIA site returned HTTP 403. The NATO index only provided a general agency careers link.
   seed-nes-fircroft:
     url: https://www.nesfircroft.com/job-search?ind=true&page=1
+    manual: true
     reason: The job search page showed no parseable job rows or confirmed result count for Greece.
   seed-pacific-international:
     url: https://us.pacific-international.com/who-we-are/careers
@@ -363,6 +797,7 @@ reviewed_links:
     reason: The internal careers and candidate opportunities pages invite CV submissions. No public role list was confirmed.
   seed-petroplan:
     url: https://petroplan.com/careers
+    manual: true
     reason: The Petroplan robots policy check returned HTTP 403.
   seed-speedcast:
     url: https://www.speedcast.com/careers
@@ -413,6 +848,20 @@ reviewed_links:
     reason: The official board could not be checked because its robots policy was unavailable.
 
 shared_routes:
+  seed-antal-maritime:
+    shared_source_id: seed-antal-international-athens
+    evidence_url: https://www.antal.com/recruitment/greece-athens-m
+  seed-isg-international:
+    shared_source_id: seed-isg-greece
+    evidence_url: https://www.isg.com/en/office/greece/
+  seed-randstad-executive-search:
+    shared_source_id: randstad-greece-jobs
+    evidence_url: https://www.randstad.gr/en/employer/our-solutions/executive-search/
+  # Shipping is an ICAP Executive Search practice. Only attributed ads on its
+  # reviewed Jobfind account are covered, never the entire ICAP group.
+  seed-icap-shipping:
+    shared_source_id: seed-icap-executive-search
+    evidence_url: https://icapcareer.com/functional-expertise/shipping/
   # Faststream's Greece collection uses the group's public job board.
   seed-faststream-asia:
     shared_source_id: seed-faststream
@@ -453,6 +902,75 @@ shared_routes:
 
 # Individually reviewed jobs boards that still require successful live validation.
 approved_boards:
+  # Advertised on the jobs archive as an RSS alternate, reviewed 2026-12-22.
+  seed-mrg-global:
+    board_url: https://jobs.mrgglobal.com/jobs/feed/
+    evidence_url: https://jobs.mrgglobal.com/jobs/
+    rss_title: Jobs Archive - Search Opportunities
+    rss_channel: https://jobs.mrgglobal.com/jobs/
+    listing_path: '/jobs/[a-zA-Z0-9-]+-[0-9]+/'
+    scope: Latest MRG Global assignments only. A location must be stated in the posting to qualify.
+  # Published Workable accounts. Check the returned publisher before activation.
+  seed-lmw:
+    board_url: https://apply.workable.com/lmw/
+    evidence_url: https://apply.workable.com/lmw/
+    widget_name: LMW
+  seed-speakit:
+    board_url: https://apply.workable.com/speakitjobs/
+    evidence_url: https://apply.workable.com/speakitjobs/
+    widget_name: speakit
+  seed-hatzi-filax-group:
+    board_url: https://apply.workable.com/hatzi-filax/
+    evidence_url: https://apply.workable.com/hatzi-filax/
+    widget_name: Hatzi Filax Group
+  seed-cross-border-talents:
+    board_url: https://apply.workable.com/crossbordertalents/
+    evidence_url: https://apply.workable.com/crossbordertalents/
+    widget_name: Cross Border Talents
+  seed-next-job-abroad:
+    board_url: https://apply.workable.com/next-job-abroad/
+    evidence_url: https://apply.workable.com/next-job-abroad/
+    widget_name: Next Job Abroad
+  # Single, rolling publisher feeds. WP Job Manager syndicates typed listings
+  # https://wpjobmanager.com/document/advanced-usage/rss-feed-for-jobs/
+  seed-flagship-management:
+    board_url: https://flagshipmgt.com/?feed=job_feed
+    evidence_url: https://flagshipmgt.com/jobs/
+    rss_title: Flagship Management
+    listing_path: /job/.+
+    scope: Latest maritime assignments in Flagship Management's public RSS feed.
+  seed-harnham:
+    board_url: https://www.harnham.com/?feed=job_feed
+    evidence_url: https://www.harnham.com/job-search/
+    rss_title: Harnham
+    listing_path: /job/.+
+    scope: Latest data and analytics vacancies in Harnham's public RSS feed.
+  seed-storm2:
+    board_url: https://storm2.com/?feed=job_feed
+    evidence_url: https://storm2.com/jobs/
+    rss_title: Storm2
+    listing_path: /jobs/.+
+    scope: Latest fintech assignments in Storm2's public RSS feed.
+  seed-wts:
+    board_url: https://www.wtsenergy.com/?feed=job_feed
+    evidence_url: https://www.wtsenergy.com/jobs/
+    rss_title: WTS Energy
+    employer: WTS Energy
+    listing_path: /job/.+
+    scope: Latest assignments in the WTS Energy public RSS feed.
+  seed-white-recruitment-logistics:
+    board_url: https://whiterecruitment.com/?feed=job_feed
+    evidence_url: https://whiterecruitment.com/divisions/logistics/
+    rss_title: Jobs – White Recruitment
+    employer: White Recruitment
+    listing_path: /job/.+
+    scope: Latest group RSS listings across divisions, including WR Logistics. Individual divisions are unconfirmed.
+  seed-ferchau:
+    board_url: https://touch.ferchau.com/de/de/rss/angebote
+    evidence_url: https://www.ferchau.com/de/de
+    rss_title: FERCHAU Job- und Projektangebote
+    listing_path: /[a-z]{2}/[a-z]{2}/(job|projekt)/[0-9]+/.+
+    scope: FERCHAU's rolling RSS job and project index. Unspecified work locations remain unconfirmed.
   seed-icap-executive-search:
     jobfind_company: ICAP OUTSOURCING SOLUTIONS
     advertisers: [ICAP EXECUTIVE SEARCH, ICAP EXECUTIVE SEARCH & SELECTION]

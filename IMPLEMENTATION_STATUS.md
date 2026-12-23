@@ -1,5 +1,83 @@
 # ECIA implementation status
 
+## LinkedIn alerts on 23 December 2026
+
+Opportunities includes nine manual Greece searches and a local importer for LinkedIn job alerts. Synthetic tests exercise English and Greek cards, location and role filtering, duplicate IDs, unsafe URLs and comparison with independently verified postings. The website integration remains disabled. No live LinkedIn vacancies or mailbox connections were used to validate the importer.
+
+## CV and vacancy review on 23 December 2026
+
+The five non-pay factors now share 100 points in their original proportions. Rescoring 6,468 Greece-based records left the eligibility gates and profile relevance decisions unchanged. Scores and recommendations ignore both missing and published pay.
+
+All 33 active weekly roles had a local CV comparison and a separate advisory review. The comparison found 24 with work skills in common, three with related work, one with independent project evidence only and five with no matching skill phrases. These labels do not establish years of experience or credentials. Twenty-one of the listings were directly verified. The 174 proposed advertiser accounts remained pending.
+
+## Wider role search on 23 December 2026
+
+At 00:16 Athens time, the seven-day shortlist contained 24 core and nine additional related roles. Seven of the nine had direct verification and two were recruiter-listed. Of the 33 total, 21 had direct verification. Two of the added roles scored in the Exploratory band and seven below it. The 72-hour view contained 20 matches, ten directly verified. Six postings had aged out between the previous snapshot and this comparison.
+
+The expanded rules retained existing matches, numeric scores, score bands and eligibility gates across 6,468 rescored Greece-based records. The salary target stayed unchanged. Thirty weekly matches had unconfirmed pay and three published base pay ceilings below target. The app preserves both groups for review.
+
+Four additional roles had no publication date. Separate live checks confirmed the Franman and Olympic Brewery SmartCV titles and the matching employer and vacancy IDs on their English and Greek action links. The DICE Maritime Technical Director page confirmed its title only. These listings remain outside dated totals. The 174 proposed advertiser accounts remained pending. Search 163 retried the one due publisher, TITAN Greece, and recorded a hostname resolution failure.
+
+## Publisher coverage and opportunity levels on 22 December 2026
+
+At 14:51 UTC, 342 of 345 enabled publishers had completed at least one collection during the Athens reporting day (99.1%). The latest live outcomes put 342 of 1,043 registered publishers in operation (32.8%), including 17 indexed routes. The Greek market accounted for 199 operational publishers out of 267. The initial goal of 500 requires 158 additional operational publishers. Six of the nine issues in full search 154 recovered in subsequent runs. Bosch prohibited access, TITAN failed hostname resolution and iSea's career page returned only a heading.
+
+The 698 entries outside automatic search comprise 443 websites awaiting review, 113 manual or alert sources, 96 websites to identify, 23 discovery checks without an approved feed, 19 feeds for review and four individual exceptions. A separate local review list covers 129 Jobfind and 45 CareerNet advertiser accounts. All 174 remain pending, with no advertiser-specific validation or activation.
+
+The new scoring bands start at 80, 65 and 50. Rescoring 6,468 Greece-based records left all stored eligibility and qualification gates unchanged. Twelve due verification checks confirmed three additional direct listings. The seven-day view grew from 21 to 30 matches, with 20 directly verified. Two were Strong, 14 were Exploratory and 14 were below 50. None reached Priority. Twenty-seven lacked confirmed annual base pay. The 72-hour view contained 13 matches, five directly verified. A separate view contained 48 undated matches. These are rolling counts.
+
+## Vacancy detection and decision support on 22 December 2026
+
+Before this review there were 16 seven-day matches with 13 directly verified. After targeted collections, rescoring and direct checks at 13:59 UTC, the same rolling view held 21 matches with 17 directly verified. The three-day view held five matches, three directly verified. A separate 43 undated matches had current listing evidence. These counts change as the windows advance.
+
+| Live check | Outcome |
+|---|---|
+| 157, Outer Space Jobs | Read 20 cards, skipped a general application and checked 19 details. Seventeen were in scope and already known. |
+| 157–158, Ergazomenos | Matched both job URL formats. The retry excluded an explicitly closed listing and returned 69 in-scope records. |
+| 159, Plastika Kritis | Read all four position panels. None passed the existing workplace test. |
+| 157 and 160, Infinite Orbits | Used the title link without the badge, then matched six Greek positions to the publisher’s structured descriptions. Three shortlisted positions passed direct verification. |
+| 161–162, METLEN | The Greek detail template used a two-digit year. After the parser correction, all 153 details were readable, 70 were in scope and one new record was added. |
+
+Across all searches that day, 349 of 352 configured sources completed successfully by 14:13 UTC. TITAN failed hostname resolution on retry. Bosch disallowed the requested path. iSea displayed neither a current ad nor an explicit empty notice. The three remain unresolved.
+
+CareerNet verification recognises the Greek external application action only when the ad number agrees across the listing, detail page and local action. The checks never follow that action. ECIA continues to distinguish directly verified roles, current listings and indexed leads.
+
+The local rescore covered 6,467 Greece-based records without changing geography or eligibility gates. Equivalent fleet management titles now receive the same seniority treatment, while job-specific evidence can still change their scores. The shortlist and report use deterministic recommendations. The user guide describes the criteria under [Reading a match](docs/USER_GUIDE.md#reading-a-match).
+
+## International review, matching and navigation on 22 December 2026
+
+The follow-up review covered all 32 international or untagged boards previously awaiting review. Search 156 validated and collected the [MRG Global jobs feed](https://jobs.mrgglobal.com/jobs/feed/) on its published host. It returned ten dated postings with no confirmed Greek workplace. The live result applies to that rolling feed only.
+
+Twenty-six boards now have documented manual routes. Navis Consulting and Kuiper Group advertised news feeds. Taylor Hopkinson returned HTTP 403 on its RSS link. Brunel offers filtered alerts. OJ Crew provides an [opt-in newsletter](https://ojcrew.com/newsletter/). The [Robert Half terms](https://www.roberthalf.com/us/en/terms) restrict automated retrieval. ECIA created no accounts or subscriptions.
+
+| Market | Operational | Shared | Manual | Needs permission | Total |
+|---|---:|---:|---:|---:|---:|
+| Greece | 28 | 4 | 7 | 0 | 39 |
+| International or untagged | 29 | 4 | 80 | 5 | 118 |
+| Total | 57 | 8 | 87 | 5 | 157 |
+
+Acre, Actalent, Halian, HAPEKO and Russell Reynolds still need approved methods. Their discovery links remain available. The local exports are `data/exports/international-review-2026-12-22.csv` and `data/exports/recruiter-directory-2026-12-22.csv`.
+
+The dashboard has five main sections. **Opportunities → Vacancy evidence** explains provisional scores with saved component weights. The local rescore processed 6,461 Greece-based vacancies. Scores changed for 117 records. All geographic classifications and eligibility gates were unchanged. The priority threshold remains 85.
+
+## Recruiter directory and live collections on 22 December 2026
+
+The local directory contains 157 entries after excluding the historical alias. Each has a recorded page. Market labels describe the source. Vacancy eligibility still depends on the advertised work location.
+
+| Market | Operational | Shared | Manual | Awaiting review | Total |
+|---|---:|---:|---:|---:|---:|
+| Greece | 28 | 4 | 7 | 0 | 39 |
+| International or untagged | 28 | 4 | 54 | 32 | 118 |
+| Total | 56 | 8 | 61 | 32 | 157 |
+
+Local search 152 validated and collected 11 new sources. Five Workable boards added 450 distinct Greece-based vacancies before date and profile filtering. They came from speakit (197), Cross Border Talents (132), Next Job Abroad (87), LMW (23) and Hatzi Filax Group (11).
+
+Six rolling recruitment feeds completed without confirmed Greece-based listings. Flagship Management, Harnham, Storm2, White Recruitment and WTS Energy each returned ten recent postings through [WP Job Manager feeds](https://wpjobmanager.com/document/advanced-usage/rss-feed-for-jobs/). FERCHAU supplied 1,000 postings without a structured work location. These feeds give partial market coverage. Absence from a feed cannot establish that a vacancy closed.
+
+Search 153 completed all 56 active recruiter sources. Thirty returned vacancies and 26 returned no eligible records. The run added 30 distinct vacancies. Shared entries were counted separately and the 32 international or untagged boards awaiting review remain outside collection. Their links and outstanding checks are recorded in `config/onboarding.yaml`.
+
+The subsequent full search 154 completed 54 of the 56 recruiter sources. Faststream and Green Recruitment Company were temporarily unavailable. Targeted retry 155 completed both checks with HTTP 200 and no eligible vacancies. The local export `data/exports/recruiter-coverage-2026-12-22.csv` records the latest check for each active source alongside the earlier results.
+
 ## Vacancy-publisher coverage and Greek source expansion on 10 December 2026
 
 The dashboard and executive report now show vacancy-publisher coverage alongside the complete registry. The publisher denominator includes entries registered as employers, recruitment firms, job boards and other vacancy publishers, including candidates pending review. Directories, ATS vendors and entries with a recorded shared route have separate counts. ECIA tagged 75 additional records for the Greek market so approved Greek routes can be prioritised during both onboarding and collection. Source Onboarding has a Greece market filter.

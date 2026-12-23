@@ -2,6 +2,7 @@ import asyncio
 import re
 from dataclasses import dataclass
 from datetime import timedelta
+from functools import cache
 from urllib.parse import urlsplit
 
 from sqlalchemy import Engine, select
@@ -11,7 +12,7 @@ from app.career_discovery import DISCOVERY_ACTION, Target, check_homepage
 from app.config import CONFIG, SourceSpec, load_yaml
 from app.db import utcnow
 from app.models import OnboardingAttempt, ScheduledAction, SearchRun, Source, SourceOnboarding
-from app.registry import excluded_source_ids, is_recruiter, normalize, save_source, slug
+from app.registry import excluded_source_ids, is_operational, is_recruiter, normalize, save_source, slug
 from app.source_websites import WebsiteLead, apply_website, website_host
 from collectors.http import TRANSIENT, CollectionError, PublicHTTP, canonical_host_pair
 from collectors.jobfind import DIRECTORY, advertisers, employer_search
@@ -90,6 +91,32 @@ def record_advertisers(
         )
 
 
+@cache
+def onboarding_policy() -> dict:
+    return load_yaml(CONFIG / "onboarding.yaml")
+
+
+def review_details(entry: SourceOnboarding) -> dict:
+    """Only show a decision for the exact route to which it applies."""
+    review = onboarding_policy()["reviewed_links"].get(entry.source_id)
+    if (
+        not review
+        or not review.get("reviewed_on")
+        or entry.disposition
+        or entry.feed_approval
+        or entry.status not in {"manual_alert", "feed_review"}
+        or entry.candidate_url != review["url"]
+        or entry.reason != review["reason"]
+    ):
+        return {}
+    return {
+        "reviewed_on": review["reviewed_on"],
+        "evidence": review.get("evidence") or review["url"],
+        "alert_url": review.get("alert_url"),
+        "permission_required": bool(review.get("permission_required")),
+    }
+
+
 def board_spec(source: Source, board_url: str, evidence_url: str) -> SourceSpec:
     board = urlsplit(public_url(board_url))
     public_url(evidence_url)
@@ -97,6 +124,33 @@ def board_spec(source: Source, board_url: str, evidence_url: str) -> SourceSpec:
         raise ValueError("Reviewed applicant tracking boards must use HTTPS")
     host = board.hostname or ""
     tenant = board.path.strip("/")
+    reviewed = onboarding_policy()["approved_boards"].get(source.id, {})
+    if reviewed.get("rss_title") and board_url == reviewed["board_url"]:
+        return SourceSpec.model_validate(
+            {
+                **source.settings,
+                "category": "recruiter",
+                "career_url": board_url,
+                "collection_method": "GET one rolling recruiter RSS feed for local personal review",
+                "adapter": "rss",
+                "enabled": True,
+                "access_policy": "approved_public",
+                "allowed_hosts": [host],
+                "schedule": "executive_recruiters",
+                "rate_limit": 0.5,
+                "max_concurrency": 1,
+                "notes": f"{reviewed['scope']} Evidence at {reviewed['evidence_url']}",
+                "options": {
+                    **source.settings.get("options", {}),
+                    "employer": reviewed.get("employer", source.name),
+                    "official_career_url": reviewed["evidence_url"],
+                    "rss_title": reviewed["rss_title"],
+                    **({"rss_channel": reviewed["rss_channel"]} if reviewed.get("rss_channel") else {}),
+                    "listing_path": reviewed["listing_path"],
+                    "local_only": True,
+                },
+            }
+        )
     if host in {"www.careernet.gr", "marine.careernet.gr"}:
         lead = source.settings.get("options", {}).get("careernet_candidate", {})
         names = load_yaml(CONFIG / "onboarding.yaml")["greek_advertisers"].get(source.id, [])
@@ -131,7 +185,6 @@ def board_spec(source: Source, board_url: str, evidence_url: str) -> SourceSpec:
         )
     if host == "www.jobfind.gr":
         config = load_yaml(CONFIG / "onboarding.yaml")
-        reviewed = config["approved_boards"].get(source.id, {})
         lead = source.settings.get("options", {}).get("jobfind_candidate", {})
         if (
             not reviewed
@@ -173,8 +226,11 @@ def board_spec(source: Source, board_url: str, evidence_url: str) -> SourceSpec:
             }
         )
     is_tenant = bool(re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]*", tenant))
+    account = {}
     if host == "apply.workable.com" and is_tenant:
         adapter, endpoint = "workable_widget", f"https://{host}/api/v1/widget/accounts/{tenant}"
+        if reviewed.get("widget_name") and board_url == reviewed["board_url"]:
+            account["widget_name"] = reviewed["widget_name"]
     elif host in {"jobs.lever.co", "jobs.eu.lever.co"} and is_tenant:
         api_host = host.replace("jobs.", "api.", 1)
         adapter, endpoint = "lever", f"https://{api_host}/v0/postings/{tenant}"
@@ -220,6 +276,7 @@ def board_spec(source: Source, board_url: str, evidence_url: str) -> SourceSpec:
             "notes": f"Public board approval evidence: {evidence_url}",
             "options": {
                 **source.settings.get("options", {}),
+                **account,
                 "employer": source.name,
                 "official_career_url": board_url,
             },
@@ -282,8 +339,10 @@ def classify(
             )
         if source.verification_status == "partial":
             return "daily_partial", "Review the partial collection outcome in Source Coverage"
-        if source.operational_at:
+        if is_operational(source):
             return "daily_operational", "A live vacancy or source collection has succeeded"
+        if source.last_failure:
+            return "daily_failed", "The latest collection failed. See Source Coverage for details."
         return "daily_configured", "Source is enabled and awaiting a completed collection"
     if shared:
         return "shared_feed", "A separately configured source covers this organisation or board"
@@ -399,6 +458,8 @@ def sync_registry(session: Session, selected: set[str] | None = None) -> list[So
                 source.id in approvals
                 and not entry.disposition
                 and not entry.feed_approval
+                and not (entry.homepage_approval or {}).get("at_utc")
+                and source.settings.get("access_policy") not in {"manual", "restricted"}
                 and not entry.activated_at
             ):
                 configured = approvals[source.id]
@@ -423,8 +484,19 @@ def sync_registry(session: Session, selected: set[str] | None = None) -> list[So
             entry.candidate_url = public_url(review["url"])
         entry.status, entry.reason = classify(source, entry, discovery, entry.shared_source_id)
         if use_review and entry.status == "feed_review":
-            entry.status = "manual_alert" if review.get("manual") else "feed_review"
+            if review.get("retired_alias_of"):
+                entry.status = "excluded"
+            elif review.get("manual"):
+                entry.status = "manual_alert"
             entry.reason = review["reason"]
+        if (
+            entry.status == "manual_alert"
+            and not entry.candidate_url
+            and review
+            and review.get("manual")
+        ):
+            # Keep the operator's decision and show the reviewed candidate link alongside it.
+            entry.candidate_url = public_url(review["url"])
         if (
             (options.get("careernet_candidate") or options.get("jobfind_candidate"))
             and not source.enabled

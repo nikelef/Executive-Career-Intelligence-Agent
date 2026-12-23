@@ -109,7 +109,13 @@ def sap_posting(response: httpx.Response, source: SourceSpec, listed_url: str) -
     body = soup.select_one(".job .joblayouttoken.displayTMD + .joblayouttoken")
     if not title or not date or not body:
         raise ValueError("Missing SAP job fields")
-    day = datetime.strptime(date.get_text(strip=True), "%d/%m/%Y")
+    label = date.get_text(strip=True)
+    short_year = (
+        source.source_id == "seed-metlen"
+        and path.rstrip("/").endswith("-el_GR")
+        and re.fullmatch(r"\d{2}/\d{2}/\d{2}", label)
+    )
+    day = datetime.strptime(label, "%d/%m/%y" if short_year else "%d/%m/%Y")
     local = day.replace(tzinfo=ZoneInfo(source.options["publication_timezone"]))
     # Only use reviewed site labels present on both publisher URLs. The employer's
     # country and the sitemap's lastmod are not vacancy location or posting date.

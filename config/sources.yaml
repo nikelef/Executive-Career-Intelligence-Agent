@@ -74,6 +74,19 @@ retired_corporate_sources:
 # The market tag describes the registered site's audience or Greek office.
 # A tag does not grant collection access or establish a vacancy's work location.
 greece_market_sources:
+  - seed-lmw
+  - seed-speakit
+  - seed-hatzi-filax-group
+  - seed-aims-international
+  - seed-pedersen-partners
+  - seed-searchlight-partners
+  - seed-iic-partners
+  - seed-icap-shipping
+  - seed-manpowergroup
+  - seed-humani
+  - seed-hrpartners
+  - just-one-widget
+  - randstad-greece-jobs
   - seed-adecco
   - seed-indeed-greece
   - seed-kariera
@@ -2366,10 +2379,12 @@ sources:
       employer: Infinite Orbits
       official_career_url: https://odoo.infiniteorbits.io/jobs
       entry_selector: 'article.io-c-card:has(h3)'
-      title_selector: h3
+      title_selector: 'h3 a[href]'
       link_selector: 'h3 a[href]'
       location_selector: '.io-c-meta > li:first-child'
       description_selector: .io-c-card__teaser
+      detail_greek_location_only: true
+      detail_structured: true
       publication_selector: '.io-c-card__side > div'
       publication_format: 'Posted %d/%m/%Y'
   - source_id: seed-d-orbit
@@ -5047,9 +5062,9 @@ sources:
     notes: The public results page supplies the listing links. Read exact dates from each advertisement rather than relative labels on result cards.
     options:
       employer: Ergazomenos.gr
-      entry_selector: '.aggelia-row-card:has(a[href*="/el/job/"])'
+      entry_selector: '.aggelia-row-card:has(a[href*="/job/"])'
       title_selector: h4.aggelia-row-title
-      link_selector: 'a[href*="/el/job/"]'
+      link_selector: 'a[href*="/job/"]'
       company_selector: p.aggelia-row-company
       location_selector: '.aggelia-row-meta > span.aggelia-row-pill:first-child'
       detail_structured: true

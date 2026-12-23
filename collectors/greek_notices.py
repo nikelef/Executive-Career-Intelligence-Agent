@@ -1,11 +1,86 @@
 """Parse vacancy sections embedded in Greek news and startup directories."""
 
-from urllib.parse import urljoin, urlsplit
+import json
+import re
+from urllib.parse import quote, urljoin, urlsplit
 
 from bs4 import BeautifulSoup, Tag
 
 from app.registry import normalize
 from collectors.base_collector import Posting
+
+
+def _panel_text(value):
+    if isinstance(value, str):
+        if not value.startswith("$"):
+            yield value
+    elif isinstance(value, list):
+        for item in value[3:] if value[:1] == ["$"] else value:
+            yield from _panel_text(item)
+    elif isinstance(value, dict):
+        yield from _panel_text(value.get("children"))
+
+
+def plastika_positions(soup: BeautifulSoup, base: str) -> list[Posting]:
+    """Match visible job headings to descriptions embedded in the same public page."""
+    titles = [
+        node.get_text(" ", strip=True)
+        for node in soup.select(
+            'section[data-section-id="sec-careers-positions"] h3 button > span:first-child'
+        )
+    ]
+    if not titles or len(set(titles)) != len(titles):
+        raise ValueError("Missing or repeated position headings")
+    # Decode JSON arguments only. Never run page code or follow form actions.
+    parts = []
+    for script in soup.select("script"):
+        raw = script.get_text().strip().removesuffix(";")
+        if raw.startswith("self.__next_f.push(") and raw.endswith(")"):
+            chunk = json.loads(raw.removeprefix("self.__next_f.push(")[:-1])
+            if (
+                isinstance(chunk, list)
+                and len(chunk) == 2
+                and chunk[0] == 1
+                and isinstance(chunk[1], str)
+            ):
+                parts.append(chunk[1])
+    stream = "".join(parts)
+    decoder = json.JSONDecoder()
+    jobs = []
+    pattern = r'\{"id":"[\w-]{1,90}","title":"[^"]{1,500}","body":"\$undefined","expandedContent":'
+    for found in re.finditer(pattern, stream):
+        card, _ = decoder.raw_decode(stream, found.start())
+        title = card["title"]
+        if title not in titles:
+            continue
+        if (card.get("apply") or {}).get("position") != title:
+            raise ValueError("Application position disagrees with heading")
+        content = card["expandedContent"]
+        if isinstance(content, str) and re.fullmatch(r"\$L[0-9a-f]+", content):
+            key = f"\n{content[2:]}:"
+            if stream.count(key) != 1:
+                raise ValueError("Missing or ambiguous job description")
+            content, _ = decoder.raw_decode(stream, stream.index(key) + len(key))
+        description = " ".join(" ".join(_panel_text(content)).split())
+        if not description:
+            raise ValueError("Empty position description")
+        # A statement about headquarters alone cannot establish the worksite.
+        location = re.search(
+            rf"{re.escape(title)}\s+based in (Heraklion(?: or Messara area)?)\b", description, re.I
+        )
+        jobs.append(
+            Posting(
+                title=title,
+                company="Plastika Kritis",
+                description=description,
+                location=location[1] if location else None,
+                url=f"{base}#:~:text={quote(title, safe='').replace('-', '%2D')}",
+                evidence={"listing_url": base, "position": title},
+            )
+        )
+    if sorted(job.title for job in jobs) != sorted(titles):
+        raise ValueError("Position descriptions disagree with the published headings")
+    return jobs
 
 
 def stasy_notices(scope: Tag, base: str) -> list[Posting]:

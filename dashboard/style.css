@@ -1,0 +1,106 @@
+:root {
+    --ink: #122e40;
+    --muted: #526879;
+    --rule: #dce5e9;
+    --teal: #006e67;
+}
+[data-testid="stHeader"] {background: transparent}
+[data-testid="stMainBlockContainer"] {max-width: 1280px; padding: 3.25rem 3rem 4rem}
+[data-testid="stSidebar"] {background: #fff; border-right: 1px solid var(--rule)}
+[data-testid="stSidebarUserContent"] {padding-top: 1.2rem}
+[data-testid="stSidebar"] [role=radiogroup] {gap: .15rem}
+[data-testid="stSidebar"] [role=radiogroup] label {
+    margin: 0; padding: .52rem .7rem; width: 100%; border-radius: 8px; color: var(--muted);
+}
+[data-testid="stSidebar"] [role=radiogroup] label:hover {background: #f3f7f8}
+[data-testid="stSidebar"] [role=radiogroup] label:has(input:checked) {
+    background: #e2f4ef; color: var(--teal); font-weight: 650;
+}
+[data-testid="stSidebar"] [role=radiogroup] label:has(input:focus-visible) {outline: 2px solid var(--teal)}
+[data-testid="stSidebar"] [role=radiogroup] label > div:not(:has(p)) {
+    position: absolute; width: 1px; opacity: 0;
+}
+[data-testid="stSidebar"] [role=radiogroup] label p {
+    display: flex; align-items: center; gap: .7rem; font-size: .94rem; font-weight: inherit;
+}
+[data-testid="stSidebar"] [role=radiogroup] label:nth-child(5) {margin-top: 1.05rem}
+.ecia-brand {display: flex; align-items: center; gap: .7rem; padding: 0 .45rem 1rem; color: var(--ink)}
+.ecia-brand strong {font-size: 1.4rem; letter-spacing: .04em}
+.ecia-brand small {display: block; color: var(--muted); font-size: .8rem}
+.ecia-logo {
+    display: grid; place-items: center; width: 2.6rem; height: 2.6rem;
+    color: #fff; background: var(--teal); border-radius: 11px; font-size: 1.6rem;
+}
+[data-testid="stMain"] h1 {font-size: 2rem; letter-spacing: -.045em; padding: 0; color: var(--ink)}
+[data-testid="stMain"] h2, [data-testid="stMain"] h3 {
+    font-size: 1.27rem; letter-spacing: -.018em; color: var(--ink); padding: .25rem 0;
+}
+[data-testid="stMetric"] {
+    padding: .9rem 1rem; border-radius: 12px; background: #fff; border: 1px solid var(--rule);
+}
+[data-testid="stMetricLabel"], [data-testid="stMetricLabel"] p {
+    white-space: normal; overflow-wrap: anywhere; height: auto; color: var(--muted);
+}
+[data-testid="stMetricValue"] {font-size: 1.55rem; font-weight: 600; color: var(--ink)}
+[data-testid="stMetricValue"] > div {white-space: normal; overflow-wrap: anywhere}
+[data-testid="stButton"] button {min-height: 2.6rem; font-weight: 600; border-radius: 9px}
+[data-testid="stExpander"] details {background: white; border: 1px solid var(--rule); border-radius: 12px}
+.ecia-kicker {color: var(--teal); font-weight: 650; letter-spacing: .095em; font-size: .75rem; text-transform: uppercase}
+.ecia-highlights {
+    display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .25rem;
+    padding: 1.3rem .6rem; border-radius: 16px;
+    background:
+        repeating-radial-gradient(ellipse 32rem 15rem at 100% 155%, transparent 0 16px, #88f7da14 17px, transparent 18px),
+        linear-gradient(110deg, #102f43, #134956 70%, #09635e);
+    color: #fff; box-shadow: 0 3px 6px #143b5010;
+}
+.ecia-stat {padding: 0 1.3rem; line-height: 1.4}
+.ecia-stat + .ecia-stat {border-left: 1px solid #ffffff36}
+.ecia-stat span {display: block; font-size: .91rem; color: #e2f2f4}
+.ecia-stat b {display: block; font-size: 2.05rem; font-weight: 600; letter-spacing: -.035em}
+.ecia-stat:first-child b {color: #80e9c7}
+.ecia-list, .ecia-bars {border: 1px solid var(--rule); border-radius: 14px; background: white; overflow: hidden}
+.ecia-list .ecia-role {
+    display: flex; align-items: center; gap: 1.1rem; text-decoration: none; color: var(--ink);
+    padding: .83rem 1.25rem; line-height: 1.42;
+}
+.ecia-list a.ecia-role:is(:hover, :focus-visible) {
+    background: #f0faf7; color: var(--teal); box-shadow: inset 3px 0 var(--teal); text-decoration: none;
+}
+.ecia-list a.ecia-role:focus-visible {outline: 2px solid var(--teal); outline-offset: -3px}
+.ecia-list .ecia-role + .ecia-role {border-top: 1px solid #e8edef}
+.ecia-role strong {font-size: 1rem; font-weight: 620}
+.ecia-role div {min-width: 0; flex: 1; overflow-wrap: anywhere}
+.ecia-role small {display: block; margin-top: .13rem; color: var(--muted); font-size: .87rem}
+.ecia-role .ecia-next {margin-top: .32rem; color: #355361; line-height: 1.4}
+.ecia-role span {padding: .19rem .62rem; border-radius: 1rem; font-size: .8rem; color: #415771; background: #eff3f8}
+.ecia-role span.verified {background: #e1f6ef; color: #00664d}
+.ecia-role span.review {background: #fff3da; color: #804601}
+.ecia-role i {font-size: 1.15rem; color: var(--teal); font-style: normal}
+.ecia-bars {display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); padding: 1rem 1.3rem; gap: 1.8rem}
+.ecia-track {display: flex; flex-wrap: wrap; justify-content: space-between; gap: .2rem .75rem; font-size: .88rem; color: var(--muted)}
+.ecia-track b {color: var(--ink); font-variant-numeric: tabular-nums}
+.ecia-track small {width: 100%; font-size: .81rem; line-height: 1.4}
+.ecia-track meter {width: 100%; height: .85rem; appearance: none; border: 0; background: transparent}
+.ecia-track meter::-webkit-meter-bar {background: #e4eeef; border: 0; height: .38rem}
+.ecia-track meter::-webkit-meter-optimum-value {background: #13897d; border-radius: 5px}
+.ecia-track meter::-moz-meter-bar {background: #13897d}
+@media (prefers-reduced-motion: no-preference) {
+    .ecia-list a.ecia-role, [data-testid="stSidebar"] [role=radiogroup] label {
+        transition: background-color .18s ease, box-shadow .18s ease;
+    }
+    .ecia-role i {transition: transform .18s ease}
+    .ecia-list a.ecia-role:is(:hover, :focus-visible) i {transform: translate(2px, -2px)}
+}
+@media (max-width: 1050px) {
+    [data-testid="stMainBlockContainer"] {padding: 3.4rem 1.45rem 3rem}
+    .ecia-bars {grid-template-columns: 1fr; gap: .7rem}
+    .ecia-stat {padding: 0 .8rem}
+}
+@media (max-width: 720px) {
+    .ecia-highlights {grid-template-columns: repeat(2, minmax(0,1fr)); row-gap: 1rem}
+    .ecia-stat:nth-child(3) {border: none}
+    .ecia-list .ecia-role {gap: .5rem; padding: .8rem; flex-direction: column; align-items: flex-start}
+    .ecia-role span {font-size: .74rem}
+    .ecia-role i {display: none}
+}

@@ -30,10 +30,11 @@ from app.orchestration import (
     run_collection,
 )
 from app.profile import get_profile
-from app.ranking import GREECE_BASED
+from app.ranking import GREECE_BASED, geography, rank
 from app.registry import save_source
 from app.reporting import generate, recent_active_vacancies
 from app.vacancies import ingest, profile_match_filter
+from collectors.base_collector import Posting
 
 STATUSES = (
     "interested",
@@ -64,7 +65,7 @@ async def review_shortlist(
         now = utcnow()
         cutoff = now - timedelta(days=RECENT_VACANCY_DAYS)
         with Session(engine) as session:
-            jobs = session.scalars(
+            query = (
                 select(Vacancy)
                 .join(Match)
                 .where(
@@ -75,9 +76,16 @@ async def review_shortlist(
                 .order_by(
                     (Vacancy.published_at >= cutoff).desc(), Vacancy.match_score.desc(), Vacancy.id
                 )
-                .limit(settings.local_evidence_limit)
-            ).all()
-            candidates = [candidate for job in jobs if (candidate := extract_candidate(job))]
+            )
+            # A cached CV comparison should not indefinitely displace an unreviewed role.
+            if not settings.profile_review_model:
+                query = query.limit(settings.local_evidence_limit)
+            jobs = session.scalars(query).all()
+            candidates = [
+                candidate
+                for job in jobs[: settings.local_evidence_limit]
+                if (candidate := extract_candidate(job))
+            ]
         totals = await refresh(engine, settings, candidates)
         if settings.profile_review_model:
             totals.update(await refresh_fit(engine, settings, jobs))
@@ -109,8 +117,20 @@ def record_application(session: Session, vacancy_id: int, state: str, notes: str
     return application
 
 
-def store_alerts(engine: Engine, messages: list[bytes]) -> tuple[int, int]:
-    listings = [posting for message in messages for posting in parse_email(message)]
+def store_alerts(
+    engine: Engine, messages: list[bytes], *, linkedin_only: bool = False
+) -> tuple[int, int]:
+    listings = [
+        posting for message in messages for posting in parse_email(message, linkedin_only=linkedin_only)
+    ]
+    result = store_listings(engine, listings)
+    return result["parsed"], result["new"]
+
+
+def store_listings(engine: Engine, listings: list[Posting]) -> dict[str, int]:
+    result = dict(parsed=len(listings), new=0, repeated=0, outside_greece=0, outside_focus=0)
+    if not listings:
+        return result
     owner = uuid4().hex
     if not acquire(engine, "collection", owner):
         raise ValueError("A collection is running. Retry after it completes.")
@@ -125,9 +145,31 @@ def store_alerts(engine: Engine, messages: list[bytes]) -> tuple[int, int]:
             )
             save_source(session, spec, replace=False)
             profile = get_profile(session)
-            return len(listings), sum(
-                ingest(session, item, spec, profile)[1] == "new" for item in listings
+            imported = set(
+                session.scalars(
+                    select(Vacancy.requisition_id).where(
+                        Vacancy.source_id == spec.source_id,
+                        Vacancy.requisition_id.startswith("linkedin:"),
+                    )
+                )
             )
+            for item in listings:
+                if item.evidence.get("provider") == "linkedin":
+                    eligibility, _ = geography(item)
+                    if eligibility != GREECE_BASED:
+                        result["outside_greece"] += 1
+                        continue
+                    if item.requisition in imported:
+                        result["repeated"] += 1
+                        continue
+                    match = rank(item, eligibility, {}, profile)
+                    if match.gate != "eligible" or not match.criteria["profile_relevant"]:
+                        result["outside_focus"] += 1
+                        continue
+                    imported.add(item.requisition)
+                _, event = ingest(session, item, spec, profile)
+                result[event if event in {"new", "outside_greece"} else "repeated"] += 1
+            return result
     finally:
         release(engine, "collection", owner)
 

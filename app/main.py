@@ -1,4 +1,5 @@
 import secrets
+from dataclasses import asdict
 from datetime import timedelta
 from html import escape
 from typing import Annotated, Literal
@@ -11,11 +12,13 @@ from sqlalchemy import and_, exists, func, or_, select, text
 from sqlalchemy.orm import Session
 
 from agents.local_evidence import evidence_rows
-from agents.local_fit import review_rows
+from agents.local_fit import cv_evidence, review_rows
+from app.assessments import ACTION_ORDER, assess
 from app.config import RECENT_VACANCY_DAYS, VACANCY_SCOPE_HEADER, Settings, SourceSpec
 from app.db import engine_for, utcnow
 from app.intelligence import validate_employer
-from app.mail import MAX_MESSAGE
+from app.linkedin_alerts import job_id, linkedin_postings
+from app.mail import MAX_MESSAGE, parse_email
 from app.models import (
     Application,
     ApplicationHistory,
@@ -31,18 +34,21 @@ from app.models import (
     SearchRun,
     Source,
     SourceOnboarding,
+    SourcePolicy,
     Vacancy,
     Verification,
 )
 from app.onboarding import (
     approve_feed,
     approve_homepage,
+    classify,
     get_entry,
     pending_recruiter,
     public_url,
+    review_details,
     sync_registry,
 )
-from app.operations import record_application, store_alerts
+from app.operations import record_application, store_alerts, store_listings
 from app.orchestration import (
     NON_FAILURE_OUTCOMES,
     SUCCESS,
@@ -59,7 +65,13 @@ from app.profile import (
     store_document,
 )
 from app.ranking import GREECE_BASED
-from app.registry import excluded_source_ids, is_vacancy_publisher, save_source
+from app.registry import (
+    excluded_source_ids,
+    is_operational,
+    is_recruiter,
+    is_vacancy_publisher,
+    save_source,
+)
 from app.reporting import (
     coverage,
     export_table,
@@ -154,7 +166,34 @@ def ready(session: DB):
 
 @api.get("/api/overview", dependencies=protected)
 def overview(session: DB):
-    return summary(session, settings.timezone)
+    data = summary(session, settings.timezone)
+    days = RECENT_VACANCY_DAYS if data["new_vacancies"] else 7
+    data["preview_days"] = days
+    items = session.execute(vacancy_query(days=days)).all()
+    evidence = cv_evidence(session, [job for job, _ in items])
+    data["preview_cv_work"] = sum(bool(row["work"]) for row in evidence.values())
+    choices = [(job, assess(job, match, cv=evidence[job.id]), match) for job, match in items]
+    choices.sort(key=lambda pair: ACTION_ORDER[pair[1].action])
+    data["preview"] = [
+        {
+            "id": job.id,
+            "position": job.title,
+            "company": job.company_name,
+            "location": job.location,
+            "url": job.source_url,
+            "verified": job.verification_status == "verified_active",
+            "action": assessment.action,
+            "reason": assessment.reason,
+            "check": assessment.checks[0]
+            if assessment.checks and assessment.action == "Investigate"
+            else None,
+            "score": job.match_score,
+            "tier": match.tier,
+            "cv_evidence": evidence[job.id]["label"],
+        }
+        for job, assessment, match in choices[:3]
+    ]
+    return data
 
 
 @api.get("/api/coverage", dependencies=protected)
@@ -222,10 +261,21 @@ def onboarding_queue(session: DB):
             "sector": source.sector,
             "market": source.settings.get("country"),
             "vacancy_publisher": is_vacancy_publisher(source) and not entry.shared_source_id,
+            "recruiter": is_recruiter(source),
+            "route_review": review_details(entry),
             "pending_recruiter": pending_recruiter(source, entry),
             "enabled": source.enabled,
-            "status": entry.status,
-            "next_action": entry.reason,
+            "last_success_utc": source.operational_at if source.enabled else None,
+            "last_failure_utc": source.last_failure if source.enabled else None,
+            "collection_scope": (entry.feed_approval or {}).get("scope"),
+            "public_board": source.settings.get("options", {}).get("official_career_url")
+            or (
+                source.settings.get("career_url")
+                if source.enabled and source.adapter == "html"
+                else None
+            ),
+            "status": status,
+            "next_action": reason,
             "website_url": entry.website_url,
             "candidate_careers_url": entry.candidate_url,
             "shared_source": entry.shared_source_id,
@@ -238,17 +288,74 @@ def onboarding_queue(session: DB):
             .where(Source.id.not_in(excluded_source_ids()))
             .order_by(Source.priority.desc(), Source.name, Source.id)
         )
+        for status, reason in [
+            classify(source, entry, {}, None) if source.enabled else (entry.status, entry.reason)
+        ]
     ]
 
 
+Market = Literal["all", "greece", "international"]
+
+
+def market_filter(market: Market):
+    country = func.coalesce(Source.settings["country"].as_string(), "")
+    if market == "greece":
+        return country == "GR"
+    if market == "international":
+        return country != "GR"
+    return True
+
+
+@api.post("/api/onboarding/recruiters/search", dependencies=protected, status_code=202)
+def search_recruiters(session: DB, market: Market = "all"):
+    """Search approved active routes once, without re-running discovery or shared aliases."""
+    sources = session.scalars(
+        select(Source)
+        .join(SourcePolicy)
+        .where(
+            Source.enabled.is_(True),
+            SourcePolicy.access == "approved_public",
+            Source.id.not_in(excluded_source_ids()),
+            market_filter(market),
+        )
+    )
+    selected = {
+        source.id
+        for source in sources
+        if is_recruiter(source)
+        and source.settings.get("career_url")
+        and not source.settings.get("requires_authentication")
+        and not source.settings.get("requires_subscription")
+        and not (
+            source.settings.get("options", {}).get("local_only") and settings.environment != "local"
+        )
+    }
+    if not selected:
+        return {"run_id": None, "selected": 0}
+    active = session.scalars(
+        select(SearchRun).where(
+            SearchRun.status.in_(("queued", "running")),
+            SearchRun.cancel_requested.is_(False),
+            SearchRun.scope["mode"].as_string() == "recruiter_search",
+        )
+    )
+    for existing in active:
+        if set(existing.selected) == selected:
+            return {"run_id": existing.id, "selected": len(selected), "status": existing.status}
+    run = enqueue(session, mode="recruiter_search", source_ids=selected)
+    session.commit()
+    return {"run_id": run.id, "selected": len(run.selected), "status": run.status}
+
+
 @api.post("/api/onboarding/recruiters/check", dependencies=protected, status_code=202)
-def queue_recruiter_checks(session: DB, market: Literal["all", "greece", "international"] = "all"):
+def queue_recruiter_checks(session: DB, market: Market = "all"):
     now = utcnow()
     query = (
         select(SourceOnboarding, Source)
         .join(Source, Source.id == SourceOnboarding.source_id)
         .where(
             Source.enabled.is_(False),
+            market_filter(market),
             Source.id.not_in(excluded_source_ids()),
             or_(SourceOnboarding.next_check_at.is_(None), SourceOnboarding.next_check_at <= now),
             SourceOnboarding.status.in_(
@@ -256,11 +363,6 @@ def queue_recruiter_checks(session: DB, market: Literal["all", "greece", "intern
             ),
         )
     )
-    country = func.coalesce(Source.settings["country"].as_string(), "")
-    if market == "greece":
-        query = query.where(country == "GR")
-    elif market == "international":
-        query = query.where(country != "GR")
     selected = {
         source.id
         for entry, source in session.execute(query)
@@ -375,12 +477,7 @@ def onboarding_decision(session: DB, source_id: str, decision: OnboardingDecisio
         raise HTTPException(400, str(exc)) from exc
     if decision.status == "shared_feed":
         target = session.get(Source, decision.shared_source_id) if decision.shared_source_id else None
-        if (
-            not target
-            or target.id in excluded_source_ids()
-            or not target.enabled
-            or not target.operational_at
-        ):
+        if not target or target.id in excluded_source_ids() or not is_operational(target):
             raise HTTPException(400, "Choose an operational source for the shared feed")
     elif decision.shared_source_id:
         raise HTTPException(400, "A shared source is only valid for a shared feed")
@@ -403,18 +500,26 @@ def vacancy_query(
     days=RECENT_VACANCY_DAYS,
     source_id: str | None = None,
     indexed_source_id: str | None = None,
+    undated: bool = False,
+    tier: str | None = None,
+    role_scope: Literal["core", "related"] | None = None,
 ):
     statement = (
         select(Vacancy, Match)
         .outerjoin(Match)
         .where(
             Vacancy.eligibility == GREECE_BASED,
-            recent_active_vacancies(days=days, indexed_source_id=indexed_source_id),
+            recent_active_vacancies(days=days, indexed_source_id=indexed_source_id, undated=undated),
         )
-        .order_by(Vacancy.match_score.desc().nulls_last(), Vacancy.first_seen.desc())
+        .order_by(Vacancy.match_score.desc().nulls_last(), Vacancy.first_seen.desc(), Vacancy.id)
     )
-    if not include_excluded:
+    if not include_excluded or role_scope:
         statement = statement.where(profile_match_filter())
+    if role_scope:
+        related = Match.criteria["related_role"].as_boolean()
+        statement = statement.where(
+            related.is_(True) if role_scope == "related" else related.is_not(True)
+        )
     if sector:
         statement = statement.where(Vacancy.industry == sector)
     if source_id is not None:
@@ -437,6 +542,8 @@ def vacancy_query(
         )
     if minimum:
         statement = statement.where(Vacancy.match_score >= minimum)
+    if tier:
+        statement = statement.where(Match.tier == tier)
     if eligibility:
         statement = statement.where(Vacancy.eligibility == eligibility)
     if verification:
@@ -456,6 +563,9 @@ def vacancies(
     days: Annotated[int, Query(ge=3, le=30)] = RECENT_VACANCY_DAYS,
     source_id: str | None = None,
     include_excluded: bool = False,
+    undated: bool = False,
+    tier: Literal["priority", "strong", "exploratory", "lower", "review"] | None = None,
+    role_scope: Literal["core", "related"] | None = None,
 ):
     if source_id in excluded_source_ids():
         return []
@@ -478,14 +588,19 @@ def vacancies(
             days=days,
             source_id=source_id,
             indexed_source_id=indexed_source_id,
+            undated=undated,
+            tier=tier,
+            role_scope=role_scope,
         )
         .offset(max(0, offset))
         .limit(500)
     ).all()
     reviews = review_rows(session, [job for job, _ in items], settings.profile_review_model)
+    evidence = cv_evidence(session, [job for job, _ in items])
     rows = []
     for job, match in items:
-        row = serialized_vacancy(job, match)
+        row = serialized_vacancy(job, match, evidence[job.id])
+        row["action"] = assess(job, match, cv=evidence[job.id]).action
         if settings.profile_review_model:
             review = reviews.get(job.id, {})
             row.update(local_fit=review.get("fit"), assessed_scope=review.get("scope"))
@@ -498,10 +613,17 @@ def vacancy_detail(session: DB, vacancy_id: int):
     vacancy = session.get(Vacancy, vacancy_id)
     if vacancy is None or vacancy.eligibility != GREECE_BASED:
         raise HTTPException(404)
+    match = session.get(Match, vacancy_id)
+    cv = cv_evidence(session, [vacancy])[vacancy.id]
     return {
-        **serialized_vacancy(vacancy, session.get(Match, vacancy_id)),
+        **serialized_vacancy(vacancy, match, cv),
+        "cv_comparison": cv,
+        "assessment": asdict(assess(vacancy, match, cv=cv)),
+        "seniority": vacancy.seniority,
+        "scoring": match.criteria if match else {},
         "description": vacancy.description,
         "mandatory": vacancy.mandatory_qualifications,
+        "preferred": vacancy.preferred_qualifications,
         "gaps": vacancy.qualification_gaps,
         "profile_review": review_rows(session, [vacancy], settings.profile_review_model).get(vacancy.id),
         "role_evidence": evidence_rows(session, [vacancy], settings.local_evidence_model).get(
@@ -710,6 +832,99 @@ async def import_message(file: Annotated[UploadFile, File()]):
     return {"parsed": parsed, "new": inserted}
 
 
+@api.post("/api/mail/linkedin", dependencies=protected)
+async def import_linkedin(files: Annotated[list[UploadFile], File()]):
+    """Local job-alert files only. A text file can also contain pasted alert cards."""
+    if not 1 <= len(files) <= 10:
+        raise HTTPException(400, "Select up to ten LinkedIn alerts at a time.")
+    listings = []
+    empty = 0
+    try:
+        for file in files:
+            data = await file.read(MAX_MESSAGE + 1)
+            if len(data) > MAX_MESSAGE:
+                raise HTTPException(400, "Each alert must be at most 3 MiB.")
+            if (file.filename or "").lower().endswith(".txt"):
+                jobs = linkedin_postings(data.decode("utf-8-sig"))
+            else:
+                jobs = parse_email(data, linkedin_only=True)
+            listings.extend(jobs)
+            empty += int(not jobs)
+    except (ValueError, LookupError, TypeError) as exc:
+        raise HTTPException(400, "Use an original EML or UTF-8 alert text.") from exc
+    try:
+        result = store_listings(engine, listings)
+    except ValueError as exc:
+        raise HTTPException(400, "Unable to import. Check the alert or retry after collection.") from exc
+    return {**result, "empty_files": empty}
+
+
+@api.get("/api/mail/linkedin", dependencies=protected)
+def linkedin_leads(session: DB):
+    """Keep email evidence out of the verified feed, even when titles coincide."""
+    items = session.execute(
+        select(Vacancy, Match)
+        .join(Match)
+        .where(
+            Vacancy.source_id == "local-job-alerts",
+            Vacancy.requisition_id.startswith("linkedin:"),
+            Vacancy.eligibility == GREECE_BASED,
+            Vacancy.status == "active",
+            Vacancy.verification_status == "indexed_only",
+            Match.gate == "eligible",
+            profile_match_filter(),
+        )
+        .order_by(Vacancy.first_seen.desc(), Vacancy.id.desc())
+        .limit(500)
+    ).all()
+    if not items:
+        return []
+    now = utcnow()
+    # This is a comparison with existing evidence only. Never fetch an alert URL
+    # or merge two vacancies just because their company and title match.
+    comparable: dict[tuple[int, str], Vacancy] = {}
+    for candidate in session.scalars(
+        select(Vacancy)
+        .where(
+            Vacancy.employer_id.in_({job.employer_id for job, _ in items}),
+            Vacancy.normalized_title.in_({job.normalized_title for job, _ in items}),
+            Vacancy.source_id != "local-job-alerts",
+            Vacancy.eligibility == GREECE_BASED,
+            Vacancy.status == "active",
+            Vacancy.verification_status == "verified_active",
+            Vacancy.last_verified.between(now - timedelta(days=7), now),
+            or_(Vacancy.closing_at.is_(None), Vacancy.closing_at >= now),
+            Vacancy.source_id.not_in(excluded_source_ids()),
+        )
+        .order_by(Vacancy.last_verified.desc(), Vacancy.id)
+    ):
+        comparable.setdefault((candidate.employer_id, candidate.normalized_title), candidate)
+    evidence = cv_evidence(session, [job for job, _ in items] + list(comparable.values()))
+    leads = []
+    for job, match in items:
+        identifier = job_id(job.source_url)
+        if not identifier or job.requisition_id != f"linkedin:{identifier}":
+            continue
+        other = comparable.get((job.employer_id, job.normalized_title))
+        leads.append(
+            {
+                "position": job.title,
+                "company": job.company_name,
+                "location": job.location,
+                "linkedin_url": f"https://www.linkedin.com/jobs/view/{identifier}",
+                "imported_utc": job.first_seen,
+                "reason": match.criteria.get("profile_relevance"),
+                "title_work_skills": evidence[job.id]["work"],
+                "cv_status": evidence[job.id]["status"],
+                "compare_url": other.source_url if other else None,
+                "compare_location": other.location if other else None,
+                "compare_work_skills": evidence[other.id]["work"] if other else [],
+                "verification": "indexed_only",
+            }
+        )
+    return leads
+
+
 class ApplicationUpdate(BaseModel):
     status: str
     notes: str = Field("", max_length=4000)
@@ -843,7 +1058,11 @@ def run_issues(session: DB, run_id: int):
             "outcome": execution.outcome,
             "http_status": execution.response_status,
             "details": execution.error,
-            "can_retry": source.enabled and execution.outcome == "temporarily_unavailable",
+            "operational_now": is_operational(source),
+            "can_retry": source.enabled
+            and not is_operational(source)
+            and execution.outcome == "temporarily_unavailable"
+            and (not source.circuit_until or source.circuit_until <= utcnow()),
         }
         for execution, source in session.execute(
             select(Execution, Source)
@@ -867,14 +1086,12 @@ def cancel_run(session: DB, run_id: int):
 
 @api.get("/api/exports/{table}/{kind}", dependencies=protected)
 def export(session: DB, table: Literal["vacancies", "sources"], kind: Literal["csv", "xlsx"]):
-    rows = (
-        source_rows(session)
-        if table == "sources"
-        else [
-            serialized_vacancy(job, match)
-            for job, match in session.execute(vacancy_query().limit(50000))
-        ]
-    )
+    if table == "sources":
+        rows = source_rows(session)
+    else:
+        jobs = session.execute(vacancy_query().limit(50000)).all()
+        evidence = cv_evidence(session, [job for job, _ in jobs])
+        rows = [serialized_vacancy(job, match, evidence[job.id]) for job, match in jobs]
     content = export_table(rows, kind)
     mime = (
         "text/csv"
@@ -940,7 +1157,18 @@ def home(session: DB, view: Literal["overview", "vacancies", "sources", "employe
     )
     if view == "overview":
         data = summary(session, settings.timezone)
+        publishers = data["vacancy_publisher_coverage"]
+        counts = publishers["all"]
+        data.update(
+            publisher_reliability=f"{counts['completed']:,} / {counts['enabled']:,}",
+            publisher_reach=f"{counts['operational']:,} / {counts['registered']:,}",
+            publisher_goal=f"{counts['operational']:,} / {publishers['target']:,}",
+            **data["opportunity_levels"],
+        )
         fields = {
+            "publisher_reliability": "Enabled publishers searched successfully today",
+            "publisher_reach": "Operational publishers in the registry",
+            "publisher_goal": "Progress toward the publisher goal",
             "discovered": "Registered sources",
             "operational": "Operational",
             "attempted": "Attempted today",
@@ -948,6 +1176,8 @@ def home(session: DB, view: Literal["overview", "vacancies", "sources", "employe
             "new_vacancies": "Active profile matches posted in 3 days",
             "verified_active": "Verified active",
             "priority": "Priority opportunities",
+            "strong": "Strong opportunities",
+            "exploratory": "Exploratory opportunities",
             "new_directory_records": "New directory records",
             "intelligence_signals": "Recruitment signals",
         }
@@ -963,7 +1193,7 @@ def home(session: DB, view: Literal["overview", "vacancies", "sources", "employe
         columns: tuple[str, ...]
         if view == "vacancies":
             rows = vacancies(session)[:100]
-            columns = ("company", "position", "location", "remote_eligibility", "score", "verification")
+            columns = ("company", "position", "location", "tier", "score", "cv_evidence", "verification")
         elif view == "sources":
             rows = source_rows(session)
             columns = ("name", "adapter", "operational", "outcome", "last_attempt_utc", "error")

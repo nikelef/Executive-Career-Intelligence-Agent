@@ -150,19 +150,34 @@ def reed_jobs(soup: BeautifulSoup, url: str) -> list[Posting]:
 
 
 def space_jobs(soup: BeautifulSoup, url: str) -> list[Posting]:
-    cards = soup.select(".result-list a.result")
+    cards = soup.select(".result-list a.result, .result-list > article.job-card")
     note = soup.select_one(".limit-note")
     total = re.fullmatch(r"Showing 1[–-](\d+) roles?\.", note.get_text(strip=True) if note else "")
-    if not cards or not total or len(cards) != int(total[1]) or soup.select_one('a[rel="next"]'):
+    if (
+        not cards
+        or not total
+        or len(cards) != int(total[1])
+        or soup.select_one('a[rel~="next"], a[href*="page="]')
+    ):
         raise ValueError("Outer Space Jobs listing missing or pagination changed")
     jobs = []
     for card in cards:
-        heading = card.select_one(".result-main strong")
-        meta = card.select_one(".result-main small")
-        path = str(card["href"])
-        if not heading or not meta or not re.fullmatch(r"/jobs/[\w-]+", path):
+        if card.name == "article":
+            heading = card.select_one("h3 a.title[href]")
+            fields = card.select(".meta > span")
+            if not heading or len(fields) != 2:
+                raise ValueError("Incomplete space job card")
+            path = str(heading["href"])
+            employer, location = (field.get_text(" ", strip=True) for field in fields)
+        else:
+            heading = card.select_one(".result-main strong")
+            meta = card.select_one(".result-main small")
+            if not heading or not meta:
+                raise ValueError("Incomplete space job card")
+            path = str(card["href"])
+            employer, _, location = meta.get_text(" ", strip=True).partition("·")
+        if not employer.strip() or not re.fullmatch(r"/jobs/[\w-]+", path):
             raise ValueError("Invalid space job card")
-        employer, _, location = meta.get_text(" ", strip=True).partition("·")
         if not greek_location(location):
             raise ValueError("Space job board no longer filtered to Greece")
         jobs.append(

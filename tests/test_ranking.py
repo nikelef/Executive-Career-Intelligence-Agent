@@ -1,6 +1,14 @@
 import pytest
 
-from app.ranking import geography, normalize_salary, parse_amount, rank, title_config, title_key
+from app.ranking import (
+    geography,
+    normalize_salary,
+    opportunity_tier,
+    parse_amount,
+    rank,
+    title_config,
+    title_key,
+)
 from collectors.base_collector import Posting
 
 
@@ -11,6 +19,64 @@ def advertisement(**updates):
         url="https://example.com/jobs/1",
         **updates,
     )
+
+
+@pytest.mark.parametrize(
+    ("title", "expected"),
+    [
+        ("Marine Superintendent", "senior"),
+        ("Vetting Superintendent", "senior"),
+        ("Drydock Superintendent Engineer", "senior"),
+        ("Assistant Marine Superintendent", "unclassified"),
+        ("Technical Superintendent Coordinator", "unclassified"),
+        ("Junior Technical Superintendent", "unclassified"),
+        ("Building Superintendent", "unclassified"),
+    ],
+)
+def test_superintendent_scope(title, expected):
+    role = advertisement().model_copy(update={"title": title})
+    result = rank(role, "greece_based", {}, {})
+    assert result.seniority == expected and result.tier != "priority"
+
+
+def test_normalized_skill_variants_and_software_names():
+    profile = {
+        "experience": [
+            {
+                "skills": [
+                    "site acceptance testing",
+                    "site acceptance test",
+                    "MS Project",
+                    "project manager",
+                    "logistics department",
+                ]
+            }
+        ]
+    }
+    job = advertisement(
+        description="Site acceptance tests in the logistics department. MS Project Manager."
+    )
+    result = rank(job, "greece_based", {}, profile)
+    assert result.criteria["experience"] == ["MS Project", "site acceptance test"]
+    assert result.criteria["priority_threshold"] == 80
+    assert sum(result.criteria["weights"].values()) == 100
+    assert result.upper == result.lower == result.score
+    direct = job.model_copy(update={"description": "Work with the project manager on MS Project."})
+    assert "project manager" in rank(direct, "greece_based", {}, profile).criteria["experience"]
+
+
+def test_vessel_class_transfers_only_to_broader_experience():
+    profile = {"experience": [{"skills": ["Handysize bulk carrier", "Panamax bulk carriers"]}]}
+    job = advertisement(description="Maintenance of bulk carriers.", mandatory=["Licence required"])
+    result = rank(job, "greece_based", {}, profile)
+    assert result.criteria["related_experience"] == ["Bulk carrier experience"]
+    assert result.criteria["experience"] == [] and result.criteria["scores"]["technical"] == 0
+    assert result.gate == "mandatory_evidence_required"
+    for text in ("Supramax bulk carriers", "Oil tankers", "Handysize bulk carrier"):
+        role = job.model_copy(update={"description": text})
+        assert not rank(role, "greece_based", {}, profile).criteria["related_experience"]
+    projects = {"independent_projects": profile["experience"]}
+    assert not rank(job, "greece_based", {}, projects).criteria["related_experience"]
 
 
 @pytest.mark.parametrize(
@@ -96,7 +162,9 @@ def test_non_base_salary_and_unknown():
     assert normalize_salary(advertisement())["type"] == "unknown"
     parsed = normalize_salary(advertisement(description="Annual total compensation EUR 190,000."))
     assert parsed["type"] == "published_total"
-    assert rank(advertisement(), "greece_based", parsed, {}).criteria["compensation"] == "unknown"
+    assert rank(advertisement(), "greece_based", parsed, {}) == rank(
+        advertisement(), "greece_based", {}, {}
+    )
 
 
 def test_currency_conversion():
@@ -144,7 +212,7 @@ def test_uncertain_compensation_and_mandatory_gate():
         mandatory=["Existing security clearance required."],
     )
     result = rank(posting, "greece_based", {}, profile)
-    assert result.upper - result.lower == 20
+    assert result.upper == result.lower == result.score
     assert result.criteria["experience"] == ["CFD", "shipbuilding"]
     assert result.criteria["independent_projects"] == ["Python"]
     assert result.gate == "mandatory_evidence_required"
@@ -156,6 +224,7 @@ def test_uncertain_compensation_and_mandatory_gate():
         {**profile, "confirmed_qualifications": ["security clearance"]},
     )
     assert confirmed.upper == confirmed.lower
+    assert confirmed.score == result.score
     assert confirmed.gate == "eligible"
     assert rank(posting, "greece_excluded", salary, profile).gate == "geography_ineligible"
     assert rank(advertisement(), "relocation_required", salary, {}).gate == "relocation_review"
@@ -168,6 +237,180 @@ def test_title_synonyms_and_exclusion():
     assert rank(job, "greece_based", {}, {}).gate == "excluded_title"
     internships = job.model_copy(update={"title": "Internships"})
     assert rank(internships, "greece_based", {}, {}).gate == "excluded_title"
+
+
+def test_fleet_title_order_and_senior_specialists():
+    def role(title):
+        return rank(advertisement().model_copy(update={"title": title}), "greece_based", {}, {})
+
+    for level in ("Director", "Manager"):
+        assert role(f"Technical Fleet {level}") == role(f"Fleet Technical {level}")
+    assert role("Senior Satellite Systems Engineer").seniority == "senior"
+    assert role("Senior Accountant").criteria["profile_relevant"] is False
+    assert role("Ναυπηγός").criteria["profile_relevant"]
+    assert role("Διευθύντρια Τεχνικών Έργων").seniority == "executive"
+    assert role("Μηχανικός Περιβάλλοντος").criteria["profile_relevant"]
+    assert not role("Intern Naval Architect").criteria["profile_relevant"]
+
+
+@pytest.mark.parametrize(
+    ("title", "description", "expected"),
+    [
+        ("Maintenance Senior Engineer", "", True),
+        ("Senior HVAC Design Engineer", "", True),
+        ("Principal Automation Specialist", "", True),
+        ("Deputy MHSQE Manager", "", True),
+        ("Health and Safety Manager", "", True),
+        ("Technical Consultant", "Support renewable energy projects.", True),
+        ("Τεχνικός Σύμβουλος", "Μελέτες για ενεργειακή απόδοση.", True),
+        ("Υπεύθυνος Συντήρησης", "", True),
+        ("Προϊσταμένη Τεχνικού Τμήματος", "", True),
+        ("Department Manager", "Manage vessel maintenance.", True),
+        ("Head of Production", "Manage a manufacturing plant.", True),
+        ("Electrical Maintenance Engineer - Offshore Operations", "", True),
+        ("Automation Specialist - PLC Programmer", "", True),
+        ("Department Manager", "Work in a clothing store.", False),
+        ("Technical Consultant", "Provide billing software support.", False),
+        ("Junior Maintenance Manager", "Industrial maintenance.", False),
+        ("Senior Sales Engineer", "Manage power generation accounts.", False),
+        ("Senior Payroll Specialist", "Lead manufacturing operations.", False),
+        ("Senior IT Support Specialist", "Mechanical engineering company.", False),
+        ("Maintenance Engineer", "General repairs.", False),
+    ],
+)
+def test_transferable_roles_are_domain_specific(title, description, expected):
+    posting = advertisement(description=description).model_copy(update={"title": title})
+    result = rank(posting, "greece_based", {}, {})
+    assert result.criteria["profile_relevant"] is expected
+    assert "compensation" not in result.criteria["scores"]
+    assert result.upper == result.lower == result.score
+
+
+@pytest.mark.parametrize(
+    ("title", "description", "related"),
+    [
+        ("Equipment Division Manager", "Commissioning for marine equipment.", True),
+        ("Equipment Division Manager", "Commissioning for office equipment.", False),
+        ("Operations Manager", "Manage dry bulk carriers operations.", True),
+        ("Operations Manager", "Run a logistics desk for tanker truck drivers.", False),
+        ("Repairs Coordinator / Engineer", "Supervise dry-docking of vessels.", True),
+        ("Technical Coordinator", "Set up internal training workshops.", False),
+        ("Shift Operations Supervisor", "Εποπτεία του ενεργειακού κέντρου.", True),
+        ("Operations Supervisor", "Oversee loading of liquid fuels.", True),
+        ("Project Manager", "Συντονισμός βιομηχανικών έργων.", True),
+        ("Project Manager", "Organise a trade fair for clients.", False),
+        ("Project Manager | PV Projects", "", True),
+        ("Operational Technology Lead", "Monitor SCADA networks.", True),
+        ("Senior Trainer", "Continuous improvement at a plant using Lean 6σ.", True),
+        ("Senior Trainer", "Salary negotiation and customer service.", False),
+        ("Process Engineer", "Lead process improvements in manufacturing.", True),
+        ("Process Engineer", "Our manufacturing company is growing.", False),
+        ("Quality Engineer", "ISO 9001 and root cause analysis.", True),
+        ("Quality Engineer", "Conduct routine product inspections.", False),
+        ("Industrialisation Manager", "Manage industrial suppliers for aerospace.", True),
+        ("Integrated Logistics Support Engineer", "Reliability and maintainability.", True),
+        ("Application Support Engineer", "Advise on computational fluid dynamics.", True),
+        ("Application Support Engineer", "Support enterprise accounts.", False),
+        ("Junior Quality Engineer", "ISO 9001 and root cause analysis.", False),
+        ("Assistant Equipment Division Manager", "Marine equipment commissioning.", False),
+    ],
+)
+def test_related_roles_require_specific_scope(title, description, related):
+    profile = {"experience": [{"skills": ["systems design"]}]}
+    job = advertisement(description=description + " Systems design.").model_copy(update={"title": title})
+    result = rank(job, "greece_based", {}, profile)
+    assert result.criteria["related_role"] is related
+    assert result.criteria["profile_relevant"] is related
+    assert bool(result.criteria["profile_relevance"]) is related
+
+
+def test_related_role_requires_work_history_and_preserves_score_and_gates():
+    job = advertisement(
+        description="ISO 9001, root cause analysis and equipment inspection.",
+        mandatory=["Security clearance required."],
+    ).model_copy(update={"title": "Quality Engineer"})
+    skills = [{"skills": ["equipment inspection"]}]
+    personal = rank(job, "greece_based", {}, {"independent_projects": skills})
+    assert not personal.criteria["profile_relevant"]
+    profile = {"experience": skills}
+    related = rank(job, "greece_based", {}, profile)
+    different = job.model_copy(update={"description": "Routine equipment inspection."})
+    assert related.score == rank(different, "greece_based", {}, profile).score
+    assert related.gate == "mandatory_evidence_required" and related.criteria["related_role"]
+    clear = job.model_copy(update={"mandatory": []})
+    assert rank(clear, "relocation_required", {}, profile).gate == "relocation_review"
+    assert rank(job, "greece_excluded", {}, profile).gate == "geography_ineligible"
+    consulting = job.model_copy(update={"company": "Deloitte", "location": "Athens"})
+    assert not rank(consulting, "greece_based", {}, profile).criteria["profile_relevant"]
+    assert not rank(advertisement(), "greece_based", {}, profile).criteria["related_role"]
+
+
+def test_pay_and_target_cannot_change_role_ranking():
+    job = advertisement(description="Lead testing and design.")
+    profile = {"experience": [{"skills": ["testing", "design"]}]}
+    expected = rank(job, "greece_based", {}, profile)
+    assert expected.criteria["weights"] == {
+        "experience": 31.25,
+        "seniority": 25,
+        "technical": 18.75,
+        "geography": 12.5,
+        "strategic": 12.5,
+    }
+    assert "below_target" not in expected.criteria
+    assert expected.score == expected.lower == expected.upper
+    for pay in (
+        {"type": "published_base", "annual_min_eur": 100, "annual_max_eur": 200},
+        {"type": "published_base", "annual_min_eur": 1000000},
+        {"type": "published_base", "annual_max_eur": 25000},
+        {"type": "published_total", "annual_max_eur": 1000},
+        {"type": "published_base", "confidence": "conflicting", "annual_min_eur": 0},
+    ):
+        assert (
+            rank(
+                job.model_copy(update={"salary": pay}),
+                "greece_based",
+                pay,
+                {**profile, "target_base_eur": 90000},
+            )
+            == expected
+        )
+    legacy = {
+        "weights": {
+            "experience": 25,
+            "seniority": 20,
+            "technical": 15,
+            "compensation": 20,
+            "geography": 10,
+            "strategic": 10,
+        },
+        "thresholds": {"priority": 80, "strong": 65, "exploratory": 50},
+    }
+    assert rank(job, "greece_based", {}, profile, legacy) == expected
+
+
+def test_opportunity_thresholds_and_priority_gate():
+    criteria = rank(advertisement(), "greece_based", {}, {}).criteria
+    thresholds = {name: criteria[f"{name}_threshold"] for name in ("priority", "strong", "exploratory")}
+    assert [opportunity_tier(score, thresholds, True) for score in (80, 79.9, 65, 64.9, 50, 49.9)] == [
+        "priority",
+        "strong",
+        "strong",
+        "exploratory",
+        "exploratory",
+        "lower",
+    ]
+    assert opportunity_tier(85, thresholds, False) == "review"
+
+
+def test_equivalent_skill_phrases_count_once_across_languages():
+    profile = {"experience": [{"skills": ["Fleet Technical Manager", "Project Management"]}]}
+    posting = advertisement(description="Διαχείριση έργων. Project management.")
+    scores = [
+        rank(posting.model_copy(update={"title": title}), "greece_based", {}, profile)
+        for title in ("Technical Fleet Manager", "Fleet Technical Manager")
+    ]
+    assert scores[0] == scores[1]
+    assert len(scores[0].criteria["experience"]) == 2
 
 
 @pytest.mark.parametrize(

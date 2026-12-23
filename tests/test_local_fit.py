@@ -8,6 +8,7 @@ from sqlalchemy import select
 from agents.local_fit import (
     assessment,
     choices,
+    cv_evidence,
     display_review,
     profile_key,
     refresh_fit,
@@ -60,6 +61,27 @@ def test_pinned_cv_does_not_fall_back(session):
     assert skills(session, None)[1] == "absent"
 
 
+def test_cv_comparison_is_local_and_keeps_evidence_types_separate(session):
+    profile, selected = bind_document(session)
+    jobs = [
+        Vacancy(id=1, title="Sampling manager", description="Mapping duties."),
+        Vacancy(id=2, title="Mapping lead", description=""),
+        Vacancy(id=3, title="Another role", description="Unlisted skill."),
+    ]
+    evidence = cv_evidence(session, jobs)
+    assert evidence[1]["label"] == "Work experience"
+    assert evidence[1]["work"] == ["sampling"] and evidence[1]["projects"] == ["mapping"]
+    assert evidence[2]["label"] == "Project only" and not evidence[2]["work"]
+    assert evidence[3]["label"] == "No overlap found"
+    assert "PRIVATE_SENTINEL" not in str(evidence)
+    profile.references["cv_sha256"] = "mismatch"
+    save_profile(session, profile)
+    assert cv_evidence(session, jobs)[1]["label"] == "CV unavailable"
+    session.delete(selected)
+    session.commit()
+    assert cv_evidence(session, jobs)[1]["status"] == "absent"
+
+
 def test_seniority_and_evidence_are_bounded_by_posting():
     labels = {
         "work": ["laboratory sampling", "finance manager"],
@@ -92,6 +114,18 @@ def test_requirement_display_keeps_preference_and_duration_separate():
     review = display_review(job, answer, "local:small")
     assert review["other_requirements"] == [preferred]
     assert review["check"] == required
+
+
+def test_employer_history_is_not_a_qualification_in_cached_or_new_reviews():
+    history = "Example has over 30 years of experience in construction."
+    minimum = "Minimum 4 years of experience in sales."
+    job = Vacancy(title="Manager", description=f"{history} {minimum}")
+    opts = choices({"work": [], "project": [], "cv_mentions": []}, {"1": history, "2": minimum})
+    assert opts["check"] == ["none", "2"]
+    cached = {"fit": "unclear", "check": history, "evidence": "Company profile"}
+    review = display_review(job, cached, "local:small")
+    assert review["check"] is None
+    assert review["other_requirements"] == [minimum]
 
 
 def test_project_evidence_cannot_establish_direct_fit():
@@ -173,6 +207,27 @@ async def test_local_fit_private_advisory_and_invalidated(engine, session, sourc
     assert (await refresh_fit(engine, settings, [job]))["fit_reviewed"] == 1
     assert (await refresh_fit(engine, settings, [job]))["fit_cached"] == 1
     assert len(requests) == 1
+    new_jobs = []
+    for i in [2, 3]:
+        another, _ = ingest(
+            session,
+            Posting(
+                company=f"Example {i}",
+                title=f"Technical Manager {i}",
+                location="Athens",
+                url=f"https://example.com/job/{i}",
+                description=job.description,
+                published_at=utcnow(),
+            ),
+            source,
+            profile.model_dump(),
+        )
+        new_jobs.append(another)
+    session.commit()
+    limited = settings.model_copy(update={"local_evidence_limit": 1})
+    batch = await refresh_fit(engine, limited, [job, *new_jobs])
+    assert batch == {"fit_cached": 1, "fit_skipped": 1, "fit_reviewed": 1, "fit_failed": 0}
+    assert (await refresh_fit(engine, limited, [job, *new_jobs]))["fit_reviewed"] == 1
     session.expire_all()
     assert before == (job.match_score, job.eligibility, session.get(Match, job.id).tier)
     review = review_rows(session, [job], model)[job.id]

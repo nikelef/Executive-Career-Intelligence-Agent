@@ -21,6 +21,16 @@ def slug(value: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", normalize(value)).strip("-")
 
 
+def is_operational(source: Source) -> bool:
+    """Only a successful live collection can establish or restore operational status."""
+    return bool(
+        source.enabled
+        and source.verification_status == "validated"
+        and source.operational_at
+        and (not source.last_failure or source.last_failure < source.operational_at)
+    )
+
+
 def is_vacancy_publisher(source: Source) -> bool:
     return (
         source.adapter not in {"directory", "news_rss"}
@@ -183,11 +193,42 @@ def employer_for(session: Session, name: str, sector: str | None = None) -> Empl
     return employer
 
 
+def refresh_listing_selectors(source: Source, spec: SourceSpec) -> None:
+    """Upgrade only known old selectors on the original route, preserving local policy."""
+    previous = {
+        "seed-infinite-orbits": {"title_selector": "h3"},
+        "ergazomenos-gr": {
+            "entry_selector": '.aggelia-row-card:has(a[href*="/el/job/"])',
+            "link_selector": 'a[href*="/el/job/"]',
+        },
+    }.get(source.id)
+    if not previous or source.adapter != "html" or source.settings.get("career_url") != spec.career_url:
+        return
+    options = source.settings.get("options", {})
+    updated = dict(options)
+    if all(options.get(key) == value for key, value in previous.items()):
+        updated.update({key: spec.options[key] for key in previous})
+    if (
+        source.id == "seed-infinite-orbits"
+        and updated.get("title_selector") == updated.get("link_selector") == "h3 a[href]"
+        and updated.get("entry_selector") == spec.options["entry_selector"]
+        and not any(key.startswith("detail_") for key in updated)
+    ):
+        updated.update(detail_greek_location_only=True, detail_structured=True)
+    if updated != options:
+        source.settings = {**source.settings, "options": updated}
+        source.operational_at = None
+        source.verification_status = "unverified"
+        source.next_due = None
+
+
 def import_registry(session: Session) -> int:
     specs, categories = registry_specs()
     session.execute(update(Source).where(Source.id.in_(excluded_source_ids())).values(enabled=False))
     for spec in specs:
         existing = session.get(Source, spec.source_id)
+        if existing:
+            refresh_listing_selectors(existing, spec)
         ignore_discoveries = spec.options.get("ignore_discoveries") is True
         promote_seed = False
         if spec.source_id.startswith("seed-") and spec.enabled:

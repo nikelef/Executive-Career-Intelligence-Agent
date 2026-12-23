@@ -1,46 +1,51 @@
 import json
 import os
-from datetime import timedelta
+from datetime import datetime, timedelta
+from html import escape
+from pathlib import Path
+from urllib.parse import urlencode
+from zoneinfo import ZoneInfo
 
 import httpx
 import pandas as pd
 import streamlit as st
 import yaml
 
-from app.config import CONFIG, VACANCY_SCOPE_HEADER, Settings, load_yaml
+from app.config import CONFIG, UNDATED_WINDOW_DAYS, VACANCY_SCOPE_HEADER, Settings, load_yaml
+from app.mail import YAHOO_ALERT_FOLDER, yahoo_alerts
 from app.operations import STATUSES
 from app.ranking import GREECE_BASED
+from app.reporting import export_table
+from app.source_websites import website_host
 
 SETTINGS = Settings()
 API_URL = os.environ.get("ECIA_DASHBOARD_API_URL", "http://127.0.0.1:8000").rstrip("/")
-PAGES = (
-    "Executive Overview",
-    "Vacancy Explorer",
-    "Source Coverage",
-    "Source Onboarding",
-    "Employer Registry",
-    "Maritime Intelligence",
-    "Aerospace and Defence Intelligence",
-    "Energy and Environmental Intelligence",
-    "AI Recruitment Agents",
-    "Candidate Profile",
-    "Application Tracker",
-    "Settings",
-)
+PAGES = {
+    "Overview": ":material/dashboard: Overview",
+    "Opportunities": ":material/work_outline: Opportunities",
+    "Recruiters": ":material/groups: Recruiters",
+    "Applications": ":material/checklist: Applications",
+    "Settings": ":material/settings: Settings",
+}
+SECTORS = {"Maritime": "maritime", "Aerospace & defence": "aerospace", "Energy & environment": "energy"}
 PENDING_RECRUITERS = "Pending recruiters"
 PENDING_PUBLISHERS = "Publishers awaiting a route"
+PUBLISHER_GAPS = {
+    "review_website": "websites to review",
+    "manual_alert": "manual or alert-only sources",
+    "find_website": "websites to identify",
+    "discovery_checked": "sites checked without a usable feed",
+    "feed_review": "feeds to review",
+    "discovery_blocked": "blocked website checks",
+    "validation_blocked": "blocked feed checks",
+    "no_public_listings": "without public listings",
+    "excluded": "excluded",
+}
 SOURCE_MARKETS = {"All markets": "all", "Greece": "greece", "International / untagged": "international"}
+ROLE_SCOPES = {"all": "All matches", "core": "Core roles", "related": "Related roles"}
 
-st.set_page_config(page_title="ECIA Executive Intelligence", page_icon="📊", layout="wide")
-st.markdown(
-    """<style>
-    [data-testid="stAppViewContainer"]{background:#f2f5f8}
-    [data-testid="stSidebar"]{background:#e5edf6}
-    [data-testid="stMetric"]{background:white;border:1px solid #dce5ed;border-radius:12px;padding:1rem}
-    h1,h2,h3{color:#102d4c}
-    </style>""",
-    unsafe_allow_html=True,
-)
+st.set_page_config(page_title="ECIA · Career intelligence", page_icon=":material/work:", layout="wide")
+st.html(f"<style>{Path(__file__).with_name('style.css').read_text(encoding='utf-8')}</style>")
 
 
 def request(method: str, path: str, **kwargs):
@@ -68,18 +73,50 @@ def get(path, **kwargs):
     return request("GET", path, **kwargs)
 
 
-def table(rows, *, key=None):
+def level_label(tier):
+    return {"lower": "Below band", "review": "Needs review"}.get(tier, (tier or "").capitalize())
+
+
+def table(rows, *, key=None, compact=False):
     if not rows:
         st.info("No records match this view.")
         return
     frame = pd.DataFrame(rows)
     if "job_description_url" in frame:
         frame = frame.drop(columns=["source_url"], errors="ignore")
-        primary = ["company", "position", "job_description_url", "application_url", "location"]
+        primary = ["company", "job_description_url", "location", "position", "application_url"]
         if "local_fit" in frame:
             frame = frame.rename(columns={"local_fit": "CV fit", "assessed_scope": "Role scope"})
-            primary[2:2] = ["CV fit", "Role scope"]
+            primary[4:4] = ["CV fit", "Role scope"]
         frame = frame[[*primary, *(column for column in frame if column not in primary)]]
+        if compact:
+            fields = {
+                "position": "Position",
+                "company": "Company",
+                "job_description_url": "job_description_url",
+                "location": "Location",
+                "action": "Next step",
+                "tier": "Level",
+                "score": "Score",
+                "cv_evidence": "CV evidence",
+                "CV fit": "CV fit",
+                "role_scope": "Match",
+                "verification": "Status",
+                "working_arrangement": "Arrangement",
+                "employment_type": "Contract",
+                "application_url": "application_url",
+                "publication_date": "Posted",
+            }
+            if "publication_date" in frame and frame["publication_date"].isna().all():
+                fields.pop("publication_date")
+                fields["first_seen_utc"] = "First seen"
+            frame = frame[[field for field in fields if field in frame]].rename(columns=fields)
+            if "Status" in frame:
+                frame["Status"] = frame["Status"].str.replace("_", " ").str.capitalize()
+            if "Level" in frame:
+                frame["Level"] = frame["Level"].map(level_label)
+            if "Match" in frame:
+                frame["Match"] = frame["Match"].str.capitalize()
     elif "website_url" in frame:
         primary = [
             "name",
@@ -108,7 +145,13 @@ def table(rows, *, key=None):
             }
         )
     for column in frame.columns:
-        if column.endswith("_utc") or column in {"published_at", "publication_date", "last_interaction"}:
+        if column.endswith("_utc") or column in {
+            "published_at",
+            "publication_date",
+            "last_interaction",
+            "Posted",
+            "First seen",
+        }:
             values = pd.to_datetime(frame[column], format="mixed", utc=True, errors="coerce")
             if values.notna().any():
                 frame[column] = values.dt.tz_convert(SETTINGS.timezone).dt.strftime("%Y-%m-%d %H:%M %Z")
@@ -119,7 +162,7 @@ def table(rows, *, key=None):
                 )
             )
     columns = {
-        name: st.column_config.LinkColumn(label)
+        name: st.column_config.LinkColumn(label, display_text="Open ↗")
         for name, label in {
             "job_description_url": "Job description",
             "application_url": "Apply",
@@ -146,27 +189,138 @@ def downloads(table_name):
             )
 
 
+def navigate(page: str, **state):
+    st.session_state.update(state)
+    st.session_state["next_page"] = page
+    st.rerun()
+
+
 def executive_overview():
-    if st.button("Search now", type="primary"):
+    today = datetime.now(ZoneInfo(SETTINGS.timezone))
+    st.html(f'<div class="ecia-kicker">Greece &nbsp; / &nbsp; {today:%A, %d %B %Y}</div>')
+    title, report, search = st.columns([3.5, 1.1, 1.2], vertical_alignment="center")
+    title.title("Overview")
+    if search.button("Search now", icon=":material/search:", type="primary", width="stretch"):
         run = request("POST", "/search")
         st.success(f"Search {run['run_id']} requested. Results appear as each source finishes.")
-    st.caption("Press Search now to start a full search.")
-    search_summary()
-    if st.button("Generate executive report"):
+    if report.button(
+        "Report", icon=":material/description:", width="stretch", help="Generate executive report"
+    ):
         st.success(f"Report generated for {request('POST', '/report')['date']}")
-        st.download_button("Download Markdown", get("/report/md"), "executive.md")
-        st.download_button("Download HTML", get("/report/html"), "executive.html")
+        left, right = st.columns(2)
+        left.download_button("Download Markdown", get("/report/md"), "executive.md")
+        right.download_button("Download HTML", get("/report/html"), "executive.html")
+    search_summary()
+
+
+def highlights(values):
+    parts = "".join(
+        f'<div class="ecia-stat"><span>{escape(label)}</span><b>{value:,}</b></div>'
+        for label, value in values
+    )
+    st.html(f'<div class="ecia-highlights">{parts}</div>')
+
+
+def match_preview(data):
+    days = data.get("preview_days", 3)
+    title, action = st.columns([3, 1], vertical_alignment="center")
+    title.subheader(
+        "Today’s shortlist · Past 72 hours" if days == 3 else "Today’s shortlist · Past 7 days"
+    )
+    if action.button("All opportunities", icon=":material/arrow_forward:", width="stretch"):
+        navigate(
+            "Opportunities",
+            **{"vacancy-period": days, "opportunity_view": "All roles", "role_focus": "all"},
+        )
+    preview = data.get("preview", [])
+    if days == 7 and preview:
+        st.caption("No new matches in the past 72 hours. Showing this week's matches.")
+    if not preview:
+        st.info("No recent matches. Open Opportunities to explore a longer period.")
+        return
+    roles = []
+    for job in preview:
+        link = job["url"] or ""
+        safe = website_host(link)
+        tag = "a" if safe else "div"
+        href = f' href="{escape(link)}" target="_blank" rel="noopener noreferrer"' if safe else ""
+        company = job["company"]
+        if company and company.count("(") > company.count(")"):
+            company = company.rsplit("(", 1)[0].strip() or company
+        subtitle = " · ".join(filter(None, (company, job["location"])))
+        status = "Verified" if job["verified"] else "Listed"
+        score = f" · {job['score']:g}/100" if job.get("score") is not None else ""
+        if job.get("tier"):
+            score += f" · {escape(level_label(job['tier']))}"
+        if job.get("cv_evidence"):
+            score += f" · CV · {escape(job['cv_evidence'])}"
+        decision = job.get("action", "Investigate")
+        style = {"Apply": "verified", "Investigate": "review"}.get(decision, "")
+        badge = f'<span class="{style}">{escape(decision)}</span>'
+        note = f"Check “{job['check']}”" if job.get("check") else job.get("reason", "")
+        arrow = "<i>↗</i>" if safe else ""
+        roles.append(
+            f'<{tag} class="ecia-role"{href}><div><strong>{escape(job["position"])}</strong>'
+            f"<small>{escape(subtitle)} · {status}{score}</small>"
+            f'<small class="ecia-next">{escape(note)}</small></div>{badge}{arrow}</{tag}>'
+        )
+    st.html('<div class="ecia-list">' + "".join(roles) + "</div>")
+
+
+def coverage_bars(data):
+    publishers = data.get("vacancy_publisher_coverage", {})
+    if "target" not in publishers:
+        st.caption("Publisher progress will appear after the API restarts.")
+        return
+    group = publishers["all"]
+    live = group["operational"]
+    remaining = publishers["remaining"]
+    stats = [
+        (
+            "Search reliability today",
+            group["completed"],
+            group["enabled"],
+            "enabled publishers completed",
+        ),
+        ("Publisher coverage", live, group["registered"], "registered publishers operational"),
+        (
+            "Expansion goal",
+            live,
+            publishers["target"],
+            f"{remaining:,} more needed" if remaining else "Goal reached",
+        ),
+    ]
+    bars = []
+    for label, completed, total, detail in stats:
+        count = f"{completed:,} / {total:,}"
+        percent = f"{100 * completed / total:.1f}% · " if total else ""
+        bars.append(
+            f'<div class="ecia-track">{label}<b>{count}</b>'
+            f'<meter aria-label="{label}" min="0" max="{max(total, 1)}" value="{min(completed, total)}"></meter>'
+            f"<small>{percent}{detail}</small></div>"
+        )
+    st.html('<div class="ecia-bars">' + "".join(bars) + "</div>")
+    greek = publishers["greece"]
+    st.caption(
+        f"{group['enabled'] - group['completed']:,} enabled publishers without a completed search today · "
+        f"{group['outside_daily_search']:,} publishers outside automatic search · "
+        f"{greek['operational']:,} of {greek['registered']:,} Greek publishers operational · "
+        f"{group['indexed_operational']:,} operational publishers use indexed listings."
+    )
 
 
 def open_onboarding(view: str):
-    st.session_state["next_page"] = "Source Onboarding"
-    st.session_state["onboarding_view"] = view
-    st.rerun()
+    navigate(
+        "Settings", settings_view="Advanced", advanced_tool="Source onboarding", onboarding_view=view
+    )
 
 
 def run_issues(run: dict):
     run_id = run["id"]
-    if not st.toggle(f"Show failed or partial sources for search #{run_id}", key=f"run-issues-{run_id}"):
+    if not st.toggle(
+        f"Search #{run_id} · {run['failed_or_partial']:,} failed or partial at the time",
+        key=f"run-issues-{run_id}",
+    ):
         return
     rows = get(f"/runs/{run_id}/issues")
     table(
@@ -175,19 +329,23 @@ def run_issues(run: dict):
                 "Source": row["source"],
                 "Market tag": row["market"],
                 "Outcome": row["outcome"].replace("_", " "),
+                "Operational now": row.get("operational_now"),
                 "Details": row["details"],
                 "HTTP status": row["http_status"],
             }
             for row in rows
         ],
-        key="run-issue-table",
+        key=f"run-issue-table-{run_id}",
     )
     retryable = {row["source_id"]: row["source"] for row in rows if row["can_retry"]}
     if retryable:
         source_id = st.selectbox(
-            "Source with a temporary failure", list(retryable), format_func=retryable.__getitem__
+            "Source with a temporary failure",
+            list(retryable),
+            format_func=retryable.__getitem__,
+            key=f"retry-source-{run_id}",
         )
-        if st.button("Retry selected source"):
+        if st.button("Retry selected source", key=f"retry-{run_id}"):
             result = request("POST", "/runs", json={"source_id": source_id})
             st.success(f"Retry queued as search #{result['run_id']}.")
 
@@ -204,111 +362,123 @@ def search_summary():
         ),
         None,
     )
-    if last_search:
-        st.caption(
-            f"Latest full search #{last_search['id']} · {last_search['status'].capitalize()} · "
-            f"{last_search['completed']:,} completed · "
-            f"{last_search['failed_or_partial']:,} failed or partial · "
-            f"{last_search['not_searched']:,} outside vacancy collection for this run."
-        )
-        if onboarding := last_search.get("onboarding"):
-            checked = onboarding["homepages_checked"]
-            feeds = onboarding["feeds_checked"]
-            if checked or feeds:
-                details = []
-                if checked:
-                    details.append(f"{checked:,} approved homepages checked for careers links")
-                if feeds:
-                    details.append(f"{onboarding['feeds_validated']:,} of {feeds:,} feeds validated")
-                st.caption("Source onboarding · " + " · ".join(details))
-    if runs and runs[0] != last_search:
-        targeted = runs[0]
-        if targeted.get("mode") == "recruiter_onboarding":
-            onboarding = targeted.get("onboarding", {})
-            st.caption(
-                f"Latest recruiter check #{targeted['id']} · {targeted['status'].capitalize()} · "
-                f"{onboarding.get('homepages_checked', 0):,} homepages checked · "
-                f"{onboarding.get('feeds_validated', 0):,} of {onboarding.get('feeds_checked', 0):,} feeds validated"
-            )
-        else:
-            st.caption(
-                f"Latest targeted search #{targeted['id']} · {targeted['status'].capitalize()} · "
-                f"{targeted['completed']:,} of {targeted['sources']:,} selected sources completed · "
-                f"{targeted['failed_or_partial']:,} failed or partial."
-            )
-    st.subheader("Current coverage")
-    st.caption("Today's completion totals include full and targeted searches.")
     data = get("/overview")
-    configured, *publisher_columns = st.columns(3)
-    configured.metric(
-        "Configured sources completed today", f"{data['successful_enabled']:,} / {data['enabled']:,}"
+    highlights(
+        [
+            ("Matches · 72 hours", data["new_vacancies"]),
+            ("Verified · 72 hours", data["verified_active"]),
+            (
+                "Strong or priority · 72 hours",
+                data["priority"] + data.get("opportunity_levels", {}).get("strong", 0),
+            ),
+            ("Matches · 7 days", data.get("weekly_matches", 0)),
+        ]
     )
-    if (percent := data.get("coverage_enabled_pct")) is not None:
-        configured.caption(f"{percent:.2f}% of configured sources")
-    if publishers := data.get("vacancy_publisher_coverage"):
-        for column, key, label in zip(
-            publisher_columns,
-            ("all", "greece"),
-            ("Registered vacancy publishers covered today", "Publishers tagged Greece covered today"),
-            strict=True,
-        ):
-            stats = publishers[key]
-            column.metric(label, f"{stats['completed']:,} / {stats['registered']:,}")
-            details = [f"{stats['outside_daily_search']:,} outside the configured search"]
-            if (percent := stats.get("coverage_pct")) is not None:
-                details.insert(0, f"{percent:.2f}% of registered publishers")
-            column.caption(" · ".join(details))
-            if later_failures := stats.get("failed_after_success"):
-                column.caption(
-                    f"{later_failures:,} completed earlier today but failed or returned partial results "
-                    "on their latest check."
+    recent = [row for row in (last_search, runs[0] if runs and runs[0] != last_search else None) if row]
+    for row in recent:
+        if row["status"] in ("queued", "running"):
+            st.info(f"Search #{row['id']} {row['status']} · {row['completed']:,} sources completed")
+    match_preview(data)
+    with st.container(horizontal=True):
+        if related := data.get("weekly_related"):
+            if st.button(
+                f"Related roles this week ({related})", icon=":material/work_outline:", type="tertiary"
+            ):
+                navigate(
+                    "Opportunities",
+                    **{"vacancy-period": 7, "opportunity_view": "All roles", "role_focus": "related"},
                 )
+        if count := data.get("undated_matches"):
+            if st.button(
+                f"Review undated matches ({count})", icon=":material/event_busy:", type="tertiary"
+            ):
+                navigate("Opportunities", opportunity_view="Undated")
+    heading, recruiters = st.columns([3, 1], vertical_alignment="center")
+    heading.subheader("Publisher coverage and reliability")
+    if recruiters.button("Recruiters", icon=":material/groups:", width="stretch"):
+        navigate("Recruiters")
+    coverage_bars(data)
+    with st.expander("Search history and coverage details"):
+        if not runs:
+            st.caption("Use Search now to start your first full search.")
+        for row in recent:
+            if row["failed_or_partial"]:
+                run_issues(row)
+            if row == last_search:
+                st.caption(
+                    f"Latest full search #{row['id']} · {row['status'].capitalize()} · "
+                    f"{row['completed']:,} completed · {row['failed_or_partial']:,} failed or partial · "
+                    f"{row['not_searched']:,} outside vacancy collection for this run."
+                )
+            elif row.get("mode") == "recruiter_onboarding":
+                st.caption(
+                    f"Latest recruiter check #{row['id']} · {row['status'].capitalize()} · "
+                    f"{row['completed']:,} collections completed"
+                )
+            else:
+                label = "recruiter" if row.get("mode") == "recruiter_search" else "targeted"
+                st.caption(
+                    f"Latest {label} search #{row['id']} · {row['status'].capitalize()} · "
+                    f"{row['completed']:,} of {row['sources']:,} selected sources completed · "
+                    f"{row['failed_or_partial']:,} failed or partial."
+                )
+            if onboarding := row.get("onboarding"):
+                checks = []
+                if checked := onboarding["homepages_checked"]:
+                    checks.append(f"{checked:,} approved homepages checked for careers links")
+                if feeds := onboarding["feeds_checked"]:
+                    checks.append(f"{onboarding['feeds_validated']:,} of {feeds:,} feeds validated")
+                if checks:
+                    st.caption("Source onboarding · " + " · ".join(checks))
+        st.caption("Today's completion totals include full and targeted searches.")
         st.caption(
-            f"Tracked separately · {publishers['directories']:,} directories · "
-            f"{publishers['ats_vendors']:,} ATS vendors · "
-            f"{publishers['shared_entries']:,} entries with a shared collection route"
+            f"All sources · {data['successful_enabled']:,} of {data['enabled']:,} configured sources completed today · "
+            f"{data['discovered']:,} registered · "
+            f"{data['discovered'] - data['enabled']:,} outside the configured search"
         )
-        gaps, recruiters = st.columns(2)
-        if gaps.button("Review publisher onboarding gaps"):
-            open_onboarding(PENDING_PUBLISHERS)
-        if recruiters.button("Review pending recruiters"):
-            open_onboarding(PENDING_RECRUITERS)
-    if last_search and last_search["failed_or_partial"]:
-        run_issues(last_search)
-    if runs and runs[0] != last_search and runs[0]["failed_or_partial"]:
-        run_issues(runs[0])
-    if "weekly_matches" in data:
+        if publishers := data.get("vacancy_publisher_coverage"):
+            st.caption(
+                "Reliability counts each enabled publisher once after a successful search today. "
+                "Coverage counts publishers whose latest live collection succeeded, even if it ran before today."
+            )
+            for key, label in (("all", "All publishers"), ("greece", "Greek market publishers")):
+                stats = publishers[key]
+                st.caption(
+                    f"{label} · {stats['completed']:,} of {stats['enabled']:,} enabled completed today · {stats['outside_daily_search']:,} outside daily search"
+                )
+                if failures := stats.get("failed_after_success"):
+                    st.caption(
+                        f"{failures:,} completed earlier today but failed or returned partial results later."
+                    )
+            st.caption(
+                f"Tracked separately · {publishers['directories']:,} directories · "
+                f"{publishers['ats_vendors']:,} ATS vendors · {publishers['shared_entries']:,} shared routes"
+            )
+            if backlog := publishers.get("outside_by_status"):
+                st.markdown("**Why publishers are outside automatic search**")
+                st.caption(
+                    " · ".join(
+                        f"{count:,} {PUBLISHER_GAPS.get(status, status.replace('_', ' '))}"
+                        for status, count in sorted(
+                            backlog.items(), key=lambda pair: (-pair[1], pair[0])
+                        )
+                    )
+                )
+            gaps, pending = st.columns(2)
+            if gaps.button("Review publisher onboarding gaps"):
+                open_onboarding(PENDING_PUBLISHERS)
+            if pending.button("Review pending recruiters"):
+                open_onboarding(PENDING_RECRUITERS)
+    with st.expander("Verification, CV evidence and activity"):
+        cost = data["ai_cost_recorded_eur"]
         st.caption(
-            f"Vacancy Explorer · Past seven days · {data['weekly_matches']} active matches · "
-            f"{data['weekly_verified']} directly verified"
+            f"{data.get('weekly_verified', 0):,} verified matches in 7 days · "
+            f"{data.get('preview_cv_work', 0):,} matches with work skills in the selected CV over {data.get('preview_days', 3)} days"
         )
-    fields = {
-        "discovered": "Registered sources",
-        "enabled": "Configured for search",
-        "registry_backlog": "Entries outside the configured search",
-        "new_vacancies": "Active matches posted in 3 days",
-        "verified_active": "Directly verified in this window",
-        "priority": "Priority opportunities",
-        "published_base_salary_with_eur_minimum": "Published base in EUR",
-        "new_directory_records": "New directory records",
-        "intelligence_signals": "Recruitment signals",
-        "ai_calls": "AI inference requests today",
-        "ai_cost_recorded_eur": "Recorded AI costs (EUR)",
-    }
-    for index, (field, label) in enumerate(fields.items()):
-        if index % 4 == 0:
-            columns = st.columns(4)
-        if field == "registry_backlog":
-            value = data["discovered"] - data["enabled"]
-        else:
-            value = data[field]
-        columns[index % 4].metric(
-            label,
-            f"{value}%"
-            if field.endswith("_pct") and value is not None
-            else "Unavailable"
-            if value is None
-            else value,
+        st.caption(
+            f"Today · {data['new_directory_records']:,} new directory records · "
+            f"{data['intelligence_signals']:,} recruitment signals · {data['ai_calls']:,} AI requests · "
+            + (f"€{cost:.2f} recorded" if cost is not None else "AI cost unavailable")
         )
 
 
@@ -344,9 +514,123 @@ def show_weekly_vacancies():
     st.session_state["vacancy-period"] = 7
 
 
-def vacancy_explorer(sector=None):
-    params = {}
+def explain_score(record):
+    if cv := record.get("cv_comparison"):
+        st.subheader(f"CV evidence · {cv['label']}")
+        if cv["status"] != "read":
+            st.caption("The selected CV could not be checked. Review the document in Settings.")
+        elif not any(cv[key] for key in ("work", "related", "projects", "mentions")):
+            st.caption(
+                "No matching skill phrases found. Check the original duties for equivalent experience."
+            )
+        for key, label in (
+            ("work", "Employment"),
+            ("related", "Related work"),
+            ("projects", "Independent projects"),
+            ("mentions", "Other CV terms"),
+        ):
+            if cv[key]:
+                st.text(f"{label} · " + ", ".join(cv[key]))
+        st.caption("Skill overlap alone cannot establish years of experience or credentials.")
+    for fields in (
+        (("industry", "Industry"), ("seniority", "Seniority"), ("verification", "Listing")),
+        (
+            ("location", "Location"),
+            ("working_arrangement", "Work arrangement"),
+            ("employment_type", "Contract"),
+        ),
+    ):
+        st.text(
+            " · ".join(
+                f"{label} — {str(record.get(key) or 'Unknown').replace('_', ' ')}"
+                for key, label in fields
+            )
+        )
+    if assessment := record.get("assessment"):
+        st.subheader(f"Next step · {assessment['action']}")
+        st.write(assessment["reason"])
+        if not record.get("cv_comparison") or record["cv_comparison"]["status"] != "read":
+            st.text(assessment["experience"])
+        st.text(f"Progression · {assessment['progression']}")
+        gaps = record.get("gaps") or []
+        if gaps:
+            st.warning("These mandatory qualifications need evidence.")
+            for gap in gaps:
+                st.text(gap)
+        if checks := assessment["checks"]:
+            st.caption("Qualification and experience wording to check against your CV")
+            for phrase in checks:
+                st.text(phrase)
+        elif not gaps:
+            st.caption(
+                "No specific qualification gap detected. Check all requirements in the original ad."
+            )
+        if record.get("preferred"):
+            st.caption("Preferred qualifications")
+            for item in record["preferred"]:
+                st.text(item)
+    scoring = record.get("scoring") or {}
+    weights = scoring.get("weights", {})
+    scores = scoring.get("scores", {})
+    if not weights or not scores or record.get("score") is None:
+        return
+    score = record["score"]
+    threshold = scoring["priority_threshold"]
+    tier = level_label(record["tier"])
+    st.subheader(f"{tier} · {score:g} / 100")
+    if score < threshold:
+        st.caption(f"{threshold - score:g} points below the priority threshold of {threshold:g}.")
+    elif record["eligibility_gate"] != "eligible" or not scoring.get("profile_relevant"):
+        st.caption("Priority also requires profile relevance and a cleared eligibility check.")
+    with st.expander("How this score was calculated"):
+        st.caption(
+            f"Seniority · {record['seniority'].capitalize()}   |   "
+            f"Eligibility · {record['eligibility_gate'].replace('_', ' ')}"
+        )
+        components = []
+        for key, weight in weights.items():
+            value = scores.get(key)
+            if value is None:
+                continue
+            points = value * weight / 100
+            components.append(
+                {
+                    "Factor": key.capitalize(),
+                    "Points": round(points, 2),
+                    "Maximum": weight,
+                    "Score": f"{value:g} / 100",
+                }
+            )
+        st.dataframe(components, hide_index=True, width="stretch")
+        for key, label in (
+            ("experience", "Professional skills"),
+            ("related_experience", "Related work experience"),
+            ("independent_projects", "Independent projects"),
+        ):
+            if matches := scoring.get(key):
+                st.text(f"{label} · " + ", ".join(matches))
+        if not scoring.get("experience"):
+            st.caption("No direct professional skill phrase was found in the available text.")
+        if scoring.get("related_experience"):
+            st.caption("Related experience contributes to work history only.")
+    description = record.get("description") or ""
+    if description.rstrip().endswith(("...", "…")):
+        st.caption("The description appears truncated. Check the original listing for requirements.")
+
+
+def vacancy_explorer(sector=None, *, undated=False):
+    params: dict = {}
     sector_page = sector is not None
+    if undated:
+        params.update(undated=True, days=UNDATED_WINDOW_DAYS)
+        st.caption(
+            f"Openings without a posting date appear for {UNDATED_WINDOW_DAYS * 24} hours from first discovery. "
+            "Finding the same opening again does not restart the clock."
+        )
+    else:
+        st.caption("Active Greece-based vacancies that match your profile.")
+    filters = st.columns([2, 1, 1] if sector_page or undated else [2, 1, 1, 1])
+    params["query"] = filters[0].text_input("Company or position")
     if sector is None:
         sectors = {
             "All sectors": None,
@@ -355,34 +639,74 @@ def vacancy_explorer(sector=None):
             "Energy and environment": "energy",
             "Technology": "technology",
         }
-        sector = sectors[st.selectbox("Sector", list(sectors))]
+        sector = sectors[filters[1].selectbox("Sector", list(sectors))]
     if sector:
         params["sector"] = sector
-    st.caption("Active Greece-based vacancies that match your profile.")
-    params["days"] = st.selectbox(
-        "Posted in the past",
-        (3, 7, 30),
-        index=2 if sector_page else 0,
-        key="sector-period" if sector_page else "vacancy-period",
-        format_func=lambda days: f"{days} days",
+    if not undated:
+        params["days"] = filters[-2].selectbox(
+            "Posted in the past",
+            (3, 7, 30),
+            index=2 if sector_page else 0,
+            key="sector-period" if sector_page else "vacancy-period",
+            format_func=lambda days: f"{days} days",
+        )
+    focus = filters[-1].selectbox(
+        "Role focus",
+        list(ROLE_SCOPES),
+        format_func=ROLE_SCOPES.__getitem__,
+        key="role_focus" if not sector_page and not undated else f"role-focus-{sector}-{undated}",
+        help="Related roles extend the search to other titles with relevant technical or leadership responsibilities. They use the same scoring rules.",
     )
-    left, middle = st.columns(2)
-    params["query"] = left.text_input("Company or position")
-    params["minimum"] = middle.slider("Minimum provisional score", 0, 100, 0)
-    status = st.selectbox(
-        "Verification",
-        [
-            "All",
-            "verified_active",
-            "employer_listed",
-            "recruiter_listed",
-        ],
+    if focus != "all":
+        params["role_scope"] = focus
+    thresholds = load_yaml(CONFIG / "scoring.yaml")["thresholds"]
+    st.caption(
+        f"Priority {thresholds['priority']}+ · Strong {thresholds['strong']} to under {thresholds['priority']} · "
+        f"Exploratory {thresholds['exploratory']} to under {thresholds['strong']}."
     )
+    with st.expander("Level, score and verification"):
+        level = st.selectbox(
+            "Opportunity level",
+            ["all", "priority", "strong", "exploratory", "lower", "review"],
+            format_func=level_label,
+        )
+        if level != "all":
+            params["tier"] = level
+        left, middle, right = st.columns([2, 2, 1])
+        params["minimum"] = left.slider("Minimum match score", 0, 100, 0)
+        status = middle.selectbox(
+            "Verification",
+            ["All", "verified_active", "employer_listed", "recruiter_listed"],
+            format_func=lambda value: value.replace("_", " ").capitalize(),
+        )
+        page = right.number_input("Result page", min_value=1, value=1, step=1)
     if status != "All":
         params["verification"] = status
-    page = st.number_input("Result page", min_value=1, value=1, step=1)
     params["offset"] = (page - 1) * 500
     rows = get("/vacancies", params=params)
+    if rows and "cv_evidence" in rows[0]:
+        supported = sum(row["cv_evidence"] == "Work experience" for row in rows)
+        if 0 < supported < len(rows) and st.toggle(
+            f"Work skills found in CV only ({supported} of {len(rows)} on this page)"
+        ):
+            rows = [row for row in rows if row["cv_evidence"] == "Work experience"]
+    actions = [row.get("action") for row in rows]
+    if len(set(actions)) > 1:
+        options = [name for name in ("Apply", "Investigate", "Skip") if name in actions]
+        decision = st.segmented_control(
+            "Next step on this page",
+            ["All", *options],
+            format_func=lambda value: (
+                f"{value} ({len(actions) if value == 'All' else actions.count(value)})"
+            ),
+            default="All",
+            key=f"actions-{sector}-{params['days']}-{undated}-{focus}-{level}",
+        )
+        if decision in options:
+            rows = [row for row in rows if row["action"] == decision]
+    if undated and not rows:
+        st.info("No new undated openings match this view.")
+        return
     if not rows and not sector_page and params["days"] == 3 and page == 1:
         week = get("/vacancies", params={**params, "days": 7})
         if week:
@@ -395,14 +719,26 @@ def vacancy_explorer(sector=None):
     if rows and "local_fit" in rows[0]:
         assessed = sum(bool(row["local_fit"]) for row in rows)
         st.caption(
-            f"Local CV review covers {assessed} of {len(rows)} results on this page. Select a vacancy below for evidence and next steps."
+            f"Local advisory review covers {assessed} of {len(rows)} results. Select a vacancy to compare duties, CV evidence and requirements."
         )
         if assessed:
             fit = st.selectbox(
-                "CV fit on this page", ["All", "Direct", "Transferable", "Weak", "Unclear", "Unreviewed"]
+                "CV fit on this page",
+                [
+                    "All",
+                    "Direct or transferable",
+                    "Direct",
+                    "Transferable",
+                    "Weak",
+                    "Unclear",
+                    "Unreviewed",
+                ],
             )
             if fit != "All":
-                rows = [row for row in rows if (row["local_fit"] or "unreviewed") == fit.lower()]
+                allowed = (
+                    {"direct", "transferable"} if fit == "Direct or transferable" else {fit.lower()}
+                )
+                rows = [row for row in rows if (row["local_fit"] or "unreviewed") in allowed]
                 if not rows:
                     st.info("No vacancies on this page match that CV fit.")
                     return
@@ -411,6 +747,8 @@ def vacancy_explorer(sector=None):
         and sector
         and not params["query"]
         and not params["minimum"]
+        and "tier" not in params
+        and "role_scope" not in params
         and status == "All"
         and page == 1
     ):
@@ -423,32 +761,41 @@ def vacancy_explorer(sector=None):
         ]
         operational = sum(source["operational"] for source in feeds)
         if not feeds:
-            st.info("This sector has no enabled vacancy sources. See Source Coverage for the register.")
+            st.info("No enabled vacancy sources. See Settings → Advanced → Source coverage.")
         elif not operational:
             st.info(
-                "Collection has yet to complete successfully for this sector. See Source Coverage for details."
+                "No completed collections for this sector yet. See Settings → Advanced → Source coverage."
             )
         else:
             st.info(
                 f"{operational} operational sources. The current sector results contain zero eligible vacancies."
             )
     else:
-        table(rows)
-    if not sector_page and params["days"] == 3:
-        downloads("vacancies")
+        table(rows, compact=True)
     if rows:
+        st.download_button(
+            f"Download these {len(rows)} results as CSV",
+            export_table(rows, "csv"),
+            file_name="vacancy-matches.csv",
+            mime="text/csv",
+            icon=":material/download:",
+            type="tertiary",
+            on_click="ignore",
+        )
         choices = {row["id"]: f"{row['company']} · {row['position']}" for row in rows}
         selected = st.selectbox(
             "Vacancy evidence", list(choices), format_func=lambda item: choices[item], index=None
         )
         if selected:
             record = get(f"/vacancies/{selected}")
+            if record["profile_match_reason"]:
+                label = "Related role" if record.get("role_scope") == "related" else "Core role"
+                st.caption(f"{label} · {record['profile_match_reason']}")
+            explain_score(record)
             st.link_button("Open job description", record["job_description_url"])
             if record["application_url"]:
                 st.link_button("Open application", record["application_url"])
-            if record["profile_match_reason"]:
-                st.caption(record["profile_match_reason"])
-            if record.get("gaps"):
+            if record.get("gaps") and not record.get("assessment"):
                 st.warning("These mandatory qualifications need evidence.")
                 for gap in record["gaps"]:
                     st.text(gap)
@@ -469,6 +816,9 @@ def vacancy_explorer(sector=None):
                 if st.form_submit_button("Save application status"):
                     request("PUT", f"/applications/{selected}", json={"status": state, "notes": notes})
                     st.success("Application history updated.")
+    if not undated and not sector_page and params["days"] == 3:
+        with st.expander("Export all matches from the past 72 hours"):
+            downloads("vacancies")
 
 
 def source_coverage():
@@ -485,8 +835,9 @@ def source_coverage():
     )
     c.metric("Sources unattempted", stats["not_attempted_total"])
     st.caption("Coverage counts sources with a successful collection during this period.")
-    term = st.text_input("Find a source").casefold()
-    filter_type = st.selectbox(
+    find, state = st.columns(2)
+    term = find.text_input("Find a source").casefold()
+    filter_type = state.selectbox(
         "Source state",
         [
             "All",
@@ -582,9 +933,135 @@ def onboarding_jobs(names: dict, source_id: str | None = None):
         yield job
 
 
-def source_onboarding():
+def recruiter_state(row):
+    if row["shared_source"]:
+        return "Shared"
+    if row["enabled"]:
+        failure = row.get("last_failure_utc")
+        if row["status"] in {"daily_partial", "access_restricted"} or (
+            failure and (not row["last_success_utc"] or failure > row["last_success_utc"])
+        ):
+            return "Check failed or partial"
+        return "Operational" if row["last_success_utc"] else "Awaiting success"
+    if row.get("route_review", {}).get("permission_required"):
+        return "Needs permission"
+    if row["pending_recruiter"]:
+        return "Needs review"
+    if row["status"] == "no_public_listings":
+        return "No public listings"
+    return "Manual"
+
+
+@st.fragment(run_every=timedelta(seconds=30))
+def recruiter_progress(run_id):
+    run = next((row for row in get("/runs") if row["id"] == run_id), None)
+    if not run or run["status"] not in ("queued", "running"):
+        st.session_state.pop("recruiter_run", None)
+        if run:
+            st.session_state["recruiter_result"] = run
+        st.rerun()
+    done = run["completed"] + run["failed_or_partial"]
+    st.progress(
+        min(1.0, done / max(1, run["sources"])),
+        text=f"Search #{run_id} · {run['status'].capitalize()} · {done} of {run['sources']} checked",
+    )
+
+
+def recruiter_directory(rows, names):
+    scope, search = st.columns([2, 1], vertical_alignment="bottom")
+    market = SOURCE_MARKETS[scope.radio("Recruiter market", list(SOURCE_MARKETS), horizontal=True)]
+    rows = sorted(
+        (
+            row
+            for row in rows
+            if row["recruiter"]
+            and row["status"] != "excluded"
+            and (market == "all" or (market == "greece") == (row["market"] == "GR"))
+        ),
+        key=lambda row: (row["market"] != "GR", row["name"].casefold()),
+    )
+    if search.button("Search this market", icon=":material/search:", type="primary", width="stretch"):
+        result = request("POST", "/onboarding/recruiters/search", params={"market": market})
+        if result["run_id"] is None:
+            st.info("No active recruiter sources in this market.")
+        else:
+            st.session_state["recruiter_run"] = result["run_id"]
+    if run_id := st.session_state.get("recruiter_run"):
+        recruiter_progress(run_id)
+    if run := st.session_state.pop("recruiter_result", None):
+        st.info(
+            f"Search #{run['id']} · {run['status'].capitalize()} · "
+            f"{run['completed']} successful · {run['failed_or_partial']} failed or partial"
+        )
+    counts = [recruiter_state(row) for row in rows]
+    highlights(
+        [
+            ("Configured", sum(row["enabled"] for row in rows)),
+            ("Shared feeds", counts.count("Shared")),
+            ("Manual", counts.count("Manual")),
+            ("Pending access", counts.count("Needs review") + counts.count("Needs permission")),
+        ]
+    )
+    st.caption(
+        f"{len(rows)} entries · {counts.count('Operational')} operational. Search runs all approved active "
+        "feeds in this market. Only Greece-based jobs qualify."
+    )
+    find, status = st.columns([2, 1])
+    term = find.text_input("Find a recruiter", placeholder="Recruiter name").strip().casefold()
+    state = status.selectbox("Collection status", ["All", *sorted(set(counts))])
+    rows = [
+        row
+        for row in rows
+        if term in row["name"].casefold() and (state == "All" or state == recruiter_state(row))
+    ]
+    if not rows:
+        st.info("No recruiters match these filters.")
+        return
+    matches = get("/onboarding/matches")
+    records = []
+    for row in rows:
+        url = row["public_board"] or row["candidate_careers_url"] or row["website_url"]
+        when = row["last_success_utc"]
+        records.append(
+            {
+                "Recruiter": row["name"],
+                "Market": "Greece" if row["market"] == "GR" else "International / untagged",
+                "Status": recruiter_state(row),
+                "Matches · 72h": sum(row["id"] in job["source_ids"] for job in matches)
+                if row["enabled"]
+                else None,
+                "Page": url if url and website_host(url) else None,
+                "Last success": pd.to_datetime(when, utc=True)
+                .tz_convert(SETTINGS.timezone)
+                .strftime("%d %b %Y · %H:%M")
+                if when
+                else None,
+                "Shared with": names.get(row["shared_source"]),
+            }
+        )
+    st.caption("Select a row for matches, access notes and available job alert links.")
+    selection = st.dataframe(
+        records,
+        hide_index=True,
+        width="stretch",
+        on_select="rerun",
+        selection_mode="single-row",
+        column_config={"Page": st.column_config.LinkColumn("Page", display_text="Open ↗")},
+        key=f"directory-{market}-{state}-{term}",
+    )
+    if selection.selection.rows and selection.selection.rows[0] < len(rows):
+        source_details(rows[selection.selection.rows[0]], names)
+
+
+def source_onboarding(directory=False):
     rows = get("/onboarding")
     names = {row["id"]: row["name"] for row in rows}
+    if directory:
+        if rows and "recruiter" not in rows[0]:
+            st.info("Restart the local API to load the recruiter directory.")
+            return
+        recruiter_directory(rows, names)
+        return
     publishers = [row for row in rows if row["vacancy_publisher"]]
     pending = [row for row in publishers if not row["enabled"]]
     view = st.radio(
@@ -607,15 +1084,15 @@ def source_onboarding():
         )
         greek = sum(row["market"] == "GR" for row in rows)
         greece, international = st.columns(2)
-        greece.metric("Pending recruiters tagged Greece", greek)
-        international.metric("Pending international or untagged recruiters", len(rows) - greek)
+        greece.metric("Greece · Pending", greek)
+        international.metric("International / untagged · Pending", len(rows) - greek)
     else:
         if view == PENDING_PUBLISHERS:
             rows = pending
         a, b, c = st.columns(3)
-        a.metric("Vacancy publishers in scope", len(publishers))
-        b.metric("Configured vacancy publishers", len(publishers) - len(pending))
-        c.metric("Publishers awaiting a collection route", len(pending))
+        a.metric("Publishers", len(publishers))
+        b.metric("Configured", len(publishers) - len(pending))
+        c.metric("Outside search", len(pending))
         if st.button("Search now", type="primary"):
             run = request("POST", "/search")
             st.success(f"Search {run['run_id']} requested.")
@@ -640,18 +1117,38 @@ def source_onboarding():
         and (state == "all" or row["status"] == state)
         and (market == "all" or (market == "greece") == (row["market"] == "GR"))
     ]
-    table(
-        [{key: value for key, value in row.items() if key != "pending_recruiter"} for row in rows],
-        key="onboarding-table",
+    fields = (
+        "name",
+        "market",
+        "status",
+        "website_url",
+        "candidate_careers_url",
+        "next_action",
+        "retry_utc",
     )
+    table([{key: row.get(key) for key in fields} for row in rows], key="onboarding-table")
     choices = {row["id"]: row for row in rows}
     source_id = st.selectbox(
         "Review registry entry", list(choices), format_func=lambda key: choices[key]["name"], index=None
     )
     if not source_id:
         return
-    selected = choices[source_id]
-    st.caption(selected["next_action"])
+    source_details(choices[source_id], names)
+
+
+def source_details(selected, names):
+    source_id = selected["id"]
+    st.html(f"<h3>{escape(selected['name'])}</h3>")
+    st.caption(selected.get("collection_scope") or selected["next_action"])
+    if review := selected.get("route_review"):
+        st.caption(f"Access reviewed on {review['reviewed_on']}")
+        if website_host(review["evidence"]):
+            st.link_button("Review source", review["evidence"])
+        if (alert := review.get("alert_url")) and website_host(alert):
+            st.link_button("View alert options", alert)
+            st.caption("To import an alert you already receive, use Settings → Job alerts.")
+    if shared := selected["shared_source"]:
+        st.caption(f"Showing jobs from the shared source · {names.get(shared, shared)}")
     st.subheader("Matching jobs from this source")
     related = list(onboarding_jobs(names, selected["shared_source"] or source_id))
     if related:
@@ -659,9 +1156,17 @@ def source_onboarding():
     else:
         st.info("No active Greece-based profile matches from this source in the past 72 hours.")
     details = get(f"/onboarding/{source_id}")
-    table(details["history"], key="onboarding-history")
+    if details["history"]:
+        with st.expander("Check history"):
+            table(details["history"], key="onboarding-history")
     if selected["enabled"]:
         return
+    with st.expander("Review access and collection settings"):
+        route_settings(selected)
+
+
+def route_settings(selected):
+    source_id = selected["id"]
     phase = st.radio(
         "Approve a route",
         ("homepage", "feed"),
@@ -719,7 +1224,7 @@ def employer_registry():
     st.caption(
         "Includes ship operators, marine service providers and equipment suppliers with Greek operations. "
         "Reviewed name variants count once. The registry retains each record and its evidence. "
-        "Careers pages may accept general applications. Check Source Onboarding for configured searches."
+        "Check Settings → Advanced → Source onboarding for configured searches."
     )
     greek_shipping = st.toggle("Only show validated Greek shipping employers", value=True)
     query = st.text_input("Find employers")
@@ -871,7 +1376,7 @@ def applications():
             table(get(f"/applications/{chosen}/history"))
 
 
-def settings_page():
+def collection_history():
     st.subheader("Collection worker")
     sector = st.selectbox(
         "Search a single sector", ["maritime", "aerospace", "energy", "technology", "executive"]
@@ -889,11 +1394,169 @@ def settings_page():
                 st.success(request("POST", f"/runs/{selected}/cancel"))
             if b.button("Retry incomplete sources"):
                 st.success(request("POST", "/runs", json={"retry_run": selected}))
-    st.subheader("Job-alert email")
+
+
+LINKEDIN_SEARCHES = {
+    "Fleet management": '"Fleet Technical Manager" OR "Technical Fleet Manager" OR "Technical Director"',
+    "Ship management": '"Technical Superintendent" OR "Superintendent Engineer" OR "Marine Superintendent"',
+    "Shipbuilding and refits": '"Newbuilding Manager" OR "Drydock" OR "Retrofit" OR "Naval Architect"',
+    "Maritime safety": '"HSQE" OR "HSEQ" OR "Designated Person Ashore" OR "QHSE"',
+    "Engineering leadership": '"Head of Engineering" OR "Engineering Director" OR "Technical Manager"',
+    "Greek technical leadership": '"Τεχνικός Διευθυντής" OR "Τεχνική Διευθύντρια" OR "Υπεύθυνος Συντήρησης" OR "Διευθυντής Τεχνικών Έργων"',
+    "Energy and environment": '"Energy Engineering Manager" OR "Environmental Manager" OR "Decarbonisation" OR "Sustainability Director"',
+    "Aerospace and defence": '"Satellite" OR "Aerospace Programme Manager" OR "Defence Programme Director" OR "Space Systems Engineer"',
+    "AI and robotics": '"Head of AI" OR "AI Product Manager" OR "Computer Vision" OR "Head of Robotics"',
+}
+
+
+def yahoo_import():
+    st.markdown(
+        f"Create a **{YAHOO_ALERT_FOLDER}** folder in Yahoo Mail and move your LinkedIn job alerts there. "
+        "Generate a [Yahoo app password](https://help.yahoo.com/kb/account/sln15241.html) for ECIA. "
+        "Keep your main password private."
+    )
+    st.caption(
+        "Yahoo app passwords can access your mailbox. ECIA reads only the latest 10 messages in this "
+        "folder without changing their read status. ECIA does not save the password. "
+        "Use Paste text if you prefer to share one alert."
+    )
+    with st.form("yahoo-alert-import", clear_on_submit=True):
+        address = st.text_input("Yahoo email address", max_chars=254)
+        password = st.text_input("Yahoo app password", type="password", max_chars=128)
+        submit = st.form_submit_button("Import from Yahoo Mail", type="primary")
+    if not submit:
+        return []
+    try:
+        with st.spinner("Reading the LinkedIn Jobs folder…"):
+            messages = yahoo_alerts(SETTINGS, address, password)
+    except ValueError as exc:
+        st.error(str(exc))
+        return []
+    if not messages:
+        st.info("No messages under 3 MiB were found in LinkedIn Jobs.")
+    return [("files", (f"alert-{n}.eml", raw)) for n, raw in enumerate(messages)]
+
+
+def linkedin_alerts():
+    st.subheader("Search LinkedIn for jobs in Greece")
+    focus, open_jobs = st.columns([2, 1], vertical_alignment="bottom")
+    group = focus.selectbox("Search focus", list(LINKEDIN_SEARCHES))
+    query = LINKEDIN_SEARCHES[group]
+    url = "https://www.linkedin.com/jobs/search/?" + urlencode({"keywords": query, "location": "Greece"})
+    open_jobs.link_button(
+        "View jobs on LinkedIn", url, icon=":material/open_in_new:", type="primary", width="stretch"
+    )
+    st.caption(
+        "Search now checks approved job boards. LinkedIn results open on LinkedIn. "
+        "Only matching job alerts you import appear below."
+    )
+    with st.expander("Search terms and daily alert setup"):
+        st.code(query, language=None, wrap_lines=True)
+        st.write(
+            "Check that the location is Greece, turn on job alerts and choose daily email. "
+            "Save each alert as an EML file or paste its job cards below. "
+            "ECIA never signs in or visits LinkedIn automatically."
+        )
+    st.subheader("Import LinkedIn alerts")
+    modes = ["Email files", "Paste text"]
+    if SETTINGS.environment == "local" and API_URL == "http://127.0.0.1:8000":
+        modes.append("Yahoo Mail")
+    mode = st.radio("Alert format", modes, horizontal=True)
+    if mode == "Yahoo Mail":
+        files = yahoo_import()
+    elif mode == "Email files":
+        uploads = st.file_uploader(
+            "Select up to 10 LinkedIn alerts, 3 MiB each",
+            type=["eml", "txt"],
+            accept_multiple_files=True,
+        )
+        files = [("files", (f.name, f.getvalue())) for f in uploads]
+    else:
+        body = st.text_area(
+            "Paste the title, employer, location and direct job link for each role",
+            placeholder="Technical Director\nExample Marine\nAthens, Greece\nhttps://www.linkedin.com/jobs/view/1234567890",
+            height=135,
+        )
+        files = [("files", ("alert.txt", body.encode("utf-8")))] if body.strip() else []
+    submit = bool(files) if mode == "Yahoo Mail" else st.button("Import and match", disabled=not files)
+    if submit:
+        result = request("POST", "/mail/linkedin", files=files)
+        st.write(
+            f"{result['new']} new · {result['repeated']} already imported · "
+            f"{result['outside_greece']} outside or unclear for Greece · "
+            f"{result['outside_focus']} outside your role criteria"
+        )
+        if result["empty_files"]:
+            st.warning(
+                f"{result['empty_files']} alerts had no readable job cards. "
+                "Try Paste text with each field on a separate line and a direct LinkedIn job link."
+            )
+    rows = get("/mail/linkedin")
+    if not rows:
+        st.info(
+            "No matching LinkedIn leads have been saved. Choose a search above to browse openings, "
+            "then import a LinkedIn alert email or paste the job details and link."
+        )
+        return
+    st.subheader(f"Matching leads · {len(rows)}")
+    st.caption(
+        "These leads are separate from verified openings. Dates show the first import in Athens time. "
+        "Showing up to 500 leads."
+    )
+    display = [
+        {
+            "Position": row["position"],
+            "Company": row["company"],
+            "LinkedIn": row["linkedin_url"],
+            "Location": row["location"],
+            "Imported": datetime.fromisoformat(row["imported_utc"])
+            .replace(tzinfo=ZoneInfo("UTC"))
+            .astimezone(ZoneInfo(SETTINGS.timezone))
+            .date(),
+            "Work skills in title": ", ".join(row["title_work_skills"]) or "Check duties",
+        }
+        for row in rows
+    ]
+    st.dataframe(
+        display,
+        hide_index=True,
+        width="stretch",
+        column_config={"LinkedIn": st.column_config.LinkColumn("LinkedIn", display_text="Open job")},
+    )
+    selected = st.selectbox(
+        "Review lead",
+        range(len(rows)),
+        format_func=lambda i: f"{rows[i]['company']} · {rows[i]['position']} · {rows[i]['location']}",
+    )
+    row = rows[selected]
+    st.text(row["reason"])
+    if row["cv_status"] != "read":
+        st.caption("Select a readable CV in Settings to compare work skills.")
+    else:
+        st.caption("A title alone cannot confirm duties, years of experience or credentials.")
+    st.link_button("Review on LinkedIn", row["linkedin_url"])
+    if row["compare_url"]:
+        st.text(
+            f"A recently verified listing has the same employer and title · {row['compare_location']}"
+        )
+        if row["compare_work_skills"]:
+            st.text("CV work skills on that listing · " + ", ".join(row["compare_work_skills"]))
+        st.link_button("Compare with the separate listing", row["compare_url"])
+    st.download_button(
+        "Download leads as CSV", export_table(rows, "csv"), "linkedin-leads.csv", "text/csv"
+    )
+
+
+def alert_import():
+    if st.button("LinkedIn alerts", icon=":material/work_outline:"):
+        navigate("Opportunities", opportunity_view="LinkedIn")
+    st.caption("Import an authorised email as a lead. Check availability separately.")
     file = st.file_uploader("Import a local EML", type="eml")
     if file and st.button("Import job alert"):
         st.success(request("POST", "/mail/eml", files={"file": (file.name, file.getvalue())}))
-    st.subheader("Operator configuration")
+
+
+def configuration():
     st.json(
         {
             "timezone": SETTINGS.timezone,
@@ -915,34 +1578,82 @@ def settings_page():
         st.json(load_yaml(CONFIG / "scoring.yaml"))
 
 
+def opportunities():
+    section = st.radio(
+        "Opportunities view",
+        ["All roles", "Undated", "LinkedIn", *SECTORS, "AI platforms"],
+        key="opportunity_view",
+        horizontal=True,
+        label_visibility="collapsed",
+    )
+    if section == "All roles":
+        vacancy_explorer()
+    elif section == "Undated":
+        vacancy_explorer(undated=True)
+    elif section == "LinkedIn":
+        linkedin_alerts()
+    elif section == "AI platforms":
+        ai_platforms()
+    else:
+        sector_intelligence(SECTORS[section])
+
+
+def settings_page():
+    view = st.radio(
+        "Settings section",
+        ("General", "Profile & documents", "Job alerts", "Advanced"),
+        key="settings_view",
+        horizontal=True,
+        label_visibility="collapsed",
+    )
+    if view == "Profile & documents":
+        candidate_profile()
+    elif view == "Job alerts":
+        alert_import()
+    elif view == "Advanced":
+        tools = {
+            "Source coverage": source_coverage,
+            "Source onboarding": source_onboarding,
+            "Employer registry": employer_registry,
+            "Collection history": collection_history,
+            "Configuration": configuration,
+        }
+        selected = st.selectbox("Advanced tool", list(tools), key="advanced_tool")
+        tools[selected]()
+    else:
+        st.subheader("Search preferences")
+        st.write("Work location · Greece")
+        st.write(f"Report timezone · {SETTINGS.timezone}")
+        st.write(f"Notifications · {'On' if SETTINGS.notification_enabled else 'Off'}")
+        st.caption("Edit your profile and CV under Profile & documents. Manage sources in Advanced.")
+
+
 if next_page := st.session_state.pop("next_page", None):
     st.session_state["current_page"] = next_page
+if st.session_state.get("current_page", "Overview") not in PAGES:
+    st.session_state["current_page"] = "Overview"
 with st.sidebar:
-    st.title("ECIA")
-    page = st.radio("Executive intelligence", PAGES, label_visibility="collapsed", key="current_page")
-st.title(page)
+    st.html(
+        '<div class="ecia-brand"><div class="ecia-logo">↗</div><div><strong>ECIA</strong>'
+        "<small>Career intelligence</small></div></div>"
+    )
+    page = st.radio(
+        "Executive intelligence",
+        list(PAGES),
+        format_func=PAGES.__getitem__,
+        label_visibility="collapsed",
+        key="current_page",
+    )
+if page != "Overview":
+    st.title(page)
 try:
-    if page == "Executive Overview":
+    if page == "Overview":
         executive_overview()
-    elif page == "Vacancy Explorer":
-        vacancy_explorer()
-    elif page == "Source Coverage":
-        source_coverage()
-    elif page == "Source Onboarding":
-        source_onboarding()
-    elif page == "Employer Registry":
-        employer_registry()
-    elif page == "Maritime Intelligence":
-        sector_intelligence("maritime")
-    elif page == "Aerospace and Defence Intelligence":
-        sector_intelligence("aerospace")
-    elif page == "Energy and Environmental Intelligence":
-        sector_intelligence("energy")
-    elif page == "AI Recruitment Agents":
-        ai_platforms()
-    elif page == "Candidate Profile":
-        candidate_profile()
-    elif page == "Application Tracker":
+    elif page == "Opportunities":
+        opportunities()
+    elif page == "Recruiters":
+        source_onboarding(directory=True)
+    elif page == "Applications":
         applications()
     else:
         settings_page()

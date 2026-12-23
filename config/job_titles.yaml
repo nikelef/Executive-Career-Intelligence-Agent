@@ -65,6 +65,15 @@ synonyms:
   program: programme
   defense: defence
   decarbonization: decarbonisation
+  Technical Fleet Manager: Fleet Technical Manager
+  Technical Fleet Director: Fleet Technical Director
+  Διευθυντής Τεχνικών Έργων: Technical Project Director
+  Διευθύντρια Τεχνικών Έργων: Technical Project Director
+  Τεχνική Διευθύντρια: Technical Director
+  Διευθύντρια Μηχανικής: Engineering Director
+  Διευθύντρια Περιβάλλοντος: Environmental Director
+  Μηχανικός Περιβάλλοντος: Environmental Engineer
+  Ναυπηγός: Naval Architect
   Διευθύνων Σύμβουλος: Managing Director
   Γενικός Διευθυντής: General Manager
   Τεχνικός Διευθυντής: Technical Director
@@ -76,6 +85,16 @@ synonyms:
   Διευθυντής Τεχνολογίας: Chief Technology Officer
   Διευθυντής Λειτουργιών: Chief Operating Officer
   Επικεφαλής Μηχανικής: Head of Engineering
+  Υπεύθυνος Συντήρησης: Maintenance Manager
+  Υπεύθυνη Συντήρησης: Maintenance Manager
+  Προϊστάμενος Συντήρησης: Maintenance Manager
+  Προϊσταμένη Συντήρησης: Maintenance Manager
+  Προϊστάμενος Τεχνικού Τμήματος: Technical Department Manager
+  Προϊσταμένη Τεχνικού Τμήματος: Technical Department Manager
+  Επικεφαλής Τεχνικού Τμήματος: Head of Technical Department
+  Υπεύθυνος Διασφάλισης Ποιότητας: Quality Assurance Manager
+  Τεχνικός Σύμβουλος: Technical Consultant
+  Τεχνική Σύμβουλος: Technical Consultant
   Διευθυντής Βιωσιμότητας: Sustainability Director
 excluded: [junior, intern, interns, internship, internships, cadet, trainee, ordinary seaman, able seaman, deck officer, third engineer, bosun, motorman, ναύτης, δόκιμος]
 profile_focus:
@@ -87,13 +106,97 @@ profile_focus:
     - 'hr (?:and )?esg|pay transparency|total rewards?|compensation (?:and )?benefits|people operations|payroll'
     - '(?:sap|abap|erp|telco|payments)|(?:software|java|frontend|backend|full stack|web) developer'
   direct:
+    - 'naval architect|ground segment engineer|space systems engineer|mission systems engineer|project engineer space systems'
     - 'superintendent|drydock|newbuilding(?:s)?|plan approval|retrofit|shipbuilding|ship repair|fleet maintenance'
     - 'environmental|sustainability|decarbonisation|hsqe|hseq|qhse|hse|ehs|esg|energy management|energy analysis|emissions'
     - 'earth observation|geospatial|satellite|space business unit|mission management|computational fluid dynamics|computational mechanics|cfd|computer vision|robotics'
     - '(?:senior|lead|principal) (?:mechanical|aeronautical|aerospace|avionics|systems|commissioning|reliability)|(?:marine|vessel) (?:technical|engineering|operations)'
     - 'hydro plant supervisor|commissioning engineer|service engineer (?:propulsion|seals)|tactical communications product|μηχανικοσ ενεργειακων συστηματων'
   leadership_domains:
-    - 'engineering|technical|commissioning|product support|ai|r d|asset performance'
+    - 'engineering|technical|commissioning|product support|ai|r d|asset performance|mhsqe|health (?:and )?safety'
+    - '(?:(?:plant|industrial|equipment|mechanical|electrical) )?maintenance (?:department )?(?:manager|lead|supervisor)|head of (?:plant )?maintenance'
+  transferable_roles:
+    - title: '\b(?:electrical|mechanical|reliability|maintenance) (?:maintenance )?engineer\b.*\b(?:offshore|subsea|vessel|marine|shipyard) (?:operations?|support|maintenance)\b|\bautomation specialist\b.*\b(?:plc|industrial controls?|motion control)\b'
+      reason: Specialist in offshore maintenance or industrial automation
+    - title: '\b(?:senior|principal|lead|staff)\b.*\b(?:maintenance|hvac|automation|controls?|industrial|manufacturing|process|plant|mechanical|electrical|marine|reliability|safety|energy|power|tendering (?:and )?contracts)\b.*\b(?:engineer|specialist|expert|consultant|advis[oe]r)\b|\b(?:maintenance|automation|mechanical|electrical|industrial|process|marine|energy) (?:senior|principal|lead) (?:engineer|specialist)\b'
+      reason: Senior specialist in a technical or industrial discipline
+    - title: '\b(?:technical|engineering|industrial|energy|marine|mechanical|power|renewable energy) (?:consultant|advis[oe]r)\b'
+      requires_context: true
+      reason: Technical advisory role with relevant engineering or operational duties
+    - title: '^(?:(?:senior|deputy|group) )?(?:(?:department|quality(?: assurance)?|manufacturing|production|plant|asset|operations?|service|reliability) (?:manager|head|lead)|head of (?:department|quality|manufacturing|production|operations?|asset management))$'
+      requires_context: true
+      reason: Department leadership with relevant technical or operational responsibilities
+  # Apply only after the existing title, consulting and domain checks. Each
+  # evidence expression must match in the duties. Unlevelled engineering
+  # positions also need documented professional overlap.
+  related_roles:
+    - title: '(?:equipment|marine equipment|propulsion) (?:division |department )?(?:manager|head|director)|head of (?:marine )?equipment'
+      evidence:
+        - 'marine equipment|marine engineer|naval architect|shipbuilding'
+        - 'newbuildings?|retrofits?|commissioning|dry docking'
+      reason: Equipment leadership covering marine projects and commissioning or refits
+    - title: '(?:senior |deputy )?(?:operations? manager|head of operations|fleet operations supervisor)'
+      evidence:
+        - '(?:dry )?bulk carriers?|gas carriers?|tankers?|container (?:vessels?|ships?)'
+        - 'voyage (?:planning|operations)|charter part(?:y|ies)|vessel schedules?|carriers? operations|tankers? operations|port calls?'
+      reason: Management of vessel operations and voyage activity
+    - title: '(?:ship )?repairs? (?:coordinator|engineer|manager)(?: engineer)?|technical coordinator|fleet engineer'
+      evidence:
+        - 'vessels?|bulk carriers?|ship management|shipping company|shipyard'
+        - 'dry ?dock(?:ing)?s?|ship repairs?|class societies|repair specifications'
+      work_overlap: true
+      reason: Marine repairs, dry-docking or coordination with classification societies
+    - title: '(?:shift )?operations? (?:supervisor|manager|lead)|shift supervisor|υπευθυνοσ βαρδιασ'
+      evidence:
+        - 'ενεργειακ(?:ο|ου) κεντρ(?:ο|ου)|ηλεκτροπαραγωγησ?|liquid fuels?|fuel terminal|refinery|power station'
+        - 'συντονισμοσ?|εποπτεια(?:σ)?|loading|process control|dcs|scada|plant operations'
+      reason: Supervision of power generation or fuel handling operations
+    - title: '(?:(?:senior|construction|energy|ηλεκτρολογοσ μηχανικοσ|μηχανολογοσ μηχανικοσ) )?project manager(?: .*)?|διαχειριστησ εργων|υπευθυνοσ εργων'
+      evidence:
+        - 'ενεργειακων εργων|εργων ενεργειασ|βιομηχανικων εργων|φωτοβολταικων|ηλεκτρομηχανολογικων εργων'
+        - 'διαχειριση|συντονισμοσ?|επιβλεψη|project management'
+      reason: Project management duties on industrial or energy installations
+    - title: '(?:senior )?project manager (?:pv|photovoltaic|solar|wind) projects?(?: .*)?|(?:senior )?(?:pv|photovoltaic|wind|solar) project manager'
+      reason: Renewable power project management identified in the title
+    - title: '(?:operational technology|industrial automation|ot) (?:manager|lead|director)|head of (?:industrial automation|operational technology)'
+      evidence:
+        - 'plc|scada|dcs|industrial control systems|industrial automation'
+      reason: Leadership of industrial control systems and automation
+    - title: '(?:senior )?(?:trainer|operational excellence (?:manager|lead|specialist)|continuous improvement (?:manager|lead|specialist))'
+      evidence:
+        - 'plant|factory|manufacturing|industrial operations'
+        - 'lean (?:(?:six|6) sigma|6 ?σ)|lean manufacturing|kaizen|process optimi[sz]ation'
+        - 'continuous improvement|operational excellence'
+      work_overlap: true
+      reason: Industrial process improvement and training in manufacturing
+    - title: '(?:senior )?(?:manufacturing|process|production|manufacturing (?:and )?process|industrial|maintenance|mechanical maintenance|operations) engineer'
+      evidence:
+        - 'industrial (?:trials|plant|equipment|maintenance)|manufacturing|mechanical systems|production lines?|plant equipment|autogas|power generation'
+        - '(?:lead|manage|oversee|supervise|coordinate) (?:the |new |data driven )?(?:industrial|process|maintenance|preventive|production|plant|product industrial|engineering|equipment|technical|mechanical|autogas)|responsible for coordinating maintenance'
+      work_overlap: true
+      reason: Engineering duties include responsibility for maintenance or production improvements
+    - title: '(?:senior )?(?:supplier |industrial )?quality (?:assurance )?engineer|(?:total )?quality (?:assurance )?(?:manager|director)|head of quality'
+      evidence:
+        - 'iso 9001|quality management systems?|supplier quality'
+        - 'root cause analysis|corrective actions|full ownership|oversee quality|lead quality'
+      work_overlap: true
+      reason: Responsibility for quality systems, corrective actions or supplier quality
+    - title: '(?:senior )?(?:industrialisation|industrialization|industrialisation and procurement|industrialization and procurement) manager'
+      evidence:
+        - 'industrial suppliers|industrial subcontractors|production readiness'
+        - 'spacecraft|space systems|satellite|aerospace|defence|defense'
+      reason: Industrial supplier management for aerospace or defence programmes
+    - title: '(?:senior )?(?:integrated logistics support|ils|reliability|ram) engineer'
+      evidence:
+        - 'reliability'
+        - 'maintainability|maintenance planning|failure modes'
+      work_overlap: true
+      reason: Engineering analysis of system reliability and maintenance
+    - title: '(?:emea |senior )?(?:application(?:s)? support|applications?|simulation|analysis) engineer(?: .*)?'
+      evidence:
+        - 'computational fluid dynamics|cfd simulation|finite element analysis'
+      work_overlap: true
+      reason: Specialist support for engineering simulation and analysis
   ambiguous_priority:
     - 'managing director|country manager|general manager|business unit director|regional director|project director|programme director|senior programme manager'
   leadership_context:
@@ -101,8 +204,10 @@ profile_focus:
     - 'energy (?:storage|efficiency|management|projects?)|renewable energy|power (?:generation|plant|grid)|wind farms?|photovoltaics?|solar (?:pv|power|plants?)|hydro(?:electric|power)|grid connection|high voltage|decarbonisation|environmental (?:management|compliance)'
     - 'aircraft (?:engineering|maintenance)|aeronautical|aerospace|avionics|satellites?|earth observation|defence (?:systems|programmes?)|radar systems?'
     - 'industrial (?:automation|engineering|expansion)|mechanical engineering|electrical engineering|engineering (?:projects?|design)|commissioning|artificial intelligence|machine learning|computer vision|robotics'
+    - 'manufacturing (?:operations|plant|equipment)|industrial (?:maintenance|production|equipment)|plant maintenance|marine engineering|vessel maintenance|hvac systems?|process engineering'
+    - 'βιομηχανικη (?:παραγωγη|συντηρηση)|μηχανολογικου εξοπλισμου|ενεργειακη αποδοση|ανανεωσιμεσ πηγεσ ενεργειασ|τεχνικων εργων'
   contextual_leadership:
-    - title: '(?:head of operations|operations? manager (?:wet|dry|tanker|dry bulk) fleet)'
+    - title: '(?:head of operations|operations? manager (?:for )?(?:wet|dry|tanker|dry bulk) fleet)'
       evidence: '\b(?:shipping company|ship management|vessel operations|tanker fleet|dry bulk fleet|container vessels?)\b'
       reason: Shore-based leadership of shipping operations
     - title: '(?:deputy )?(?:dpa (?:and )?cso|cso (?:and )?dpa|company security officer)'
@@ -114,10 +219,10 @@ profile_focus:
   consulting:
     employers: '^(?:ey|ernst (?:and )?young|boston consulting group|bcg|mckinsey|bain company|bain$|kpmg|accenture|deloitte|pwc|pricewaterhousecoopers|grant thornton|forvis mazars|oliver wyman|d one|planet s a|planet consulting|octane management consultants|vk premium|priority quality consultants)\b'
     athens_location: '\b(?:athens|athina|athena|αθηνα|αθηνεσ|attica|attiki|αττικη|piraeus|πειραιασ|marousi|μαρουσι|kifissia|κηφισια|chalandri|halandri|χαλανδρι|agias paraskevis|agia paraskevi|αγια παρασκευη|gerakas|γερακασ|paiania|peania|παιανια|pallini|παλληνη|glyfada|γλυφαδα|koropi|κορωπι|nea smyrni|νεα σμυρνη)\b'
-    role_level: '\b(?:senior|lead|principal|managing|head of|director|manager|partner|experienced|specialist|architect|expert|advisor|adviser|project leader)\b'
+    role_level: '\b(?:senior|lead|principal|managing|head of|director|manager|partner|experienced|specialist|architect|expert|advisor|adviser|project leader|technical consultant|engineering consultant)\b'
     excluded: '\b(?:associates|auditors?|audit|tax|financial reporting|financial advisory|bookkeeping|capital markets|valuation|financial due diligence)\b'
     # An otherwise generic senior consulting role needs a specific domain in its duties.
-    contextual_title: '(?:(?:senior|lead|principal|managing) consultant|(?:senior )?(?:consulting|advisory|engagement|project|programme|operations|strategy|engineering|technical) (?:manager|director|lead)|(?:senior |principal )?manager|(?:senior |associate |managing )?director|(?:associate )?partner|principal|project leader)'
+    contextual_title: '(?:(?:senior|lead|principal|managing) consultant|(?:senior |principal )?(?:technical|engineering) (?:consultant|advis[oe]r)|(?:senior )?(?:consulting|advisory|engagement|project|programme|operations|strategy|engineering|technical) (?:manager|director|lead)|(?:senior |principal )?manager|(?:senior |associate |managing )?director|(?:associate )?partner|principal|project leader)'
     domains:
       - title: '\b(?:environmental|sustainability|climate change|climate risk|decarbonisation|esg|carbon accounting|energy transition|energy management)\b'
         description: '\b(?:environmental (?:management|compliance|impact assessment|consulting)|greenhouse gas inventor(?:y|ies)|ghg (?:accounting|inventor(?:y|ies))|carbon footprint|decarboni[sz]ation plans?|climate risk assessments?)\b'

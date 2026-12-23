@@ -1,5 +1,6 @@
 import csv
 import io
+from collections import Counter
 from datetime import UTC, datetime, time, timedelta
 from html import escape
 from typing import Any
@@ -9,8 +10,9 @@ from sqlalchemy import and_, exists, func, or_, select
 from sqlalchemy.orm import Session
 
 from agents.local_evidence import evidence_rows
-from agents.local_fit import review_rows
-from app.config import RECENT_VACANCY_DAYS
+from agents.local_fit import cv_evidence, review_rows
+from app.assessments import assess
+from app.config import CONFIG, RECENT_VACANCY_DAYS, UNDATED_WINDOW_DAYS, load_yaml
 from app.db import utcnow
 from app.models import (
     APIUsage,
@@ -29,15 +31,27 @@ from app.models import (
 )
 from app.orchestration import SUCCESS, validated_shipping_count, whole_registry_filter
 from app.ranking import GREECE_BASED
-from app.registry import excluded_source_ids, is_vacancy_publisher, slug
+from app.registry import excluded_source_ids, is_operational, is_vacancy_publisher, slug
 from app.vacancies import profile_match_filter
+
+PUBLISHER_TARGET = 500
 
 
 def recent_active_vacancies(
-    now: datetime | None = None, days: int = RECENT_VACANCY_DAYS, *, indexed_source_id: str | None = None
+    now: datetime | None = None,
+    days: int = RECENT_VACANCY_DAYS,
+    *,
+    indexed_source_id: str | None = None,
+    undated: bool = False,
 ):
     now = now or utcnow()
-    cutoff = now - timedelta(days=days)
+    # A new observation can confirm an opening but cannot restart its discovery window.
+    cutoff = now - timedelta(days=UNDATED_WINDOW_DAYS if undated else days)
+    date_filter = (
+        and_(Vacancy.published_at.is_(None), Vacancy.first_seen > cutoff, Vacancy.first_seen <= now)
+        if undated
+        else Vacancy.published_at.between(cutoff, now)
+    )
     newer_listing = (
         exists()
         .where(
@@ -63,7 +77,7 @@ def recent_active_vacancies(
     return (
         (Vacancy.status == "active")
         & Vacancy.source_id.not_in(excluded_source_ids())
-        & Vacancy.published_at.between(cutoff, now)
+        & date_filter
         & or_(Vacancy.closing_at.is_(None), Vacancy.closing_at >= now)
         & or_(
             (Vacancy.verification_status == "verified_active") & (Vacancy.last_verified >= cutoff),
@@ -144,15 +158,16 @@ def coverage(session: Session, start: datetime, end: datetime) -> dict[str, Any]
     def percent(numerator: int, total: int) -> float | None:
         return round(numerator * 100 / total, 2) if total else None
 
+    routes = session.execute(
+        select(SourceOnboarding.source_id, SourceOnboarding.status, SourceOnboarding.shared_source_id)
+    ).all()
     shared = {
         source_id
-        for source_id, target_id in session.execute(
-            select(SourceOnboarding.source_id, SourceOnboarding.shared_source_id).where(
-                SourceOnboarding.status == "shared_feed"
-            )
-        )
-        if target_id in enabled and source_id in in_scope
+        for source_id, status, target_id in routes
+        if status == "shared_feed" and target_id in enabled and source_id in in_scope
     }
+    operational = {source.id for source in sources if is_operational(source)}
+    indexed = {source.id for source in sources if source.category == "indexed"}
     vacancy_publishers = {source.id for source in sources if is_vacancy_publisher(source)} - shared
     greek_publishers = {
         source.id
@@ -162,20 +177,27 @@ def coverage(session: Session, start: datetime, end: datetime) -> dict[str, Any]
 
     def publisher_coverage(publishers: set[str]) -> dict[str, int | float | None]:
         completed = len(successful & publishers & enabled)
+        live = publishers & operational
         return {
             "registered": len(publishers),
             "enabled": len(publishers & enabled),
             "completed": completed,
+            "reliability_pct": percent(completed, len(publishers & enabled)),
+            "operational": len(live),
+            "operational_pct": percent(len(live), len(publishers)),
+            "indexed_operational": len(live & indexed),
             "failed_after_success": len(failed_after_success & publishers & enabled),
             "outside_daily_search": len(publishers - enabled),
             "coverage_pct": percent(completed, len(publishers)),
         }
 
+    pending = vacancy_publishers - enabled
+    statuses = {sid: status for sid, status, _ in routes}
     return {
         "discovered": len(sources),
         "validated": sum(source.verification_status == "validated" for source in sources),
         "enabled": len(enabled),
-        "operational": sum(bool(source.operational_at and source.enabled) for source in sources),
+        "operational": len(operational),
         "due_now": len(current_due),
         "due": len(denominator),
         "attempted": len(attempted),
@@ -192,6 +214,9 @@ def coverage(session: Session, start: datetime, end: datetime) -> dict[str, Any]
         "vacancy_publisher_coverage": {
             "all": publisher_coverage(vacancy_publishers),
             "greece": publisher_coverage(greek_publishers),
+            "target": PUBLISHER_TARGET,
+            "remaining": max(0, PUBLISHER_TARGET - len(operational & vacancy_publishers)),
+            "outside_by_status": dict(Counter(statuses.get(sid, "unreviewed") for sid in pending)),
             "directories": sum(
                 source.category == "directory" or source.category.endswith("_directory")
                 for source in sources
@@ -207,7 +232,10 @@ def coverage(session: Session, start: datetime, end: datetime) -> dict[str, Any]
     }
 
 
-def serialized_vacancy(vacancy: Vacancy, match: Match | None) -> dict[str, Any]:
+def serialized_vacancy(vacancy: Vacancy, match: Match | None, cv: dict | None = None) -> dict[str, Any]:
+    scope = None
+    if match and match.criteria.get("profile_relevant"):
+        scope = "related" if match.criteria.get("related_role") else "core"
     return {
         "id": vacancy.id,
         "company": vacancy.company_name,
@@ -218,15 +246,19 @@ def serialized_vacancy(vacancy: Vacancy, match: Match | None) -> dict[str, Any]:
         "location": vacancy.location,
         "working_arrangement": vacancy.working_arrangement,
         "remote_eligibility": vacancy.eligibility,
-        "salary": vacancy.salary,
+        "employment_type": vacancy.employment_type,
+        "seniority": vacancy.seniority,
+        "cv_evidence": cv["label"] if cv else None,
+        "cv_work_skills": cv["work"] if cv else [],
+        "cv_related_work": cv["related"] if cv else [],
+        "cv_project_skills": cv["projects"] if cv else [],
         "publication_date": vacancy.published_at,
         "first_seen_utc": vacancy.first_seen,
         "verification": vacancy.verification_status,
         "status": vacancy.status,
         "score": vacancy.match_score,
-        "score_min": match.lower if match else None,
-        "score_max": match.upper if match else None,
         "tier": match.tier if match else None,
+        "role_scope": scope,
         "eligibility_gate": match.gate if match else None,
         "profile_match_reason": match.criteria.get("profile_relevance") if match else None,
         "application_status": vacancy.application_status,
@@ -294,9 +326,9 @@ def source_rows(session: Session) -> list[dict]:
         website = research.get("website_url") or source.settings.get("base_url")
         careers = research.get("careers_page") or options.get("official_career_url")
         if source.enabled:
-            audit_status = "operational" if source.operational_at else "awaiting_successful_collection"
+            audit_status = "operational" if is_operational(source) else "awaiting_successful_collection"
             if (
-                not source.operational_at
+                not is_operational(source)
                 and execution
                 and execution.outcome not in {"running", "interrupted"}
             ):
@@ -339,7 +371,7 @@ def source_rows(session: Session) -> list[dict]:
                 "access_method": source.settings.get("collection_method"),
                 "access_policy": source.settings.get("access_policy"),
                 "verification": source.verification_status,
-                "operational": bool(source.operational_at and source.enabled),
+                "operational": is_operational(source),
                 "last_attempt_utc": source.last_attempt,
                 "last_success_utc": source.last_success,
                 "next_due_utc": source.next_due,
@@ -360,8 +392,12 @@ def source_rows(session: Session) -> list[dict]:
 
 def summary(session: Session, timezone: str) -> dict:
     start, end, _ = local_day(timezone)
-    weekly_total, weekly_verified = session.execute(
-        select(func.count(), func.count().filter(Vacancy.verification_status == "verified_active"))
+    weekly_total, weekly_verified, weekly_related = session.execute(
+        select(
+            func.count(),
+            func.count().filter(Vacancy.verification_status == "verified_active"),
+            func.count().filter(Match.criteria["related_role"].as_boolean().is_(True)),
+        )
         .select_from(Vacancy)
         .join(Match)
         .where(
@@ -379,16 +415,35 @@ def summary(session: Session, timezone: str) -> dict:
             profile_match_filter(),
         )
     )
-    salary = [
-        row
-        for row in session.scalars(active)
-        if row.salary.get("type") == "published_base" and (row.salary.get("annual_min_eur") is not None)
-    ]
+    tiers = dict(
+        session.execute(
+            active.with_only_columns(Match.tier, func.count(), maintain_column_froms=True).group_by(
+                Match.tier
+            )
+        )
+        .tuples()
+        .all()
+    )
     return {
         **coverage(session, start, end),
+        "thresholds": load_yaml(CONFIG / "scoring.yaml")["thresholds"],
+        "opportunity_levels": {
+            level: tiers.get(level, 0) for level in ("priority", "strong", "exploratory")
+        },
         "new_vacancies": session.scalar(select(func.count()).select_from(active.subquery())),
         "weekly_matches": weekly_total,
+        "weekly_related": weekly_related,
         "weekly_verified": weekly_verified,
+        "undated_matches": session.scalar(
+            select(func.count())
+            .select_from(Vacancy)
+            .join(Match)
+            .where(
+                Vacancy.eligibility == GREECE_BASED,
+                recent_active_vacancies(undated=True),
+                profile_match_filter(),
+            )
+        ),
         "verified_active": session.scalar(
             select(func.count()).select_from(
                 active.where(Vacancy.verification_status == "verified_active").subquery()
@@ -406,7 +461,6 @@ def summary(session: Session, timezone: str) -> dict:
                 profile_match_filter(),
             )
         ),
-        "published_base_salary_with_eur_minimum": len(salary),
         "new_employers": session.scalar(
             select(func.count())
             .select_from(Employer)
@@ -494,6 +548,7 @@ def generate(
         .order_by(Vacancy.match_score.desc(), Vacancy.first_seen.desc())
     ).all()
     role_evidence = evidence_rows(session, [job for job, _ in candidates], local_model)
+    comparisons = cv_evidence(session, [job for job, _ in candidates])
     reviews = review_rows(session, [job for job, _ in candidates], profile_model)
     sections = [
         (
@@ -501,18 +556,11 @@ def generate(
             lambda job, match: job.verification_status == "verified_active" and match.gate == "eligible",
         ),
         (
-            "High-priority vacancies on active listings",
+            "Strong and priority matches on current listings",
             lambda job, match: (
                 job.verification_status != "verified_active"
-                and match.upper >= 70
+                and match.tier in {"priority", "strong"}
                 and match.gate != "relocation_review"
-            ),
-        ),
-        (
-            "Salary-confirmed opportunities",
-            lambda job, match: (
-                job.salary.get("type") == "published_base"
-                and job.salary.get("annual_min_eur") is not None
             ),
         ),
         ("Maritime opportunities", lambda job, match: job.industry == "maritime"),
@@ -527,9 +575,14 @@ def generate(
             [
                 f"{metrics['new_vacancies']} active Greece-based profile matches posted in the past 72 hours, "
                 f"including {metrics['verified_active']} with direct vacancy verification.",
-                f"The seven-day view in Vacancy Explorer contains {metrics['weekly_matches']} active matches, "
-                f"including {metrics['weekly_verified']} directly verified.",
-                f"{metrics['priority']} geographically eligible priority opportunities.",
+                f"{sum(bool(row['work']) for row in comparisons.values())} have work skills also found in the selected CV.",
+                f"The seven-day view in Opportunities contains {metrics['weekly_matches']} active matches, "
+                f"including {metrics['weekly_verified']} directly verified. "
+                f"The wider search contributes {metrics['weekly_related']} related roles to that total.",
+                f"Past 72 hours · {metrics['priority']} priority, "
+                f"{metrics['opportunity_levels']['strong']} strong and "
+                f"{metrics['opportunity_levels']['exploratory']} exploratory matches. "
+                "Roles below the bands or awaiting review remain visible.",
                 f"{metrics['operational']} operational sources across {metrics['discovered']} registered sources.",
                 *(
                     [
@@ -563,14 +616,14 @@ def generate(
     for title, selected in groups:
         rows = []
         for job, match in selected:
-            salary = job.salary.get("evidence") or "Unknown"
-            experience = (
-                ", ".join(match.criteria.get("experience") or []) or "No direct evidence matched"
-            )
-            gaps = (
-                ", ".join(job.qualification_gaps)
-                or "No mandatory gap confirmed by the deterministic rules"
-            )
+            cv = comparisons[job.id]
+            assessment = assess(job, match, end, cv=cv)
+            gaps = job.qualification_gaps or []
+            checks = " ".join(f"Check “{line}”" for line in assessment.checks)
+            gap_note = " ".join(f"Qualification evidence needed for “{line}”" for line in gaps)
+            cv_note = f"CV evidence · {cv['label']}. "
+            if cv["projects"]:
+                cv_note += "Independent projects · " + ", ".join(cv["projects"]) + ". "
             signal = role_evidence.get(job.id)
             advisory = ""
             if review := reviews.get(job.id):
@@ -593,12 +646,18 @@ def generate(
                 if signal
                 else ""
             )
+            scope_note = (
+                f"Related role · {match.criteria.get('profile_relevance')}. "
+                if match.criteria.get("related_role")
+                else ""
+            )
             rows.append(
                 f"{job.company_name} — {job.title}. {job.location or 'Location unknown'}. "
+                f"{scope_note}{assessment.action} · {assessment.reason} {assessment.progression} "
+                f"{cv_note}{assessment.experience} {gap_note} {checks} "
                 f"Eligibility {job.eligibility}. Verification {job.verification_status}. "
                 f"Publication {job.published_at or 'unknown'}. First seen {job.first_seen.date()} UTC. "
-                f"Match {job.match_score}, interval {match.lower}–{match.upper}. "
-                f"Compensation {salary}. Experience {experience}. Gaps {gaps}. "
+                f"Match {job.match_score} ({match.tier}). "
                 f"Application {job.application_url or 'direct application link unavailable'}. "
                 f"Job description {job.source_url}.{excerpt}{advisory}"
             )
@@ -653,10 +712,13 @@ def generate(
                     f"{audit['partial']} partial and {audit['inaccessible']} inaccessible in the past 72 hours.",
                     f"{audit['not_attempted_total']} registered sources went without a collection attempt in the window.",
                     f"Successful collections covered {audit['coverage_registry_pct']}% of the full registry.",
-                    f"Successful vacancy publishers numbered {publishers['all']['completed']} "
-                    f"of {publishers['all']['registered']} registered publishers, including "
-                    f"{publishers['greece']['completed']} of {publishers['greece']['registered']} "
-                    "publishers tagged Greece.",
+                    f"Publisher reliability over 72 hours · {publishers['all']['completed']} "
+                    f"of {publishers['all']['enabled']} enabled publishers completed a search.",
+                    f"Current coverage · {publishers['all']['operational']} operational publishers "
+                    f"of {publishers['all']['registered']} registered, including "
+                    f"{publishers['greece']['operational']} of {publishers['greece']['registered']} "
+                    f"publishers tagged Greece. {publishers['all']['indexed_operational']} use indexed listings. "
+                    f"{publishers['remaining']} more operational publishers needed to reach {publishers['target']}.",
                     f"The registry also tracks {publishers['directories']} directories, "
                     f"{publishers['ats_vendors']} ATS vendors and {publishers['shared_entries']} "
                     "entries whose vacancy collection is shared with another source.",

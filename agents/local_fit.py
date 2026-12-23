@@ -16,9 +16,11 @@ from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
 from agents.local_evidence import MARKUP, installed_digest, model_endpoint
+from app.assessments import without_company_history, without_pay_checks
 from app.config import Settings
 from app.models import AIAnalysis, APIUsage, CandidateDocument, Vacancy
 from app.profile import get_profile
+from app.ranking import skill_hits, skill_text, vessel_experience
 from app.registry import normalize
 from app.vacancies import json_digest
 
@@ -173,11 +175,50 @@ def skills(session: Session, document_id: int | None) -> tuple[dict, str]:
     return {"work": work, "project": projects, "cv_mentions": mentioned[:60]}, status
 
 
+def cv_evidence(session: Session, jobs: Sequence[Vacancy]) -> dict[int, dict]:
+    """Compare each posting to locally corroborated CV terms, independently of any model."""
+    if not jobs:
+        return {}
+    _, document_id = profile_key(session)
+    labels, status = skills(session, document_id)
+    work = [{"skills": labels.get("work", [])}]
+    projects = [{"skills": labels.get("project", [])}]
+    mentions = [{"skills": labels.get("cv_mentions", [])}]
+    result = {}
+    for job in jobs:
+        text = skill_text(normalize(f"{job.title} {job.description or ''}"))
+        matched = skill_hits(work, text)
+        related = vessel_experience(work, text, matched)
+        independent = skill_hits(projects, text)
+        terms = skill_hits(mentions, text)
+        if status != "read":
+            label = "CV unavailable"
+        elif matched:
+            label = "Work experience"
+        elif related:
+            label = "Related work"
+        elif independent:
+            label = "Project only"
+        elif terms:
+            label = "CV mention only"
+        else:
+            label = "No overlap found"
+        result[job.id] = {
+            "label": label,
+            "status": status,
+            "work": matched,
+            "related": related,
+            "projects": independent,
+            "mentions": terms,
+        }
+    return result
+
+
 def job_lines(job: Vacancy) -> dict[str, str]:
     parts = re.split(r"(?<=[.!?;])\s+|[\r\n•▪]+", job.description[:24000])
     lines = []
     for part in [*(job.mandatory_qualifications or []), *parts]:
-        line = " ".join(str(part).split())
+        line = " ".join(without_pay_checks(str(part)).split())
         if len(line) < 12 or MARKUP.search(line) or CONTACT.search(line):
             continue
         if re.search(r"\b(?:ignore (?:all|previous)|system prompt|return only|apply now)\b", line, re.I):
@@ -196,7 +237,10 @@ def choices(labels: dict, lines: dict[str, str]) -> dict[str, list[str]]:
         "project": [NONE, *labels["project"]],
         "cv": [NONE, *labels["cv_mentions"]],
         "evidence": list(lines),
-        "check": [NONE, *(k for k, v in lines.items() if REQUIREMENT.search(normalize(v)))],
+        "check": [
+            NONE,
+            *(k for k, v in lines.items() if REQUIREMENT.search(normalize(without_company_history(v)))),
+        ],
         "scope": LEVELS,
         "fit": FIT,
     }
@@ -371,6 +415,12 @@ def fingerprint(job: Vacancy, version: str) -> str:
 def display_review(job: Vacancy, assessment: dict, model: str) -> dict:
     """Apply evidence limits to cached and new inferences alike."""
     review = {**assessment, "model": model}
+    if review.get("check"):
+        review["check"] = without_pay_checks(review["check"]) or None
+        if review["check"] and not REQUIREMENT.search(
+            normalize(without_company_history(review["check"]))
+        ):
+            review["check"] = None
     if job.description.rstrip().endswith(("...", "…")):
         review.update(
             fit="unclear", actions=["Read the full posting. The listing contains only a preview."]
@@ -392,7 +442,7 @@ def display_review(job: Vacancy, assessment: dict, model: str) -> dict:
         line
         for line in job_lines(job).values()
         if line not in {review.get("check"), review.get("evidence")}
-        and credentials.search(normalize(line))
+        and credentials.search(normalize(without_company_history(line)))
     ][:2]
     return review
 
@@ -446,6 +496,9 @@ async def refresh_fit(engine: Engine, settings: Settings, jobs: Sequence[Vacancy
             with Session(engine) as session:
                 if session.get(AIAnalysis, key):
                     totals["fit_cached"] += 1
+                    continue
+                if totals["fit_reviewed"] + totals["fit_failed"] >= settings.local_evidence_limit:
+                    totals["fit_skipped"] += 1
                     continue
                 if profile_key(session)[0] != version:
                     break

@@ -47,7 +47,11 @@ def structured(
             continue
         for row in nodes(root):
             kinds = row.get("@type", [])
-            if "JobPosting" not in ([kinds] if isinstance(kinds, str) else kinds or []):
+            types = kinds if isinstance(kinds, list) else [kinds]
+            if not any(
+                kind in ("JobPosting", "https://schema.org/JobPosting", "http://schema.org/JobPosting")
+                for kind in types
+            ):
                 continue
             try:
                 org = row.get("hiringOrganization") or {}
@@ -98,9 +102,13 @@ def structured(
                         "evidence": "JobPosting.baseSalary",
                     }
                 apply = row.get("applicationUrl")
+                location_type = row.get("jobLocationType")
+                remote = location_type == "TELECOMMUTE" or location_type == ["TELECOMMUTE"]
+                if remote and not any(labels) and not locations and len(requirements) == 1 and allowed:
+                    labels.append(allowed)
                 posting = Posting(
                     company=org.get("name") or company or "",
-                    title=row.get("title"),
+                    title=row.get("title") or row.get("name"),
                     url=urljoin(url, row.get("url") or url),
                     application_url=urljoin(url, apply) if apply else None,
                     requisition=identifier.get("value")
@@ -110,7 +118,7 @@ def structured(
                     + (f" Eligible locations: {allowed}" if allowed else ""),
                     location="; ".join(filter(None, labels)) or None,
                     country=next(iter(countries)) if len(countries) == 1 else None,
-                    arrangement="remote" if row.get("jobLocationType") == "TELECOMMUTE" else None,
+                    arrangement="remote" if remote else None,
                     employment_type=" / ".join(row["employmentType"])
                     if isinstance(row.get("employmentType"), list)
                     else row.get("employmentType"),

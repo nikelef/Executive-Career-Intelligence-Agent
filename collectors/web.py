@@ -19,7 +19,7 @@ from app.db import utcnow
 from app.registry import normalize
 from collectors.ats import personio_postings
 from collectors.base_collector import Collected, Posting, date_value
-from collectors.greek_notices import read_odes_role, stasy_notices
+from collectors.greek_notices import plastika_positions, read_odes_role, stasy_notices
 from collectors.hsa import HSA_SOURCE, collect_hsa
 from collectors.http import TRANSIENT, CollectionError, PublicHTTP
 from collectors.international import collect_index, greek_location
@@ -45,6 +45,53 @@ GREEK_MONTHS = (
     "δεκεμβριοσ",
 )
 TEAMTAILOR_NS = "{https://teamtailor.com/locations}"
+
+
+def recruiter_rss(feed, source: SourceSpec, base: str) -> list[Posting]:
+    """Only accept the reviewed rolling feed and its own dated assignment links."""
+    opts = source.options
+    if (
+        base != source.career_url
+        or feed.bozo
+        or feed.version != "rss20"
+        or feed.feed.get("title") != opts["rss_title"]
+        or (opts.get("rss_channel") and feed.feed.get("link") != opts["rss_channel"])
+        or not feed.entries
+        or any(link.get("rel") == "next" for link in feed.feed.get("links", []))
+    ):
+        raise ValueError("Unexpected or empty recruiter RSS feed")
+    jobs = []
+    seen = set()
+    for row in feed.entries:
+        url = row.get("link", "")
+        parts = urlsplit(url)
+        published = row.get("published_parsed")
+        if (
+            parts.scheme != "https"
+            or parts.netloc != urlsplit(base).netloc
+            or not re.fullmatch(opts["listing_path"], parts.path)
+            or "\\" in url
+            or url in seen
+            or not published
+            or not row.get("title", "").strip()
+        ):
+            raise ValueError("Invalid or repeated recruiter RSS listing")
+        seen.add(url)
+        location = clean(row.get("job_listing_location")).strip(" ,")
+        content = next((item.get("value") for item in row.get("content", []) if item.get("value")), None)
+        jobs.append(
+            Posting(
+                title=clean(row["title"]),
+                company=opts["employer"],
+                url=url,
+                description=clean(content or row.get("summary")),
+                location=location or None,
+                employment_type=row.get("job_listing_job_type"),
+                published_at=datetime(*published[:6]),
+                evidence={"listing_url": base, "guid": row.get("id"), "published": row.get("published")},
+            )
+        )
+    return jobs
 
 
 def teamtailor_locations(content: bytes, base: str) -> dict[str, tuple[str | None, str | None]]:
@@ -377,6 +424,14 @@ class WebCollector:
                 response = await client.get(url, source)
                 result.response_status = response.status_code
                 result.pages += 1
+                if (
+                    source.source_id == "seed-plastika-kritis"
+                    and str(response.url) == "https://www.plastikakritis.com/careers"
+                ):
+                    result.postings = plastika_positions(
+                        BeautifulSoup(response.text, "lxml"), str(response.url)
+                    )
+                    return result
                 if opts.get("preserve_listing_scope"):
                     requested = httpx.URL(listing)
                     if response.url.path.rstrip("/") != requested.path.rstrip("/") and count == 0:
@@ -584,6 +639,9 @@ class WebCollector:
             return None
         if adapter in {"rss", "news_rss", "teamtailor"}:
             feed = feedparser.parse(response.content, resolve_relative_uris=False)
+            if adapter == "rss" and opts.get("rss_title"):
+                result.postings.extend(recruiter_rss(feed, source, base))
+                return None
             if not feed.version or (feed.bozo and not feed.entries):
                 raise ValueError("Unrecognised feed or invalid XML")
             locations = teamtailor_locations(response.content, base) if adapter == "teamtailor" else {}
@@ -976,6 +1034,15 @@ class WebCollector:
                 ):
                     job = posting.model_copy(update={"description": body})
             if not job:
+                if (
+                    source.source_id == "ergazomenos-gr"
+                    and not entries
+                    and response.url.path.rstrip("/") == urlsplit(posting.url).path.rstrip("/")
+                    and (notice := soup.select_one("h1.job-unavailable-title"))
+                    and normalize(notice.get_text(" ", strip=True))
+                    == normalize("Η συγκεκριμένη αγγελία δεν είναι πλέον διαθέσιμη")
+                ):
+                    return "detail_closed"
                 closed_selector = opts.get("detail_closed_selector")
                 if closed_selector and not entries and soup.select_one(closed_selector):
                     if response.url.path.rstrip("/") == urlsplit(posting.url).path.rstrip("/"):

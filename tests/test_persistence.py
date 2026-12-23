@@ -31,7 +31,7 @@ from app.models import (
 from app.operations import record_application, store_alerts
 from app.orchestration import acquire, enqueue, release, run_collection
 from app.profile import Profile, delete_candidate, save_profile, store_document
-from app.registry import import_registry, registry_specs, save_source
+from app.registry import import_registry, refresh_listing_selectors, registry_specs, save_source
 from app.reporting import coverage, export_table, generate, local_day, source_rows
 from app.vacancies import canonical, ingest, rescore
 from app.verification import apply_verification, check, inspect_response
@@ -101,6 +101,27 @@ async def test_withdrawn_approval_blocks_stale_collection_before_network(engine,
     assert error.value.outcome == "access_prohibited"
 
 
+def test_selector_refresh_preserves_local_policy_and_custom_options(session):
+    spec = next(s for s in registry_specs()[0] if s.source_id == "seed-infinite-orbits")
+    options = {k: v for k, v in spec.options.items() if not k.startswith("detail_")}
+    options.update(title_selector="h3", custom="unchanged")
+    previous = spec.model_copy(update={"options": options, "enabled": False, "access_policy": "pending"})
+    stored = save_source(session, previous)
+    session.flush()
+    refresh_listing_selectors(stored, spec)
+    assert not stored.enabled and session.get(SourcePolicy, spec.source_id).access == "pending"
+    assert stored.settings["options"]["title_selector"] == "h3 a[href]"
+    assert stored.settings["options"]["custom"] == "unchanged"
+    assert stored.settings["options"]["detail_greek_location_only"]
+    stored.operational_at = utcnow()
+    refresh_listing_selectors(stored, spec)
+    assert stored.operational_at is not None
+    custom = {**options, "title_selector": "h3 .custom"}
+    stored.settings = {**stored.settings, "options": custom}
+    refresh_listing_selectors(stored, spec)
+    assert stored.settings["options"] == custom
+
+
 def test_source_validation(session):
     with pytest.raises(ValueError, match="explicit host"):
         save_source(
@@ -133,6 +154,44 @@ def test_dedup_and_distinct_requisitions(session, source):
     )
     assert duplicate.id == first.id and event == "duplicate_advertisement"
     assert len(session.scalars(select(Observation)).all()) == 3
+
+
+def test_shared_form_does_not_merge_different_jobs(session, source):
+    form = "https://careers.example.com/apply"
+    one, _ = ingest(session, posting(requisition=None, application_url=form), source, {})
+    two, event = ingest(
+        session,
+        posting(
+            title="Design Lead",
+            requisition=None,
+            url="https://careers.example.com/jobs/99",
+            application_url=form,
+        ),
+        source,
+        {},
+    )
+    assert event == "new" and two.id != one.id
+    assert canonical("https://ergazomenos.gr/el/job/33/first") == canonical(
+        "https://ergazomenos.gr/job/33/new"
+    )
+    assert canonical("https://ergazomenos.gr/job/4/a") != canonical("https://ergazomenos.gr/job/5/a")
+
+
+def test_greek_application_is_specific_to_careernet_ad(session, source):
+    url = "https://www.careernet.gr/aggelia/301/technical-director"
+    job, _ = ingest(session, posting(url=url, requisition=None), source, {})
+    for href, expected in (
+        ("/apply/applyexternal/301?", "verified_active"),
+        ("/apply/applyexternal/302?", "employer_listed"),
+        ("https://elsewhere.invalid/apply/applyexternal/301", "employer_listed"),
+        ("/login", "employer_listed"),
+    ):
+        page = httpx.Response(
+            200,
+            request=httpx.Request("GET", url),
+            text=f'<h1>Technical Director</h1><a href="{href}">Αίτηση μέσω εξωτερικής πλατφόρμας</a>',
+        )
+        assert inspect_response(job, page)[0] == expected
 
 
 @pytest.mark.parametrize("maritime_first", [False, True])
@@ -318,6 +377,36 @@ def test_verification_states(session, source, http_status, html, expected):
     )
     assert status == expected
     assert vacancy.status == "active"
+
+
+def test_smartcv_requires_same_job_url_heading_and_breadcrumb(session, source):
+    url = "https://apply.smartcv.co/example/job/abc123"
+    vacancy, _ = ingest(session, posting(url=url), source, {})
+    html = (
+        "<title>Technical Director - Example</title>"
+        '<a class="breadcrumb-item active">Technical Director</a>'
+        '<h3 class="mb-0">Technical Director</h3>'
+    )
+    link = '<a href="/example/apply/abc123">Apply for this job</a>'
+
+    def status(page, destination=url):
+        response = httpx.Response(200, text=page, request=httpx.Request("GET", destination))
+        return inspect_response(vacancy, response)[0]
+
+    assert status(html) == "employer_listed"
+    assert status(html + link) == "verified_active"
+    assert status(html + link.replace("Apply for this job", "Αίτηση")) == "verified_active"
+    assert status(html + link.replace("abc123", "abc456")) == "employer_listed"
+    assert status(html + link.replace("/example/", "/another/")) == "employer_listed"
+    assert (
+        status(html + link.replace("/example/", "https://other.invalid/example/")) == "employer_listed"
+    )
+    assert status(html + link, url.replace("abc123", "different")) == "verification_pending"
+    assert status(html + link, "https://apply.smartcv.co/example/") == "verification_pending"
+    assert status(html.replace("Technical Director -", "General Manager -")) == "verification_pending"
+    assert status(html.replace("breadcrumb-item active", "breadcrumb-item")) == "verification_pending"
+    assert status(html.replace("mb-0", "job-card")) == "verification_pending"
+    assert status(html + link + "Applications are closed") == "expired"
 
 
 def test_workable_page_metadata_verifies_the_publisher_job_identity(session, source):
@@ -527,6 +616,10 @@ def test_publisher_coverage_separates_supporting_sources_and_shared_routes(sessi
         "registered": 3,
         "enabled": 2,
         "completed": 1,
+        "reliability_pct": 50.0,
+        "operational": 0,
+        "operational_pct": 0.0,
+        "indexed_operational": 0,
         "failed_after_success": 0,
         "outside_daily_search": 1,
         "coverage_pct": 33.33,
@@ -534,6 +627,16 @@ def test_publisher_coverage_separates_supporting_sources_and_shared_routes(sessi
     assert publishers["greece"]["registered"] == 2
     assert publishers["greece"]["completed"] == 1
     assert publishers["directories"] == publishers["ats_vendors"] == publishers["shared_entries"] == 1
+    assert publishers["target"] == publishers["remaining"] == 500
+    assert sum(publishers["outside_by_status"].values()) == 1
+    stored = session.get(Source, source.source_id)
+    stored.operational_at = utcnow() - timedelta(days=1)
+    stored.verification_status = "validated"
+    prior = coverage(session, start, end)["vacancy_publisher_coverage"]
+    assert prior["all"]["operational"] == 1 and prior["remaining"] == 499
+    stored.last_failure = utcnow()
+    failed = coverage(session, start, end)["vacancy_publisher_coverage"]
+    assert failed["all"]["operational"] == 0 and failed["all"]["completed"] == 1
     shared = next(row for row in source_rows(session) if row["id"] == "shared-gr")
     assert shared["audit_status"] == "separately_configured_feed"
     assert shared["related_feed_ids"] == [source.source_id]
@@ -550,6 +653,39 @@ def test_publisher_coverage_separates_supporting_sources_and_shared_routes(sessi
         greece = coverage(session, start, end)["vacancy_publisher_coverage"]["greece"]
         assert greece["completed"] == 1
         assert greece["failed_after_success"] == expected
+
+
+def test_publisher_issue_keeps_history_after_recovery(session, source):
+    from app.main import onboarding_queue, run_issues
+
+    save_source(session, source)
+    session.flush()
+    current = session.get(Source, source.source_id)
+    current.last_failure = utcnow()
+    current.circuit_until = utcnow() + timedelta(hours=1)
+    session.add(
+        SourceOnboarding(source_id=current.id, status="daily_operational", reason="Earlier success")
+    )
+    run = enqueue(session)
+    session.add(
+        Execution(
+            run_id=run.id,
+            source_id=current.id,
+            outcome="temporarily_unavailable",
+            finished_at=current.last_failure,
+        )
+    )
+    session.flush()
+    assert onboarding_queue(session)[0]["status"] == "daily_failed"
+    assert not run_issues(session, run.id)[0]["can_retry"]
+    current.circuit_until = None
+    assert run_issues(session, run.id)[0]["can_retry"]
+    current.operational_at = current.last_failure + timedelta(seconds=1)
+    current.verification_status = "validated"
+    assert onboarding_queue(session)[0]["status"] == "daily_operational"
+    issue = run_issues(session, run.id)[0]
+    assert issue["outcome"] == "temporarily_unavailable" and issue["operational_now"]
+    assert not issue["can_retry"]
 
 
 def test_excluded_regional_source_stays_out_of_search_and_coverage(session, source):
@@ -609,6 +745,48 @@ def test_shipping_directory_verifies_only_complete_greek_member_evidence(session
     )
 
 
+def test_undated_window_never_restarts_after_rediscovery(session, source, monkeypatch):
+    from app import reporting
+    from app.main import vacancy_query
+
+    original = posting()
+    job, _ = ingest(session, original, source, {})
+    session.flush()
+    first = job.first_seen
+    now = first + timedelta(hours=72) - timedelta(microseconds=1)
+    monkeypatch.setattr(reporting, "utcnow", lambda: now)
+    monkeypatch.setattr(vacancies, "utcnow", lambda: now)
+
+    def visible(days=3):
+        return list(session.scalars(vacancy_query(undated=True, days=days)))
+
+    assert visible() == [job]
+    assert reporting.summary(session, "Europe/Athens")["undated_matches"] == 1
+    now = first + timedelta(hours=72)
+    assert visible() == []
+    now += timedelta(days=1)
+    repeated, event = ingest(session, original, source, {})
+    assert repeated is job and event == "unchanged" and job.last_seen == now
+    assert visible(7) == []
+    edited = original.model_copy(update={"description": "Updated duties. " + original.description})
+    assert ingest(session, edited, source, {})[0] is job
+    job.verification_status = "verified_active"
+    job.last_verified = now
+    session.flush()
+    assert job.first_seen == first and job.status == "active"
+    assert visible(30) == []
+    assert reporting.summary(session, "Europe/Athens")["undated_matches"] == 0
+
+    # A different opening with the same title gets its own discovery window.
+    new, _ = ingest(
+        session, posting(requisition="456", url="https://careers.example.com/jobs/456"), source, {}
+    )
+    assert new is not job and new.first_seen == now and visible() == [new]
+    dated, _ = ingest(session, edited.model_copy(update={"published_at": now}), source, {})
+    assert dated is job and visible() == [new]
+    assert list(session.scalars(vacancy_query())) == [job]
+
+
 def test_vacancy_window_requires_recent_publication_and_active_evidence(session, source):
     from app.main import vacancy_query
 
@@ -633,9 +811,12 @@ def test_vacancy_window_requires_recent_publication_and_active_evidence(session,
             {},
         )
     assert [row.Vacancy.requisition_id for row in session.execute(vacancy_query())] == ["recent"]
+    undated = vacancy_query(undated=True, days=7)
+    assert [row.Vacancy.requisition_id for row in session.execute(undated)] == ["undated"]
     report = generate(session, "Europe/Athens")
+    assert "Investigate" in report.markdown
     assert "Technical Director recent" in report.markdown
-    assert "seven-day view in Vacancy Explorer contains 2 active matches" in report.markdown
+    assert "seven-day view in Opportunities contains 2 active matches" in report.markdown
     for label in ("old", "undated", "closed"):
         assert f"Technical Director {label}" not in report.markdown
 
@@ -649,6 +830,7 @@ def test_vacancy_window_requires_recent_publication_and_active_evidence(session,
         )
     )
     assert session.execute(vacancy_query()).all() == []
+    assert session.execute(undated).all() == []
     assert session.scalar(select(Vacancy).where(Vacancy.requisition_id == "recent")).status == "active"
 
 

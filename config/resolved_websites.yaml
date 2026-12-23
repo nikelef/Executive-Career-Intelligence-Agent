@@ -1304,12 +1304,12 @@ seed-careernet-gr:
   website: https://www.careernet.gr/
 seed-careerstream-maritime:
   careers_page: null
-  evidence_url: https://career.unipi.gr/2018/01/08/careerstream-the-first-shipping-recruitment-company-in-greece/
+  evidence_url: https://gr.linkedin.com/company/careerstream-maritime-recruitment-experts
   kind: directory
   name: CareerStream Maritime
-  publisher: University of Piraeus Career Office
-  recorded_utc: '2026-12-17T13:04:53'
-  website: https://www.careerstream.gr/
+  publisher: LinkedIn company profile for manual review
+  recorded_utc: '2026-12-21T19:12:47.345373'
+  website: https://gr.linkedin.com/company/careerstream-maritime-recruitment-experts
 seed-cassini:
   careers_page: null
   evidence_url: https://www.cassini.eu/spacecamps/sites/default/files/2025-05/RECRUITMENT%20REGULATIONS.pdf
@@ -1792,12 +1792,12 @@ seed-datascouting:
   website: https://datascouting.com/
 seed-daversa:
   careers_page: null
-  evidence_url: https://www.wikidata.org/wiki/Q108888538
-  kind: public_index
-  name: Daversa Partners
-  publisher: Wrenfield Entity Index / Wikidata
-  recorded_utc: '2026-12-09T21:21:02.365116'
-  website: https://daversapartners.com/
+  evidence_url: https://daversa.com/team
+  kind: first_party
+  name: Daversa
+  publisher: Daversa
+  recorded_utc: '2026-12-21T19:12:47.346876'
+  website: https://daversa.com/
 seed-dayforce:
   careers_page: null
   evidence_url: https://www.wikidata.org/wiki/Q5064245
@@ -3918,6 +3918,14 @@ seed-huawei-digital-power:
   publisher: Huawei Digital Power
   recorded_utc: '2026-12-09T21:21:02.504196'
   website: https://digitalpower.huawei.com/en/about
+seed-hudson:
+  careers_page: null
+  evidence_url: https://au.hudson.com/company/
+  kind: first_party
+  name: Hudson Australia
+  publisher: Hudson Australia
+  recorded_utc: '2026-12-21T19:12:47.354901'
+  website: https://au.hudson.com/
 seed-hugging-face:
   careers_page: null
   evidence_url: https://huggingface.co/
@@ -4022,6 +4030,14 @@ seed-icap-executive-search:
   publisher: ICAP Executive Search
   recorded_utc: '2026-12-09T21:25:01.178324'
   website: https://icapcareer.com/services/executive-search-and-selection/
+seed-icap-shipping:
+  careers_page: null
+  evidence_url: https://icapcareer.com/functional-expertise/shipping/
+  kind: first_party
+  name: ICAP Shipping
+  publisher: ICAP Executive Search
+  recorded_utc: '2026-12-21T19:12:47.349886'
+  website: https://icapcareer.com/
 seed-iceye:
   careers_page: https://www.iceye.com/careers/positions?location=greece
   evidence_url: https://www.iceye.com/careers/positions?location=greece
@@ -4960,12 +4976,12 @@ seed-mackenzie-jones:
   website: https://www.mackenziejones.co.uk/
 seed-madison-pearl:
   careers_page: null
-  evidence_url: https://madisonpearl.com/
-  kind: first_party
+  evidence_url: https://ie.linkedin.com/company/madison-pearl
+  kind: directory
   name: Madison Pearl
-  publisher: Madison Pearl
-  recorded_utc: '2026-12-09T21:25:01.164420'
-  website: https://madisonpearl.com/
+  publisher: LinkedIn company profile for manual review
+  recorded_utc: '2026-12-22T12:01:39'
+  website: https://ie.linkedin.com/company/madison-pearl
 seed-manatal:
   careers_page: null
   evidence_url: https://www.manatal.com/pricing
@@ -5326,6 +5342,14 @@ seed-mljobs:
   publisher: MLJobs
   recorded_utc: '2026-12-09T21:26:24.243964'
   website: https://www.mljobs.io/
+seed-mnr:
+  careers_page: null
+  evidence_url: https://maritime-zone.com/en/crewing/185512-merchant-navy-resources-ltd
+  kind: directory
+  name: Merchant Navy Resources
+  publisher: Maritime Zone
+  recorded_utc: '2026-12-21T19:12:47.356424'
+  website: https://www.mnrltd.com/
 seed-moffatt-nichol:
   careers_page: null
   evidence_url: https://www.moffattnichol.com/
@@ -6480,12 +6504,12 @@ seed-res:
   website: https://res-group.com/
 seed-rgf:
   careers_page: null
-  evidence_url: https://rgfconnect.com/
+  evidence_url: https://www.rgf-hragent.asia/en/about-rgf-international-recruitment
   kind: first_party
-  name: RGF
-  publisher: RGF
-  recorded_utc: '2026-12-09T21:21:02.552964'
-  website: https://rgfconnect.com/
+  name: RGF International Recruitment
+  publisher: RGF International Recruitment
+  recorded_utc: '2026-12-21T19:12:47.351885'
+  website: https://www.rgf-hragent.asia/
 seed-rhea:
   careers_page: null
   evidence_url: https://www.rheagroup.com/
@@ -6848,12 +6872,12 @@ seed-seanergy:
   website: https://www.seanergymaritime.com/
 seed-searchlight-partners:
   careers_page: null
-  evidence_url: https://www.searchlightpartnersgroup.com/executive-search-recruitment
+  evidence_url: https://searchlight.gr/terms-and-conditions/
   kind: first_party
   name: Searchlight Partners
   publisher: Searchlight Partners
-  recorded_utc: '2026-12-09T21:21:02.526800'
-  website: https://www.searchlightpartnersgroup.com/
+  recorded_utc: '2026-12-21T19:12:47.353901'
+  website: https://searchlight.gr/
 seed-seedcamp:
   careers_page: null
   evidence_url: https://seedcamp.com/

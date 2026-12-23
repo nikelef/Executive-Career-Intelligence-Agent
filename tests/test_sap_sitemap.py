@@ -8,7 +8,7 @@ from app.ranking import GREECE_BASED, geography
 from collectors import http as safe_http
 from collectors.http import CollectionError, PublicHTTP
 from collectors.registry import ADAPTERS
-from collectors.sap_sitemap import job_links
+from collectors.sap_sitemap import job_links, sap_posting
 
 ORIGIN = "https://careers.example.com"
 INDEX = ORIGIN + "/sitemap.xml"
@@ -78,6 +78,23 @@ def detail():
             '<div class="joblayouttoken">Job Description: Lead the engineering team.</div></div>'
         ),
     )
+
+
+def test_short_year_only_on_reviewed_greek_metlen_pages(source):
+    listed = ORIGIN + "/job/Athens,-Greece-Lead/123/"
+    localized = ORIGIN + "/job/Athens,-Greece-Lead/11-el_GR/"
+    response = httpx.Response(
+        200,
+        request=httpx.Request("GET", localized),
+        text=detail().text.replace("09/10/2026", "21/12/26"),
+    )
+    spec = source.model_copy(update={"source_id": "seed-metlen"})
+    assert sap_posting(response, spec, listed).published_at == datetime(2026, 12, 20, 22)
+    with pytest.raises(ValueError):
+        sap_posting(response, source, listed)
+    response.request = httpx.Request("GET", localized.replace("el_GR", "en_GB"))
+    with pytest.raises(ValueError):
+        sap_posting(response, spec, listed)
 
 
 async def test_job_sitemap_uses_job_dates_and_individual_work_sites(source):

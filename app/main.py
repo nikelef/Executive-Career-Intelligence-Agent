@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from agents.local_evidence import evidence_rows
 from agents.local_fit import cv_evidence, review_rows
+from app.alert_import import close_linkedin_lead, linkedin_alert_date, linkedin_fresh, linkedin_match
 from app.assessments import ACTION_ORDER, assess
 from app.config import RECENT_VACANCY_DAYS, VACANCY_SCOPE_HEADER, Settings, SourceSpec
 from app.db import engine_for, utcnow
@@ -167,9 +168,9 @@ def ready(session: DB):
 @api.get("/api/overview", dependencies=protected)
 def overview(session: DB):
     data = summary(session, settings.timezone)
-    days = RECENT_VACANCY_DAYS if data["new_vacancies"] else 7
-    data["preview_days"] = days
-    items = session.execute(vacancy_query(days=days)).all()
+    data["preview_days"] = RECENT_VACANCY_DAYS
+    items = session.execute(vacancy_query()).all()
+    data["recent_related"] = sum(bool(match.criteria.get("related_role")) for _, match in items)
     evidence = cv_evidence(session, [job for job, _ in items])
     data["preview_cv_work"] = sum(bool(row["work"]) for row in evidence.values())
     choices = [(job, assess(job, match, cv=evidence[job.id]), match) for job, match in items]
@@ -500,17 +501,18 @@ def vacancy_query(
     days=RECENT_VACANCY_DAYS,
     source_id: str | None = None,
     indexed_source_id: str | None = None,
+    include_linkedin: bool = False,
     undated: bool = False,
     tier: str | None = None,
     role_scope: Literal["core", "related"] | None = None,
 ):
+    visible = recent_active_vacancies(days=days, indexed_source_id=indexed_source_id, undated=undated)
+    if include_linkedin and not (undated or source_id or indexed_source_id or sector):
+        visible = or_(visible, linkedin_match(recent=True))
     statement = (
         select(Vacancy, Match)
         .outerjoin(Match)
-        .where(
-            Vacancy.eligibility == GREECE_BASED,
-            recent_active_vacancies(days=days, indexed_source_id=indexed_source_id, undated=undated),
-        )
+        .where(Vacancy.eligibility == GREECE_BASED, visible)
         .order_by(Vacancy.match_score.desc().nulls_last(), Vacancy.first_seen.desc(), Vacancy.id)
     )
     if not include_excluded or role_scope:
@@ -563,6 +565,7 @@ def vacancies(
     days: Annotated[int, Query(ge=3, le=30)] = RECENT_VACANCY_DAYS,
     source_id: str | None = None,
     include_excluded: bool = False,
+    include_linkedin: bool = False,
     undated: bool = False,
     tier: Literal["priority", "strong", "exploratory", "lower", "review"] | None = None,
     role_scope: Literal["core", "related"] | None = None,
@@ -588,6 +591,7 @@ def vacancies(
             days=days,
             source_id=source_id,
             indexed_source_id=indexed_source_id,
+            include_linkedin=include_linkedin,
             undated=undated,
             tier=tier,
             role_scope=role_scope,
@@ -600,6 +604,8 @@ def vacancies(
     rows = []
     for job, match in items:
         row = serialized_vacancy(job, match, evidence[job.id])
+        if job.source_id == "local-job-alerts":
+            row["lead_source"] = "LinkedIn"
         row["action"] = assess(job, match, cv=evidence[job.id]).action
         if settings.profile_review_model:
             review = reviews.get(job.id, {})
@@ -859,21 +865,44 @@ async def import_linkedin(files: Annotated[list[UploadFile], File()]):
     return {**result, "empty_files": empty}
 
 
+@api.post("/api/mail/linkedin/sync", dependencies=protected, status_code=202)
+def queue_linkedin(session: DB):
+    """Request a dedicated Yahoo check, without accepting credentials or folder names."""
+    if not settings.linkedin_auto_import:
+        raise HTTPException(400, "Local Yahoo import is not configured.")
+    run = session.scalar(
+        select(SearchRun).where(
+            SearchRun.status.in_(("queued", "running")),
+            SearchRun.cancel_requested.is_(False),
+            SearchRun.scope["mode"].as_string() == "linkedin",
+        )
+    )
+    if run is None:
+        run = enqueue(session, mode="linkedin", source_ids=set())
+        session.commit()
+    return {"run_id": run.id, "status": run.status}
+
+
+@api.post("/api/mail/linkedin/{vacancy_id}/close", dependencies=protected)
+def mark_linkedin_closed(session: DB, vacancy_id: int):
+    job = session.get(Vacancy, vacancy_id)
+    if not job or job.source_id != "local-job-alerts" or job.verification_status != "indexed_only":
+        raise HTTPException(404, "LinkedIn lead not found")
+    identifier = job_id(job.source_url)
+    if not identifier or job.requisition_id != f"linkedin:{identifier}":
+        raise HTTPException(404, "LinkedIn lead not found")
+    close_linkedin_lead(session, job, "user_reported_closed")
+    session.commit()
+    return {"id": job.id, "status": job.status}
+
+
 @api.get("/api/mail/linkedin", dependencies=protected)
-def linkedin_leads(session: DB):
+def linkedin_leads(session: DB, history: bool = False):
     """Keep email evidence out of the verified feed, even when titles coincide."""
     items = session.execute(
-        select(Vacancy, Match)
+        select(Vacancy, Match, linkedin_alert_date())
         .join(Match)
-        .where(
-            Vacancy.source_id == "local-job-alerts",
-            Vacancy.requisition_id.startswith("linkedin:"),
-            Vacancy.eligibility == GREECE_BASED,
-            Vacancy.status == "active",
-            Vacancy.verification_status == "indexed_only",
-            Match.gate == "eligible",
-            profile_match_filter(),
-        )
+        .where(linkedin_match(recent=False), ~linkedin_fresh() if history else linkedin_fresh())
         .order_by(Vacancy.first_seen.desc(), Vacancy.id.desc())
         .limit(500)
     ).all()
@@ -886,8 +915,8 @@ def linkedin_leads(session: DB):
     for candidate in session.scalars(
         select(Vacancy)
         .where(
-            Vacancy.employer_id.in_({job.employer_id for job, _ in items}),
-            Vacancy.normalized_title.in_({job.normalized_title for job, _ in items}),
+            Vacancy.employer_id.in_({job.employer_id for job, _, _ in items}),
+            Vacancy.normalized_title.in_({job.normalized_title for job, _, _ in items}),
             Vacancy.source_id != "local-job-alerts",
             Vacancy.eligibility == GREECE_BASED,
             Vacancy.status == "active",
@@ -899,23 +928,26 @@ def linkedin_leads(session: DB):
         .order_by(Vacancy.last_verified.desc(), Vacancy.id)
     ):
         comparable.setdefault((candidate.employer_id, candidate.normalized_title), candidate)
-    evidence = cv_evidence(session, [job for job, _ in items] + list(comparable.values()))
+    evidence = cv_evidence(session, [job for job, _, _ in items] + list(comparable.values()))
     leads = []
-    for job, match in items:
+    for job, match, sent in items:
         identifier = job_id(job.source_url)
         if not identifier or job.requisition_id != f"linkedin:{identifier}":
             continue
         other = comparable.get((job.employer_id, job.normalized_title))
         leads.append(
             {
+                "id": job.id,
                 "position": job.title,
                 "company": job.company_name,
                 "location": job.location,
                 "linkedin_url": f"https://www.linkedin.com/jobs/view/{identifier}",
+                "alert_utc": sent,
                 "imported_utc": job.first_seen,
                 "reason": match.criteria.get("profile_relevance"),
                 "title_work_skills": evidence[job.id]["work"],
                 "cv_status": evidence[job.id]["status"],
+                "cv_evidence": evidence[job.id]["label"],
                 "compare_url": other.source_url if other else None,
                 "compare_location": other.location if other else None,
                 "compare_work_skills": evidence[other.id]["work"] if other else [],
@@ -1040,7 +1072,7 @@ def runs(session: DB):
                 if status not in NON_FAILURE_OUTCOMES
             ),
             "cancel_requested": run.cancel_requested,
-            **run.scope,
+            **{key: value for key, value in run.scope.items() if not key.startswith("_")},
         }
         for run in recent
     ]
@@ -1192,7 +1224,10 @@ def home(session: DB, view: Literal["overview", "vacancies", "sources", "employe
     else:
         columns: tuple[str, ...]
         if view == "vacancies":
-            rows = vacancies(session)[:100]
+            rows = vacancies(session, include_linkedin=True)[:100]
+            for row in rows:
+                if row.get("lead_source") == "LinkedIn":
+                    row["verification"] = "LinkedIn email lead"
             columns = ("company", "position", "location", "tier", "score", "cv_evidence", "verification")
         elif view == "sources":
             rows = source_rows(session)

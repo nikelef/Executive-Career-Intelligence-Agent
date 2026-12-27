@@ -7,6 +7,13 @@ from app.models import Base
 from app.registry import save_source
 
 
+@pytest.fixture(autouse=True)
+def isolate_search_mail(monkeypatch):
+    # A developer's local .env must never connect fixture searches to a real mailbox.
+    monkeypatch.setenv("ECIA_LINKEDIN_YAHOO_ADDRESS", "")
+    monkeypatch.setenv("ECIA_LINKEDIN_YAHOO_PASSWORD_FILE", "")
+
+
 @pytest.fixture
 def engine(tmp_path):
     instance = engine_for(Settings(database_url=f"sqlite:///{(tmp_path / 'test.db').as_posix()}"))

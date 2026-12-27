@@ -10,6 +10,7 @@ from sqlalchemy.engine import CursorResult
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.alert_import import import_search_alerts
 from app.config import CONFIG, RECENT_VACANCY_DAYS, Settings, SourceSpec, load_yaml
 from app.db import utcnow
 from app.intelligence import ingest_item
@@ -436,6 +437,12 @@ async def run_collection(
                 return None
             active_id = run.id
             sources = list(run.selected)
+            check_alerts = (
+                settings.linkedin_auto_import
+                and run.scope.get("mode") in {"manual_registry", "recruiter_search", "collect", "full", "linkedin"}
+                and not run.cancel_requested
+                and "linkedin" not in run.scope
+            )
             advance_onboarding = bool(run.scope.get("full_registry")) or (
                 run.scope.get("mode") == "recruiter_onboarding"
             )
@@ -456,6 +463,8 @@ async def run_collection(
                 old.outcome = "interrupted"
                 old.finished_at = utcnow()
                 old.error = "Worker stopped during collection; retrying source"
+        if check_alerts:
+            await import_search_alerts(engine, settings, active_id)
         async with client_factory(settings, engine) as client:
             if advance_onboarding:
                 from app.onboarding import advance_registry

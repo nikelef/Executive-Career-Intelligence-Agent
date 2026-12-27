@@ -1,10 +1,13 @@
 import base64
+import hashlib
 import imaplib
 import re
 import ssl
+from dataclasses import dataclass, field
 from email import policy
 from email.parser import BytesParser
 from email.utils import parsedate_to_datetime
+from pathlib import Path
 from urllib.parse import urlsplit
 
 import httpx
@@ -20,8 +23,7 @@ MAX_MESSAGE = 3 * 1024 * 1024
 YAHOO_ALERT_FOLDER = "LinkedIn Jobs"
 
 
-def yahoo_alerts(settings: Settings, address: str, app_password: str) -> list[bytes]:
-    """One explicit, read-only import. Never save the form credentials in Settings."""
+def _yahoo_settings(settings: Settings, address: str, app_password: str) -> Settings:
     address = address.strip()
     if settings.environment != "local":
         raise ValueError("Yahoo imports are available only in the local dashboard.")
@@ -30,19 +32,91 @@ def yahoo_alerts(settings: Settings, address: str, app_password: str) -> list[by
     password = app_password.replace(" ", "")
     if not password or not password.isascii() or not password.isprintable():
         raise ValueError("Enter a Yahoo app password.")
-    temporary = settings.model_copy(
+    return settings.model_copy(
         update={
             "imap_host": "imap.mail.yahoo.com",
             "imap_user": address,
             "imap_password": SecretStr(password),
         }
     )
+
+
+def yahoo_alerts(settings: Settings, address: str, app_password: str) -> list[bytes]:
+    """One explicit, read-only import. Never save the form credentials in Settings."""
+    temporary = _yahoo_settings(settings, address, app_password)
     try:
         return authorized_mail(temporary, "imap", YAHOO_ALERT_FOLDER, 10)
     except (imaplib.IMAP4.error, OSError, ValueError) as exc:
         raise ValueError(
             "Could not read LinkedIn Jobs. Check your Yahoo app password and folder name, or paste the alert instead."
         ) from exc
+
+
+@dataclass
+class YahooBatch:
+    cursor: dict
+    messages: int = 0
+    empty_files: int = 0
+    skipped: int = 0
+    pending: int = 0
+    listings: list[Posting] = field(default_factory=list, repr=False)
+
+
+def yahoo_search_batch(settings: Settings, previous: dict) -> YahooBatch:
+    """Read only the dedicated folder. The caller commits the cursor with the matches."""
+    if not settings.linkedin_auto_import:
+        raise ValueError("Local Yahoo import is disabled")
+    path = Path(settings.linkedin_yahoo_password_file)
+    if not path.is_absolute() or not path.is_file():
+        raise ValueError("Missing Yahoo app password file")
+    with path.open("rb") as handle:
+        secret = handle.read(513)
+    if len(secret) > 512:
+        raise ValueError("Invalid Yahoo app password file")
+    mailbox = _yahoo_settings(
+        settings, settings.linkedin_yahoo_address, secret.decode("utf-8-sig").strip()
+    )
+    with imaplib.IMAP4_SSL(
+        mailbox.imap_host, timeout=20, ssl_context=ssl.create_default_context()
+    ) as client:
+        client.login(mailbox.imap_user, mailbox.imap_password.get_secret_value())
+        status, _ = client.select(f'"{YAHOO_ALERT_FOLDER}"', readonly=True)
+        if status != "OK":
+            raise ValueError("Dedicated folder unavailable")
+        validity = client.response("UIDVALIDITY")[1][0]
+        if not validity or not validity.isdigit():
+            raise ValueError("Missing mailbox identity")
+        folder = hashlib.sha256(mailbox.imap_user.casefold().encode() + b":" + validity).hexdigest()
+        last = previous["uid"] if previous.get("folder") == folder else 0
+        # A server may return the highest UID even for a range starting beyond
+        # the end. Always check the numeric boundary again on the client.
+        status, data = client.uid("search", "UID", f"{last + 1}:*")
+        if status != "OK" or not data or data[0] is None:
+            raise ValueError("Mailbox search failed")
+        uids = sorted({int(uid) for uid in data[0].split() if int(uid) > last})
+        # Bound the initial backfill. Later bursts drain oldest-first without gaps.
+        if previous.get("folder") != folder:
+            uids = uids[-100:]
+        batch = YahooBatch({"folder": folder, "uid": last}, pending=max(0, len(uids) - 100))
+        for offset in range(0, min(len(uids), 100), 10):
+            group = uids[offset : offset + 10]
+            status, parts = client.uid(
+                "fetch", ",".join(map(str, group)), f"(UID BODY.PEEK[]<0.{MAX_MESSAGE + 1}>)"
+            )
+            messages = [part[1] for part in parts if isinstance(part, tuple)]
+            if status != "OK" or len(messages) != len(group):
+                raise ValueError("Incomplete mailbox response")
+            for raw in messages:
+                batch.messages += 1
+                try:
+                    jobs = parse_email(raw, linkedin_only=True)
+                except (ValueError, LookupError, TypeError, RecursionError):
+                    batch.skipped += 1
+                    continue
+                batch.listings.extend(jobs)
+                batch.empty_files += int(not jobs)
+            batch.cursor["uid"] = group[-1]
+        return batch
 
 
 def parse_email(raw: bytes, *, linkedin_only: bool = False) -> list[Posting]:

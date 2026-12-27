@@ -50,6 +50,14 @@ class Settings(BaseSettings):
     imap_host: str = ""
     imap_user: str = ""
     imap_password: SecretStr = SecretStr("")
+    linkedin_yahoo_address: str = Field("", repr=False)
+    linkedin_yahoo_password_file: str = Field("", repr=False)
+
+    @property
+    def linkedin_auto_import(self) -> bool:
+        return self.environment == "local" and bool(
+            self.linkedin_yahoo_address and self.linkedin_yahoo_password_file
+        )
 
     @property
     def profile_review_model(self) -> str:

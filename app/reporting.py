@@ -500,23 +500,25 @@ def sanitise_cell(value: Any) -> Any:
 
 
 def export_table(rows: list[dict], kind: str) -> bytes:
-    safe = [{key: sanitise_cell(value) for key, value in row.items()} for row in rows]
+    # Optional columns can appear on any row, and dict order can differ between sources.
+    fields = list(dict.fromkeys(key for row in rows for key in row))
+    values = ([sanitise_cell(row.get(key, "")) for key in fields] for row in rows)
     if kind == "xlsx":
         from openpyxl import Workbook
 
         book = Workbook(write_only=True)
         page = book.create_sheet("ECIA")
-        if safe:
-            page.append(list(safe[0]))
-            for row in safe:
-                page.append(list(row.values()))
+        if fields:
+            page.append(fields)
+            for record in values:
+                page.append(record)
         payload = io.BytesIO()
         book.save(payload)
         return payload.getvalue()
     output = io.StringIO(newline="")
-    writer = csv.DictWriter(output, fieldnames=list(safe[0]) if safe else [])
-    writer.writeheader()
-    writer.writerows(safe)
+    writer = csv.writer(output)
+    writer.writerow(fields)
+    writer.writerows(values)
     return output.getvalue().encode("utf-8-sig")
 
 

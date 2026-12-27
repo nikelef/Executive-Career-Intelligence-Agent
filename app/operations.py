@@ -10,7 +10,8 @@ from sqlalchemy.orm import Session
 
 from agents.local_evidence import extract_candidate, refresh
 from agents.local_fit import refresh_fit
-from app.config import CONFIG, RECENT_VACANCY_DAYS, Settings, SourceSpec, load_yaml
+from app.alert_import import save_listings
+from app.config import CONFIG, RECENT_VACANCY_DAYS, Settings, load_yaml
 from app.db import utcnow
 from app.mail import parse_email
 from app.models import (
@@ -29,11 +30,9 @@ from app.orchestration import (
     reverify,
     run_collection,
 )
-from app.profile import get_profile
-from app.ranking import GREECE_BASED, geography, rank
-from app.registry import save_source
+from app.ranking import GREECE_BASED
 from app.reporting import generate, recent_active_vacancies
-from app.vacancies import ingest, profile_match_filter
+from app.vacancies import profile_match_filter
 from collectors.base_collector import Posting
 
 STATUSES = (
@@ -128,48 +127,14 @@ def store_alerts(
 
 
 def store_listings(engine: Engine, listings: list[Posting]) -> dict[str, int]:
-    result = dict(parsed=len(listings), new=0, repeated=0, outside_greece=0, outside_focus=0)
     if not listings:
-        return result
+        return dict(parsed=0, new=0, repeated=0, outside_greece=0, outside_focus=0)
     owner = uuid4().hex
     if not acquire(engine, "collection", owner):
         raise ValueError("A collection is running. Retry after it completes.")
     try:
         with Session(engine) as session, session.begin():
-            spec = SourceSpec(
-                source_id="local-job-alerts",
-                name="Authorised job-alert imports",
-                category="indexed",
-                collection_method="scoped mailbox or local EML",
-                access_policy="manual",
-            )
-            save_source(session, spec, replace=False)
-            profile = get_profile(session)
-            imported = set(
-                session.scalars(
-                    select(Vacancy.requisition_id).where(
-                        Vacancy.source_id == spec.source_id,
-                        Vacancy.requisition_id.startswith("linkedin:"),
-                    )
-                )
-            )
-            for item in listings:
-                if item.evidence.get("provider") == "linkedin":
-                    eligibility, _ = geography(item)
-                    if eligibility != GREECE_BASED:
-                        result["outside_greece"] += 1
-                        continue
-                    if item.requisition in imported:
-                        result["repeated"] += 1
-                        continue
-                    match = rank(item, eligibility, {}, profile)
-                    if match.gate != "eligible" or not match.criteria["profile_relevant"]:
-                        result["outside_focus"] += 1
-                        continue
-                    imported.add(item.requisition)
-                _, event = ingest(session, item, spec, profile)
-                result[event if event in {"new", "outside_greece"} else "repeated"] += 1
-            return result
+            return save_listings(session, listings)
     finally:
         release(engine, "collection", owner)
 
@@ -234,7 +199,7 @@ async def tick(engine: Engine, settings: Settings) -> None:
             if (
                 run is None
                 or run.status != "completed"
-                or run.scope.get("mode") == "recruiter_onboarding"
+                or run.scope.get("mode") in {"recruiter_onboarding", "linkedin"}
             ):
                 return
         await reverify(engine, settings)

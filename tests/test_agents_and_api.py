@@ -135,10 +135,34 @@ def test_related_role_filters_split_eligible_matches_before_pagination(session, 
     assert not vacancies(session, role_scope="related", offset=1)
     assert len(vacancies(session, include_excluded=True, role_scope="core")) == 1
     assert len(vacancies(session, role_scope="related", tier=related[0]["tier"])) == 1
-    assert overview(session)["weekly_related"] == 1
+    data = overview(session)
+    assert data["weekly_related"] == data["recent_related"] == 1
     report = generate(session, "Europe/Athens", save=False)
     assert "Related role" in report.markdown and "marine projects" in report.markdown
     assert "CV evidence" in report.markdown and "salary" not in report.markdown.lower()
+
+
+def test_overview_keeps_three_day_default_when_only_older_matches_exist(session, source):
+    from app.main import overview, vacancies
+
+    ingest(
+        session,
+        Posting(
+            title="Equipment Division Manager",
+            company="Example Equipment",
+            location="Athens",
+            url="https://example.com/role/older",
+            description="Lead commissioning of marine equipment.",
+            published_at=utcnow() - timedelta(days=5),
+        ),
+        source,
+        {},
+    )
+    session.flush()
+    data = overview(session)
+    assert data["preview_days"] == 3 and not data["preview"] and not vacancies(session)
+    assert data["recent_related"] == 0
+    assert data["weekly_related"] == len(vacancies(session, days=7)) == 1
 
 
 def test_api_health_auth_and_csrf(engine, monkeypatch, session, source):
@@ -330,6 +354,53 @@ def test_empty_undated_view_does_not_offer_older_or_dated_results(monkeypatch):
     assert not any("Export all matches" in expander.label for expander in app.expander)
 
 
+def test_each_openings_view_starts_at_three_days_and_allows_manual_changes(monkeypatch):
+    from streamlit.testing.v1 import AppTest
+
+    from app.config import ROOT
+
+    queries = []
+
+    def fake(self, method, url, **kwargs):
+        assert method == "GET"
+        if url.endswith("/platforms"):
+            rows = [
+                {
+                    "id": "test-feed",
+                    "platform": "Example platform",
+                    "collection_enabled": True,
+                    "public_jobs_url": "https://example.org/jobs",
+                }
+            ]
+        else:
+            assert url.endswith("/vacancies")
+            queries.append(kwargs["params"])
+            rows = [
+                {
+                    "id": 1,
+                    "company": "Example",
+                    "position": "Technical Director",
+                    "location": "Athens",
+                    "job_description_url": "https://example.org/jobs/1",
+                }
+            ]
+        return httpx.Response(200, headers={"X-ECIA-Vacancy-Scope": "greece_based"}, json=rows)
+
+    monkeypatch.setattr(httpx.Client, "request", fake)
+    app = AppTest.from_file(ROOT / "dashboard" / "streamlit_app.py", default_timeout=15)
+    app.session_state["current_page"] = "Opportunities"
+    app.run()
+    for view in ("All roles", "Maritime", "Aerospace & defence", "Energy & environment", "AI platforms"):
+        if view != "All roles":
+            app.radio(key="opportunity_view").set_value(view).run()
+        assert not app.exception and not app.error
+        period = next(x for x in app.selectbox if x.label == "Posted in the past")
+        assert period.value == queries[-1]["days"] == 3
+        assert period.options == ["3 days", "7 days", "30 days"]
+        period.set_value(30).run()
+        assert not app.exception and queries[-1]["days"] == 30
+
+
 def test_next_step_can_return_to_all_matches(monkeypatch):
     from streamlit.testing.v1 import AppTest
 
@@ -407,7 +478,7 @@ def test_overview_distinguishes_full_and_targeted_runs_from_daily_totals(monkeyp
     )
     daily.update(discovered=1265, enabled=88, successful_enabled=83, coverage_registry_pct=6.56)
     daily.update(
-        preview_days=7,
+        preview_days=3,
         weekly_matches=1,
         preview=[
             {

@@ -11,7 +11,14 @@ import pandas as pd
 import streamlit as st
 import yaml
 
-from app.config import CONFIG, UNDATED_WINDOW_DAYS, VACANCY_SCOPE_HEADER, Settings, load_yaml
+from app.config import (
+    CONFIG,
+    RECENT_VACANCY_DAYS,
+    UNDATED_WINDOW_DAYS,
+    VACANCY_SCOPE_HEADER,
+    Settings,
+    load_yaml,
+)
 from app.mail import YAHOO_ALERT_FOLDER, yahoo_alerts
 from app.operations import STATUSES
 from app.ranking import GREECE_BASED
@@ -88,31 +95,41 @@ def table(rows, *, key=None, compact=False):
         if "local_fit" in frame:
             frame = frame.rename(columns={"local_fit": "CV fit", "assessed_scope": "Role scope"})
             primary[4:4] = ["CV fit", "Role scope"]
-        frame = frame[[*primary, *(column for column in frame if column not in primary)]]
+        frame = frame[[column for column in dict.fromkeys([*primary, *frame]) if column in frame]]
         if compact:
             fields = {
                 "position": "Position",
                 "company": "Company",
                 "job_description_url": "job_description_url",
                 "location": "Location",
+                "verification": "Status",
+                "cv_evidence": "CV evidence",
                 "action": "Next step",
                 "tier": "Level",
                 "score": "Score",
-                "cv_evidence": "CV evidence",
                 "CV fit": "CV fit",
                 "role_scope": "Match",
-                "verification": "Status",
                 "working_arrangement": "Arrangement",
                 "employment_type": "Contract",
                 "application_url": "application_url",
                 "publication_date": "Posted",
             }
+            if "verification" in frame:
+                frame["verification"] = frame["verification"].str.replace("_", " ").str.capitalize()
+            if "lead_source" in frame:
+                imported = frame["lead_source"].eq("LinkedIn")
+                frame.loc[imported, "verification"] = "LinkedIn lead"
+                if imported.all():
+                    fields.pop("CV fit")
+                elif "CV fit" in frame:
+                    frame.loc[imported, "CV fit"] = "Title only"
+                frame["Imported"] = frame["first_seen_utc"].where(imported)
+                fields["Imported"] = "Imported"
             if "publication_date" in frame and frame["publication_date"].isna().all():
                 fields.pop("publication_date")
-                fields["first_seen_utc"] = "First seen"
+                if "Imported" not in frame:
+                    fields["first_seen_utc"] = "First seen"
             frame = frame[[field for field in fields if field in frame]].rename(columns=fields)
-            if "Status" in frame:
-                frame["Status"] = frame["Status"].str.replace("_", " ").str.capitalize()
             if "Level" in frame:
                 frame["Level"] = frame["Level"].map(level_label)
             if "Match" in frame:
@@ -151,6 +168,7 @@ def table(rows, *, key=None, compact=False):
             "last_interaction",
             "Posted",
             "First seen",
+            "Imported",
         }:
             values = pd.to_datetime(frame[column], format="mixed", utc=True, errors="coerce")
             if values.notna().any():
@@ -221,20 +239,19 @@ def highlights(values):
     st.html(f'<div class="ecia-highlights">{parts}</div>')
 
 
-def match_preview(data):
-    days = data.get("preview_days", 3)
-    title, action = st.columns([3, 1], vertical_alignment="center")
-    title.subheader(
-        "Today’s shortlist · Past 72 hours" if days == 3 else "Today’s shortlist · Past 7 days"
+def open_opportunities(focus="all"):
+    navigate(
+        "Opportunities",
+        **{"vacancy-period": RECENT_VACANCY_DAYS, "opportunity_view": "All roles", "role_focus": focus},
     )
+
+
+def match_preview(data):
+    title, action = st.columns([3, 1], vertical_alignment="center")
+    title.subheader("Today’s shortlist · Past 72 hours")
     if action.button("All opportunities", icon=":material/arrow_forward:", width="stretch"):
-        navigate(
-            "Opportunities",
-            **{"vacancy-period": days, "opportunity_view": "All roles", "role_focus": "all"},
-        )
+        open_opportunities()
     preview = data.get("preview", [])
-    if days == 7 and preview:
-        st.caption("No new matches in the past 72 hours. Showing this week's matches.")
     if not preview:
         st.info("No recent matches. Open Opportunities to explore a longer period.")
         return
@@ -350,6 +367,38 @@ def run_issues(run: dict):
             st.success(f"Retry queued as search #{result['run_id']}.")
 
 
+def linkedin_import_counts(result):
+    counts = [f"{result['new']} new matches", f"{result['repeated']} duplicates"]
+    if result.get("older"):
+        counts.append(f"{result['older']} older")
+    if result.get("closed"):
+        counts.append(f"{result['closed']} closed")
+    return " · ".join(counts)
+
+
+def linkedin_summary(runs):
+    row = next((row for row in runs if row.get("linkedin")), None)
+    if not row:
+        return
+    result = row["linkedin"]
+    if result["status"] == "failed":
+        st.warning(
+            f"Search #{row['id']} could not import LinkedIn alerts. Check the Yahoo connection, "
+            "LinkedIn Jobs folder and app password file. The next search will retry."
+        )
+        return
+    st.caption(
+        f"LinkedIn · Search #{row['id']} · {result['messages']} emails · {result['parsed']} job cards · "
+        f"{linkedin_import_counts(result)} · "
+        f"{result['recent']} recent leads · {result['cv_checked']} checked against your CV"
+    )
+    if result["skipped"] or result["empty_files"] or result["pending"]:
+        st.caption(
+            f"{result['skipped']} unreadable or oversized emails · {result['empty_files']} without job cards · "
+            f"{result['pending']} waiting for the next search"
+        )
+
+
 @st.fragment(run_every=timedelta(seconds=30))
 def search_summary():
     runs = get("/runs")
@@ -378,16 +427,14 @@ def search_summary():
     for row in recent:
         if row["status"] in ("queued", "running"):
             st.info(f"Search #{row['id']} {row['status']} · {row['completed']:,} sources completed")
+    linkedin_summary(runs)
     match_preview(data)
     with st.container(horizontal=True):
-        if related := data.get("weekly_related"):
+        if related := data.get("recent_related"):
             if st.button(
-                f"Related roles this week ({related})", icon=":material/work_outline:", type="tertiary"
+                f"Related roles · Past 3 days ({related})", icon=":material/work_outline:", type="tertiary"
             ):
-                navigate(
-                    "Opportunities",
-                    **{"vacancy-period": 7, "opportunity_view": "All roles", "role_focus": "related"},
-                )
+                open_opportunities("related")
         if count := data.get("undated_matches"):
             if st.button(
                 f"Review undated matches ({count})", icon=":material/event_busy:", type="tertiary"
@@ -410,6 +457,8 @@ def search_summary():
                     f"{row['completed']:,} completed · {row['failed_or_partial']:,} failed or partial · "
                     f"{row['not_searched']:,} outside vacancy collection for this run."
                 )
+            elif row.get("mode") == "linkedin":
+                st.caption(f"Yahoo folder check #{row['id']} · {row['status'].capitalize()}")
             elif row.get("mode") == "recruiter_onboarding":
                 st.caption(
                     f"Latest recruiter check #{row['id']} · {row['status'].capitalize()} · "
@@ -508,6 +557,15 @@ def cv_review(review):
             st.text(line)
     for action in review["actions"]:
         st.info(action)
+
+
+def posting_period(container, key):
+    return container.selectbox(
+        "Posted in the past",
+        (RECENT_VACANCY_DAYS, 7, 30),
+        key=key,
+        format_func=lambda days: f"{days} days",
+    )
 
 
 def show_weekly_vacancies():
@@ -618,14 +676,39 @@ def explain_score(record):
         st.caption("The description appears truncated. Check the original listing for requirements.")
 
 
+def close_linkedin_button(vacancy_id):
+    if st.button(
+        "Mark as closed",
+        key=f"close-linkedin-{vacancy_id}",
+        help="Hide this LinkedIn job from ECIA, including repeat alerts. Nothing is sent to LinkedIn.",
+    ):
+        request("POST", f"/mail/linkedin/{vacancy_id}/close")
+        st.rerun()
+
+
+def local_date(value):
+    if not value:
+        return None
+    return datetime.fromisoformat(value).replace(tzinfo=ZoneInfo("UTC")).astimezone(
+        ZoneInfo(SETTINGS.timezone)
+    ).date()
+
+
 def vacancy_explorer(sector=None, *, undated=False):
     params: dict = {}
     sector_page = sector is not None
+    all_roles = not sector_page and not undated
     if undated:
         params.update(undated=True, days=UNDATED_WINDOW_DAYS)
         st.caption(
             f"Openings without a posting date appear for {UNDATED_WINDOW_DAYS * 24} hours from first discovery. "
             "Finding the same opening again does not restart the clock."
+        )
+    elif all_roles:
+        params["include_linkedin"] = True
+        st.caption(
+            "LinkedIn leads use a 72-hour window starting with the alert or first import, whichever came first. "
+            "The CV comparison uses the title. Check availability and duties on LinkedIn."
         )
     else:
         st.caption("Active Greece-based vacancies that match your profile.")
@@ -643,12 +726,8 @@ def vacancy_explorer(sector=None, *, undated=False):
     if sector:
         params["sector"] = sector
     if not undated:
-        params["days"] = filters[-2].selectbox(
-            "Posted in the past",
-            (3, 7, 30),
-            index=2 if sector_page else 0,
-            key="sector-period" if sector_page else "vacancy-period",
-            format_func=lambda days: f"{days} days",
+        params["days"] = posting_period(
+            filters[-2], f"sector-period-{sector}" if sector_page else "vacancy-period"
         )
     focus = filters[-1].selectbox(
         "Role focus",
@@ -674,10 +753,15 @@ def vacancy_explorer(sector=None, *, undated=False):
             params["tier"] = level
         left, middle, right = st.columns([2, 2, 1])
         params["minimum"] = left.slider("Minimum match score", 0, 100, 0)
+        statuses = ["All", "verified_active", "employer_listed", "recruiter_listed"]
+        if all_roles and not sector:
+            statuses.append("indexed_only")
         status = middle.selectbox(
             "Verification",
-            ["All", "verified_active", "employer_listed", "recruiter_listed"],
-            format_func=lambda value: value.replace("_", " ").capitalize(),
+            statuses,
+            format_func=lambda value: (
+                "LinkedIn leads" if value == "indexed_only" else value.replace("_", " ").capitalize()
+            ),
         )
         page = right.number_input("Result page", min_value=1, value=1, step=1)
     if status != "All":
@@ -707,7 +791,7 @@ def vacancy_explorer(sector=None, *, undated=False):
     if undated and not rows:
         st.info("No new undated openings match this view.")
         return
-    if not rows and not sector_page and params["days"] == 3 and page == 1:
+    if not rows and not sector_page and params["days"] == RECENT_VACANCY_DAYS and page == 1:
         week = get("/vacancies", params={**params, "days": 7})
         if week:
             st.info("No matching vacancies were posted in the past 72 hours.")
@@ -716,7 +800,7 @@ def vacancy_explorer(sector=None, *, undated=False):
                 f"Show seven-day results ({count})", on_click=show_weekly_vacancies, type="primary"
             )
             return
-    if rows and "local_fit" in rows[0]:
+    if rows and "local_fit" in rows[0] and any(row.get("lead_source") != "LinkedIn" for row in rows):
         assessed = sum(bool(row["local_fit"]) for row in rows)
         st.caption(
             f"Local advisory review covers {assessed} of {len(rows)} results. Select a vacancy to compare duties, CV evidence and requirements."
@@ -771,6 +855,8 @@ def vacancy_explorer(sector=None, *, undated=False):
                 f"{operational} operational sources. The current sector results contain zero eligible vacancies."
             )
     else:
+        if count := sum(row.get("lead_source") == "LinkedIn" for row in rows):
+            st.caption(f"LinkedIn email leads on this page · {count} · Imported shows first discovery.")
         table(rows, compact=True)
     if rows:
         st.download_button(
@@ -793,6 +879,8 @@ def vacancy_explorer(sector=None, *, undated=False):
                 st.caption(f"{label} · {record['profile_match_reason']}")
             explain_score(record)
             st.link_button("Open job description", record["job_description_url"])
+            if any(row["id"] == selected and row.get("lead_source") == "LinkedIn" for row in rows):
+                close_linkedin_button(selected)
             if record["application_url"]:
                 st.link_button("Open application", record["application_url"])
             if record.get("gaps") and not record.get("assessment"):
@@ -816,7 +904,7 @@ def vacancy_explorer(sector=None, *, undated=False):
                 if st.form_submit_button("Save application status"):
                     request("PUT", f"/applications/{selected}", json={"status": state, "notes": notes})
                     st.success("Application history updated.")
-    if not undated and not sector_page and params["days"] == 3:
+    if not undated and not sector_page and params["days"] == RECENT_VACANCY_DAYS:
         with st.expander("Export all matches from the past 72 hours"):
             downloads("vacancies")
 
@@ -1299,19 +1387,19 @@ def ai_platforms():
         if not feeds:
             st.info("No recruitment platform has an approved public vacancy collection route.")
             return
-        source_id = st.selectbox(
+        platform, period = st.columns([3, 1])
+        source_id = platform.selectbox(
             "Recruitment platform", list(feeds), format_func=lambda key: feeds[key]["platform"]
         )
+        days = posting_period(period, f"platform-period-{source_id}")
         st.link_button("Open the publisher's job board", feeds[source_id]["public_jobs_url"])
-        st.caption(
-            "Active Greece-based vacancies published in the past 30 days that match your profile."
-        )
-        jobs = get("/vacancies", params={"source_id": source_id, "days": 30})
+        st.caption("Active Greece-based vacancies that match your profile.")
+        jobs = get("/vacancies", params={"source_id": source_id, "days": days})
         if jobs:
             table(jobs, key="platform-jobs")
         else:
             st.info(
-                "No matching Greece-based postings from this publisher were found in the past 30 days."
+                f"No matching Greece-based postings from this publisher were found in the past {days} days."
             )
         return
     st.caption(
@@ -1437,7 +1525,33 @@ def yahoo_import():
     return [("files", (f"alert-{n}.eml", raw)) for n, raw in enumerate(messages)]
 
 
+@st.fragment(run_every=timedelta(seconds=5))
+def yahoo_progress(run_id):
+    row = next((row for row in get("/runs") if row["id"] == run_id), None)
+    if not row or row["status"] not in {"queued", "running"}:
+        st.session_state.pop("yahoo_run", None)
+        st.rerun()
+    st.info(f"Yahoo check #{run_id} · {row['status']}")
+
+
 def linkedin_alerts():
+    local = SETTINGS.environment == "local" and API_URL == "http://127.0.0.1:8000"
+    automatic = local and SETTINGS.linkedin_auto_import
+    if automatic:
+        st.subheader("LinkedIn alerts from Yahoo Mail")
+        st.caption(
+            "Each search checks the LinkedIn Jobs folder for new emails. Yahoo messages stay unchanged."
+        )
+        if st.button(
+            "Check Yahoo now", icon=":material/sync:", disabled=bool(st.session_state.get("yahoo_run"))
+        ):
+            result = request("POST", "/mail/linkedin/sync")
+            st.session_state["yahoo_run"] = result["run_id"]
+            st.rerun()
+        if run_id := st.session_state.get("yahoo_run"):
+            yahoo_progress(run_id)
+        else:
+            linkedin_summary(get("/runs"))
     st.subheader("Search LinkedIn for jobs in Greece")
     focus, open_jobs = st.columns([2, 1], vertical_alignment="bottom")
     group = focus.selectbox("Search focus", list(LINKEDIN_SEARCHES))
@@ -1446,20 +1560,17 @@ def linkedin_alerts():
     open_jobs.link_button(
         "View jobs on LinkedIn", url, icon=":material/open_in_new:", type="primary", width="stretch"
     )
-    st.caption(
-        "Search now checks approved job boards. LinkedIn results open on LinkedIn. "
-        "Only matching job alerts you import appear below."
-    )
+    st.caption("View jobs on LinkedIn opens the search in your browser. Matching email alerts appear below.")
     with st.expander("Search terms and daily alert setup"):
         st.code(query, language=None, wrap_lines=True)
         st.write(
             "Check that the location is Greece, turn on job alerts and choose daily email. "
-            "Save each alert as an EML file or paste its job cards below. "
+            "Filter alerts into LinkedIn Jobs in Yahoo Mail, or import a file or pasted text. "
             "ECIA never signs in or visits LinkedIn automatically."
         )
-    st.subheader("Import LinkedIn alerts")
+    st.subheader("Manual import" if automatic else "Import LinkedIn alerts")
     modes = ["Email files", "Paste text"]
-    if SETTINGS.environment == "local" and API_URL == "http://127.0.0.1:8000":
+    if local and not automatic:
         modes.append("Yahoo Mail")
     mode = st.radio("Alert format", modes, horizontal=True)
     if mode == "Yahoo Mail":
@@ -1482,7 +1593,7 @@ def linkedin_alerts():
     if submit:
         result = request("POST", "/mail/linkedin", files=files)
         st.write(
-            f"{result['new']} new · {result['repeated']} already imported · "
+            f"{linkedin_import_counts(result)} · "
             f"{result['outside_greece']} outside or unclear for Greece · "
             f"{result['outside_focus']} outside your role criteria"
         )
@@ -1491,17 +1602,23 @@ def linkedin_alerts():
                 f"{result['empty_files']} alerts had no readable job cards. "
                 "Try Paste text with each field on a separate line and a direct LinkedIn job link."
             )
-    rows = get("/mail/linkedin")
+    history = st.toggle("View older alerts instead", key="linkedin-history")
+    rows = get("/mail/linkedin", params={"history": True} if history else {})
     if not rows:
         st.info(
-            "No matching LinkedIn leads have been saved. Choose a search above to browse openings, "
-            "then import a LinkedIn alert email or paste the job details and link."
+            "No older alerts to show." if history else "No matching LinkedIn leads in the past 72 hours."
         )
         return
-    st.subheader(f"Matching leads · {len(rows)}")
+    st.subheader(f"{'Older alerts' if history else 'Recent LinkedIn leads'} · {len(rows)}")
     st.caption(
-        "These leads are separate from verified openings. Dates show the first import in Athens time. "
-        "Showing up to 500 leads."
+        "Older alerts are for reference only. They are excluded from All roles."
+        if history
+        else "Leads stay here for up to 72 hours from the earliest alert or first import. "
+        "An older posting age in the alert shortens that window."
+    )
+    st.caption(
+        "Alert and import dates are in Athens time. Neither confirms the original posting date "
+        "or whether applications are still open."
     )
     display = [
         {
@@ -1509,10 +1626,9 @@ def linkedin_alerts():
             "Company": row["company"],
             "LinkedIn": row["linkedin_url"],
             "Location": row["location"],
-            "Imported": datetime.fromisoformat(row["imported_utc"])
-            .replace(tzinfo=ZoneInfo("UTC"))
-            .astimezone(ZoneInfo(SETTINGS.timezone))
-            .date(),
+            "Alert sent": local_date(row.get("alert_utc")),
+            "Imported": local_date(row["imported_utc"]),
+            "CV evidence": row["cv_evidence"],
             "Work skills in title": ", ".join(row["title_work_skills"]) or "Check duties",
         }
         for row in rows
@@ -1523,18 +1639,20 @@ def linkedin_alerts():
         width="stretch",
         column_config={"LinkedIn": st.column_config.LinkColumn("LinkedIn", display_text="Open job")},
     )
+    choices = {row["id"]: row for row in rows}
     selected = st.selectbox(
         "Review lead",
-        range(len(rows)),
-        format_func=lambda i: f"{rows[i]['company']} · {rows[i]['position']} · {rows[i]['location']}",
+        list(choices),
+        format_func=lambda i: f"{choices[i]['company']} · {choices[i]['position']} · {choices[i]['location']}",
     )
-    row = rows[selected]
+    row = choices[selected]
     st.text(row["reason"])
     if row["cv_status"] != "read":
         st.caption("Select a readable CV in Settings to compare work skills.")
     else:
         st.caption("A title alone cannot confirm duties, years of experience or credentials.")
     st.link_button("Review on LinkedIn", row["linkedin_url"])
+    close_linkedin_button(selected)
     if row["compare_url"]:
         st.text(
             f"A recently verified listing has the same employer and title · {row['compare_location']}"

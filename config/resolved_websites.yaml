@@ -7774,14 +7774,6 @@ seed-thrace-group:
   publisher: Thrace Group
   recorded_utc: '2026-12-09T21:21:02.507710'
   website: https://www.thracegroup.com/
-seed-titan:
-  careers_page: null
-  evidence_url: https://one-titan.com/markets/offshore-energy
-  kind: first_party
-  name: TITAN
-  publisher: TITAN
-  recorded_utc: '2026-12-09T21:21:02.506704'
-  website: https://one-titan.com/
 seed-tms-cardiff-gas:
   careers_page: null
   evidence_url: https://www.tms-cardiffgas.com/company.html

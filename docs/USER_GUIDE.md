@@ -10,6 +10,44 @@
 | Applications | Check private tracking notes and status changes. Save a status under Vacancy evidence in Opportunities. |
 | Settings | Manage your profile, documents and job alerts. Open Advanced for coverage, onboarding, employer records, collection history and configuration. |
 
+### Daily brief and company watchlist
+
+Open **Overview → Daily brief** or **Opportunities → Daily brief**. The first brief looks back 72 hours. **Mark brief reviewed** saves your place through the time shown on screen. Updates received after that time appear on your next visit. The button appears under **Since last review → All** so reviewing a filtered list cannot hide other updates. Opening the brief or downloading it leaves your place unchanged. **Today** and **Past 7 days** use local calendar days, including today, in Europe/Athens by default.
+
+The brief shows profile matches and Greek vacancies at companies you watch. **New** means first found by ECIA. A repost, another listing, a changed deadline and a first verification appear separately. Deadlines within 72 hours stay visible even after review. A vacancy disappearing from one page does not establish that it closed.
+
+Use **Company watchlist** to find employers by name or select up to 30 suggestions based on profile matches first seen in the last 30 days. Review the selection and press **Watch selected companies** to save it. You can also watch a company from vacancy evidence. Select a company under **Watching** and choose **Stop watching** to remove it. Watched vacancies receive priority in the brief, with **Outside profile** on additional roles. Watching changes neither the score nor collection permissions.
+
+Use **Multiple listings** to compare links. ECIA groups likely copies for reading while preserving every job record, application and source. An advertiser account and a parent board can lead to the same URL. A possible LinkedIn email copy stays unverified. Check the original listing before acting. **Download brief for mobile** saves the filtered list with times and source links as a private HTML file. The brief runs locally and sends no email.
+
+### Hiring radar
+
+Open **Overview → Hiring radar** or **Opportunities → Hiring radar**. Use **Posting comparison** to compare the last 7, 14 or 30 local calendar days, including today so far, with the previous period of the same length. Times default to Europe/Athens. Announcements always cover 30 calendar days.
+
+The totals cover all employers on the radar. The initial table focuses on maritime, energy, aerospace and defence, industrial employers, executive postings, profile matches, watches and companies linked to announcements. Select **All employers** to see the rest or **Rising** to focus on growth. A watch adds priority when there is a signal. It never grants collection access.
+
+**Rising** requires at least two more dated postings and at least 50% growth. The current count used for this test includes only publishers that also listed that employer in the previous period. **Cluster** means at least three postings with no earlier baseline or an apparent increase that depends on different publishers. Neither label measures hires. New coverage, seasonal recruiting and incomplete historical listings can affect the comparison.
+
+**Inspect company evidence** shows the score breakdown, a suggested follow-up, linked announcements and the underlying Greek postings for both periods. Publication dates determine the count. The comparison groups likely copies, excludes undated jobs, known reposts and email alerts, and retains dated jobs that later closed. Always check availability on the source page. **Download employer priorities** exports the filtered list with source links.
+
+The score sets the order for review. It does not predict the chance of a job opening or change vacancy scores.
+
+| Evidence | Points |
+|---|---:|
+| Rising activity or a cluster | 30 or 14 |
+| Linked announcement, reduced for a possible name match or manual citation | 25 or 15 |
+| More than one announcement feed | 5 |
+| Recent profile match | 15 |
+| Recent executive posting | 10 |
+| Watched employer | 10 |
+| Priority sector | 5 |
+
+Use **Announcements** to inspect the publication, event type and Greek connection. A headline match is tentative. Ambiguous names can stay unassigned. After checking the original publication, select the registry company and confirm the link. **Clear reviewed link** restores the original attribution. A Greek publisher alone does not establish the project location. A partnership intention, an existing contract amendment and a new contract award are separate events.
+
+**Announcement feeds → Refresh announcements** requests an update for approved, eligible feeds only. **Reload results** reads the latest saved outcomes. The feed table counts new signals before the Greek relevance check. Use **Overview → Search now** to update vacancy evidence.
+
+For press releases, business articles, procurement decisions or EU funding notices, **Add citation** accepts a public link, headline, date and employer you have checked. ECIA saves the citation locally without visiting the URL or creating a vacancy. Remove a manual citation under **Announcements**. The radar sends no messages or applications.
+
 ### Reading a match
 
 **Today’s shortlist** shows the next step, score, CV evidence and posting status. Open **Opportunities → All roles** to filter by next step. Select **Vacancy evidence** to compare professional experience, qualification checks, work location, arrangement, seniority and potential responsibilities. The same recommendations appear in the daily report.
@@ -24,7 +62,13 @@ For a weekly shortlist, set **Posted in the past** to **7 days** and **Verificat
 
 **Opportunities → Undated** shows an opening for up to 72 hours from **First seen**, while it has a current listing or direct verification. Repeated searches, edits and verification checks never restart that window. ECIA keeps the record so it can recognise the same opening later. If the publisher supplies a posting date, the usual dated filters apply.
 
-**Overview → Related roles** opens the last three days of additional matches. In **Opportunities**, the **Role focus** selector lets you return to **All matches** or isolate **Core roles**. Each role appears in just one group. Core roles retain the existing selection criteria. Related roles include positions such as a repairs coordinator handling dry-docking or an operations supervisor managing fuel transfers. Broad titles require evidence in the duties. Several engineering and specialist roles also require a match to professional experience. Both groups use the same score, location rules and qualification checks. Select **Vacancy evidence** to see why a role appeared.
+In **Opportunities → Role focus**, choose **All matches**, **Core roles**, **Related roles** or **Scientific & research**. Each match belongs to one group. All groups use the same scoring, location rules and qualification checks. Overview offers shortcuts to related and scientific roles when there are matches in the past three days.
+
+**Related roles** include positions such as a repairs coordinator handling dry-docking or an operations supervisor managing fuel transfers. Broad titles require evidence in the duties. Several engineering and specialist roles also require a match to professional experience.
+
+**Scientific & research** covers scientist, researcher and research engineering titles in English and Greek. A field or method in the title or duties must align with work history or independent projects. For example, a simulation role can match computational mechanics. A data or AI scientist role needs a shared method such as computer vision or language modelling. Python alone is insufficient. Consulting firms still require professional evidence and the existing grade and location checks. Clinical research, pharmaceutical formulation and financial risk roles are outside this focus.
+
+Select **Vacancy evidence** to see what matched and where the evidence came from. Check required years of experience, degrees and licences separately. Independent projects never count as employment. Rescoring preserves publication dates, verification and the existing visibility windows. Use **Posted in the past → 30 days** for older dated openings.
 
 **CV evidence** compares the advertised title and duties with terms in the selected document. Employment, related work, independent projects and other mentions are distinct. Use the work skills toggle to narrow the current page to roles with employment evidence. A missing phrase can reflect different wording. The comparison cannot confirm licences, years in a sector or specific duties. When the selected CV is unavailable, the app leaves the role available for investigation.
 
@@ -97,6 +141,8 @@ When a reviewed site redirects between its bare address and its `www` address, E
 
 The local installation imports the recorded links from `config/resolved_websites.yaml`. Run `python -m app.cli source-websites` to refresh the named public directories and write `data/exports/source-websites.csv`. The refresh matches exact organisation names and reviewed aliases from `config/website_research.yaml`. The December research audit in `data/exports/source-website-research-audit.csv` records the results for each remaining seed checked in that pass, including ambiguous names, candidates awaiting confirmation and entries that describe a group of sources.
 
+Overview and the progress displays for active recruiter and Yahoo checks refresh every five minutes. These updates read saved results only. They never start a search, check mail or run an AI review. **Search now** requests a full search immediately. The local worker wakes when a request is saved and checks the queue every five minutes while idle. If it misses a signal, the next check picks up the request.
+
 After a local code update, restart the API, Streamlit dashboard and scheduler so they load the same version. Streamlit checks that the API advertises the Greece-only vacancy policy before displaying results.
 
 **Settings → Advanced → Collection history** supports a sector search and Source coverage supports a single-source search. The worker processes queued requests. Use `collect --full-register` for the same full-register search from the CLI. Cancelling stops the next batch from starting and lets active requests finish. A stopped worker can resume a running collection after its database lease expires. Use `collect --resume-run ID` to resume an interrupted run and `collect --retry-run ID` to retry its incomplete sources.
@@ -106,6 +152,37 @@ After a local code update, restart the API, Streamlit dashboard and scheduler so
 Settings → Profile & documents edits structured YAML and recalculates deterministic scores. Separate candidate-supplied employment, education and independent projects. Record a qualification as confirmed only if you have supporting evidence. The application stores original DOCX, PDF and TXT documents locally with their purpose. Add confirmed evidence to the structured profile manually. CV uploads remain outside all AI requests.
 
 Edit `config/scoring.yaml` for weights and thresholds and restart the API and worker before rescoring. The intervals in `config/schedules.yaml` are used for source due dates and verification cooldowns. When notifications are enabled, a completed search can send the daily report after the configured report time. A local profile file is imported only if the database has no profile when you run `init`. Remove that file separately if you want to prevent reimport after deletion. The profile's `fx_rates` settings only affect how posted pay is recorded. You can leave them empty.
+
+## Source performance
+
+Open **Overview → Source performance**, also available in **Settings → Advanced**. Choose 7, 30 or 90 calendar days including today in the reporting timezone, normally Europe/Athens. The dashboard can only show history stored locally. Filter by publisher, sector or status and download the filtered CSV.
+
+- **New** credits a Greek vacancy once to the first publisher that supplied it. Changing the preferred URL later does not move that credit. The figures include vacancies that subsequently closed. Profile matches and the Strong and Priority subsets reflect the current scores.
+- **Distinct** counts each vacancy seen at that publisher once within the period. **Overlap** is the percentage also seen at another publisher in the period, even if the other publisher is filtered out.
+- **Reliability** counts completed searches with vacancies or an explicit successful zero result divided by all finished attempts. Skipped and interrupted runs are excluded. The summary weights each attempt equally. Average seconds includes failed attempts.
+- **Verification** uses the latest attributable check per publisher and vacancy in the period. Only a verified active result counts toward the numerator. Indexed listings and inconclusive checks cannot prove a role is active. Blank percentages mean there were no applicable records.
+
+Use **Needs attention** and **Inspect publisher** to see the last outcome, error and next check time. A targeted retry is available for a temporary failure after cooldown. A paused publisher can still appear in the historical results.
+
+## Publisher discovery
+
+Open **Source performance → Discover publishers** or **Settings → Advanced → Publisher discovery**. The list is rebuilt from local evidence. **Registry** and **Advertiser** entries already exist in onboarding. **Board** entries come from the last readable advertiser lists. **Directory** entries have a reviewed Greek employer record. **Vacancy** entries are employer names from public Greek vacancies.
+
+Use **New leads** to find organisations outside the registry, **Recruiters** to narrow a sector, or **Possible overlaps** to investigate similar names and shared websites. Select **Greek market only** and **Review links without flagged overlaps** to start with local publishers that have a recorded website or account and no known conflict. A Greek vacancy alone does not determine the employer’s home market.
+
+The sector and platform hints can come from an advertised role or a third-party posting. They do not prove ownership or permission. Matching names may represent different organisations. Review the evidence before treating an entry as a separate employer.
+
+Select a row, then **Add to review** to create a disabled local entry or **Review this publisher** to continue an existing review. Opening this page and adding a lead make no external requests. A directory listing or an employer website alone cannot establish a vacancy feed.
+
+## Advertiser accounts
+
+Open **Settings → Advanced → Source onboarding → Advertiser accounts**. The list shows pending Jobfind, CareerNet and Marine CareerNet accounts. The default order puts employers with the most historical profile matches first. You can also sort by maritime priority, vacancy count or recent sightings. The counts come from stored public Greek vacancies under matching employer names across publishers. Filter by sector or directory, type part of a name, or select **Only show possible overlaps** to compare an advertiser with an existing publisher.
+
+**Refresh from job boards** searches just the enabled parent boards and reads their advertiser links. The search can add new vacancies from those boards. It does not open or approve individual advertiser accounts. **Earlier evidence only** means a previously observed account was missing from the latest readable directory. It tells you nothing about whether an individual vacancy closed. **Check identity** means the account or name disagreed with the saved evidence. Approval stays blocked until the identity is resolved.
+
+Select one or more rows to compare the last observation, directory, account and proposed search URL. For each account you intend to approve, check the organisation, URL and public access terms and tick its own confirmation. Submit the checked accounts. Selecting a row alone grants no permission.
+
+Use the **Validate** button to check individually approved accounts that are due, or let the next full search check them. Expand **Approved accounts** to see operational coverage or focus on accounts awaiting a successful collection. See **Source onboarding → Full registry → Check history** for the result. A successful validation allows a separate collection attempt. Only a successful collection counts toward operational coverage.
 
 ## Onboard a source
 
@@ -120,6 +197,34 @@ Edit `config/scoring.yaml` for weights and thresholds and restart the API and wo
 ## Reports, alerts and exports
 
 Generate a Markdown and HTML report via the dashboard or `app.cli report`. Source coverage and Opportunities export CSV and XLSX. The scheduled report runs at the first worker cycle on or after 08:00 Athens time. Set the notification enable flag and a designated SMTP recipient or Telegram chat to deliver it. The application does not send recruiter communications. Shared exports and reports may include candidate-specific scoring and notes about qualification gaps.
+
+## AI discovery
+
+Open **Overview → AI discovery** or **Opportunities → AI discovery** on the local installation. The standard list stays independent of AI. The four views help you investigate evidence from existing records.
+
+### Second chance
+
+After a regular search, ECIA checks recent public vacancies in Greece outside the standard matches. It requires a current listing or direct verification, a clear eligibility gate and a technical duty related to your selected CV. Excluded titles, unresolved qualification gates, consulting employers and imported email leads stay outside this extra pass. It checks Greek and English terms for engineering, simulation, fleet work, automation, energy, environmental performance and applied AI. An unrecognised title can qualify through its duties.
+
+Python pairs a posting excerpt with a technical field supported by work or project evidence. The model sees only the title, field names and posting excerpts. It selects a numbered option or declines. The dashboard identifies the work or project skill locally and shows the original wording, checks and link. A suggestion can be at the wrong level or require credentials you have not confirmed. Inspect the original listing before acting.
+
+Use **Posting window** for 3, 7 or 30 days. **Review next batch** works through unreviewed candidates using saved listings only. It runs in the background. Select **Refresh results** to check progress. Cached decisions include abstentions. A change to the posting, selected profile, document, model or discovery rules prompts a new comparison on the next batch. Only one local advisory batch runs at a time. If Ollama is unavailable, the ordinary search still works.
+
+### Source leads
+
+**Potential employers** combines discovery records with AI evidence from the past 30 days. It also shows employers with previous matches or at least two recorded listings. The app removes known possible overlaps and generic names. **Current publishers** shows matches, distinct listings, overlap and reliability over 30 days. Examples come from second opinions and direct or transferable local CV assessments. ECIA attributes each example to the primary publisher and the recorded employer. The model cannot identify an unnamed client. A high count may reflect review coverage. Inspect the evidence before prioritising a source. **Open Publisher discovery** takes you to the existing review process. No new site is contacted or approved here.
+
+### Hiring outlook
+
+ECIA suggests fields to monitor over the next 14 days. It compares two 14-day posting windows using the Hiring radar rules and considers attributed announcements over 30 days. A field needs a profile match or reviewed duty at a growing employer, or a specific event such as a fleet expansion. A tentative company name in a headline or a statement of partnership intent alone cannot create a forecast. Inspect **Posting history** and the separate announcement evidence. These hypotheses do not confirm a job, a hiring date or a probability. **Watch company** adds the employer to the existing local watchlist.
+
+### My feedback
+
+Choose **Interested** or **Pass** in a suggestion or under **Vacancy evidence**. **My feedback** lets you change or clear any decision. Interested and shortlisted applications count as positive unless overridden. Employer rejections are ignored. Two more positive than negative decisions in a field highlight similar suggestions. Two more passes than positive decisions suggest reviewing the field. The model is never retrained and ordinary ranking, eligibility and application status stay unchanged. Deleting the local candidate clears these preferences.
+
+### Local configuration
+
+Use an installed local Ollama tag. On this installation the selected model is `qwen3:4b`. Set `ECIA_LOCAL_EVIDENCE_MODEL=qwen3:4b`, `ECIA_LOCAL_PROFILE_REVIEW=true` and `ECIA_LOCAL_DISCOVERY=true` in the private `.env` file. `ECIA_LOCAL_DISCOVERY_LIMIT` defaults to eight new comparisons per batch. `ECIA_LOCAL_REVIEW_DAYS` controls the automatic posting window. The separate `ECIA_LOCAL_EVIDENCE_LIMIT` limits the standard shortlist review. Restart local services after changing settings. Use `python -m app.cli review-discovery --days 7` for a one-off batch. Set `ECIA_LOCAL_DISCOVERY=false` to stop the additional model pass. Changing the local model tag back to a previously installed model restores that selection.
 
 ## Optional processing
 

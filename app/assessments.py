@@ -161,6 +161,8 @@ def assess(
         reason = "Confirm the opening is current. No posting date was supplied."
     elif cv is not None and cv.get("status", "read") != "read":
         reason = "Select a readable CV to compare your professional experience with this role."
+    elif criteria.get("scientific_role") and not direct:
+        reason = "Check whether your work in this field meets the professional experience requirements."
     elif (
         full_text
         and not direct

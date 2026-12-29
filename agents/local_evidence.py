@@ -146,6 +146,14 @@ def choice_margin(body: dict) -> float | None:
     return None
 
 
+def local_options(model: str, tokens: int) -> dict:
+    # Keep one context size across the CPU review passes to avoid reloading Ollama.
+    options = {"num_predict": tokens, "temperature": 0, "num_ctx": 4096}
+    if model == "qwen3:4b":
+        options["num_thread"] = 4
+    return options
+
+
 async def compare(
     client: httpx.AsyncClient, model: str, candidate: EvidenceCandidate
 ) -> tuple[int | None, list[dict]]:
@@ -166,7 +174,7 @@ async def compare(
                 "format": CHOICE_FORMAT,
                 "logprobs": True,
                 "top_logprobs": 20,
-                "options": {"num_predict": 24, "temperature": 0, "num_ctx": 2048},
+                "options": local_options(model, 24),
             },
         )
         response.raise_for_status()
@@ -199,7 +207,7 @@ async def refresh(
     if not model or not candidates:
         return totals
     async with httpx.AsyncClient(
-        base_url=model_endpoint(settings), timeout=12, trust_env=False, follow_redirects=False
+        base_url=model_endpoint(settings), timeout=45, trust_env=False, follow_redirects=False
     ) as client:
         digest = await installed_digest(client, model)
         for candidate in candidates:

@@ -175,7 +175,9 @@ async def check(client: PublicHTTP, vacancy: Vacancy, spec: SourceSpec) -> Verif
                 else ("temporarily_inaccessible")
             )
             evidence = {"outcome": exc.outcome, "reason": str(exc), "http_status": exc.status}
-    return Verification(vacancy_id=vacancy.id, status=status, evidence=evidence, url=url)
+    return Verification(
+        vacancy_id=vacancy.id, status=status, evidence={**evidence, "source_id": spec.source_id}, url=url
+    )
 
 
 def apply_verification(vacancy: Vacancy, verification: Verification) -> VacancyHistory | None:

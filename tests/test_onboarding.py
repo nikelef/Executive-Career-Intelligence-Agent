@@ -369,6 +369,112 @@ async def test_jobfind_group_requires_attribution_on_each_ad(session, monkeypatc
             await collect_jobfind(client, spec)
 
 
+@pytest.mark.parametrize("cache_control, expected", [("no-store", 3), ("public", 2)])
+async def test_jobfind_validation_rechecks_listing_and_reuses_details_once(
+    session, monkeypatch, cache_control, expected
+):
+    async def address(host, port):
+        return "93.184.215.14"
+
+    monkeypatch.setattr(safe_http, "public_address", address)
+    source = save_source(session, SourceSpec(source_id="seed-miltech", name="Miltech", country="GR"))
+    approval = sync_registry(session)[0].feed_approval
+    spec = board_spec(source, approval["board_url"], approval["evidence_url"])
+    spec.rate_limit = 1000
+    counts = []
+
+    def handler(request):
+        if request.url.path == "/robots.txt":
+            return httpx.Response(404)
+        if request.url.path.startswith("/JobAd/"):
+            counts.append("detail")
+            return httpx.Response(
+                200,
+                headers={"Cache-Control": cache_control},
+                text="""
+                <script type="application/ld+json">{"@type":"JobPosting","title":"Director",
+                "hiringOrganization":{"name":"MILTECH HELLAS"}}</script>""",
+            )
+        counts.append("listing")
+        return httpx.Response(
+            200,
+            text="""
+        <h1 class="sectiontitlejobslist">Νέες Θέσεις Εργασίας MILTECH HELLAS <span class="counter">(1)</span></h1>
+        <div class="jobitem"><h3 class="title">
+        <a href="/JobAd/View/GR/Theseis_Ergasias/00000000-0000-0000-0000-000000000001/">Director</a>
+        </h3></div>""",
+        )
+
+    async with PublicHTTP(Settings(), transport=httpx.MockTransport(handler)) as client:
+        await collect_jobfind(client, spec, validating=True)
+        collected = await collect_jobfind(client, spec)
+        assert len(collected.postings) == 1 and collected.reused_details == 3 - expected
+        assert not (await collect_jobfind(client, spec)).reused_details
+    assert counts.count("listing") == 3 and counts.count("detail") == expected
+
+
+async def test_jobfind_pages_keep_exact_filter_total_and_advertiser(session, monkeypatch):
+    async def address(host, port):
+        assert host == "www.jobfind.gr"
+        return "93.184.215.14"
+
+    monkeypatch.setattr(safe_http, "public_address", address)
+    source = save_source(session, SourceSpec(source_id="seed-miltech", name="Miltech", country="GR"))
+    approval = sync_registry(session)[0].feed_approval
+    spec = board_spec(source, approval["board_url"], approval["evidence_url"])
+    spec.rate_limit = 1000
+    url = spec.career_url
+    next_page = url.removesuffix("/") + "%2f&pageid=2"
+    heading = '<h1 class="sectiontitlejobslist">Νέες Θέσεις Εργασίας MILTECH HELLAS <span class="counter">(2)</span></h1>'
+    card = '<div class="jobitem"><h3 class="title"><a href="/JobAd/View/GR/Theseis_Ergasias/00000000-0000-0000-0000-000000000001/">Director</a></h3></div>'
+    first = heading + card + f'<a class="gtnext" href="{next_page}">Next</a>'
+    last = heading + card.replace("01/", "02/")
+    pages = {url: first, next_page: last}
+    detail = (
+        '<script type="application/ld+json">{"@type":"JobPosting","title":"Director",'
+        '"description":"First line\r\nSecond line","hiringOrganization":{"name":"MILTECH HELLAS"}}</script>'
+    )
+    visits = []
+
+    def handler(request):
+        if request.url.path == "/robots.txt":
+            return httpx.Response(404)
+        target = str(request.url.copy_with(host=request.headers["host"]))
+        visits.append(target)
+        if request.url.path.startswith("/JobAd/"):
+            return httpx.Response(200, text=detail)
+        return httpx.Response(200, text=pages[target])
+
+    async with PublicHTTP(Settings(), transport=httpx.MockTransport(handler)) as client:
+        result = await collect_jobfind(client, spec, validating=True)
+        assert result.pages == 4 and len(result.postings) == 2
+        assert result.postings[0].description == "First line Second line"
+        assert (await collect_jobfind(client, spec)).reused_details == 2
+        assert visits[-2:] == [url, next_page]
+        for invalid in [
+            next_page + "&jt=1",
+            next_page.replace("pageid=2", "pageid=3"),
+            next_page.replace("bg=", "bg=0"),
+            "https://other.example.org/",
+        ]:
+            pages[url] = first.replace(next_page, invalid)
+            visits.clear()
+            with pytest.raises(safe_http.CollectionError, match="pagination"):
+                await collect_jobfind(client, spec)
+            assert visits == [url]
+        pages[url] = first
+        for invalid in [heading + card, last.replace("(2)", "(3)"), last.replace("MILTECH", "Another")]:
+            pages[next_page] = invalid
+            visits.clear()
+            with pytest.raises(safe_http.CollectionError):
+                await collect_jobfind(client, spec)
+            assert visits == [url, next_page]
+        pages[next_page] = last
+        detail = detail.replace('"title":', '"title"')
+        with pytest.raises(safe_http.CollectionError, match="individual"):
+            await collect_jobfind(client, spec)
+
+
 async def test_jobfind_profile_alone_does_not_activate_employer_search(engine, session, monkeypatch):
     async def public_address(host, port):
         assert host == "www.jobfind.gr"

@@ -1,5 +1,98 @@
 # ECIA implementation status
 
+## Local discovery, phases 5–8 on 28–29 December 2026
+
+**Phase 5.** The installed local model is Qwen3 4B. No larger model was tested or downloaded. The first CV prompt exceeded the old 65-second deadline. Compact prompts and sequential requests completed four saved CV comparisons in 13–35 seconds each and a two-order excerpt comparison in 34 seconds total. In a separate synthetic bilingual exercise, 4B distinguished six of six technical disciplines and three of six source types. This small exercise informs the design. It does not estimate accuracy on real listings. Source identity and policy stay under registry controls.
+
+**Phase 6.** The new local discovery pass links a supplied duty to work or project evidence and stores only advisory results. Two final batches evaluated 16 candidates outside the ordinary matches. Each had a selected excerpt. This demonstrates coverage of a prefiltered sample. It cannot establish suitability, professional experience or seniority. The rolling seven-day view showed 15 after midnight in Athens.
+
+**Phase 7.** The source view combines recent AI evidence with existing employer discovery and publisher history. No additional collection runs or source activations were made. Comparison against the backup found identical match criteria, scores, gates and eligibility for 10,559 stored vacancies, with unchanged settings and permissions across 1,677 source records.
+
+**Phase 8.** The hiring outlook requires relevant evidence alongside comparable posting growth or an attributed event. Separate, reversible feedback suggests fields to explore or narrow. The dashboard and local API were exercised with saved data. Alembic revision 0004 passed an isolated upgrade, downgrade and re-upgrade and the live schema check. The offline suite passed 561 tests. After adding a regression for growth in unrelated occupations, 61 focused tests passed, including that new case.
+
+## Scientific and research matching on 28 December 2026
+
+The new **Scientific & research** filter groups scientific and research engineering roles by evidence in the vacancy and profile. It distinguishes work history from independent projects. The same scoring weights, qualification checks and visibility windows apply to all role groups.
+
+The local rescore checked 10,559 saved vacancies and rescored all 9,370 Greece-based records. Six additional records matched and four existing matches moved into the new group. Active Greece-based matches rose from 344 to 350. Among the 14 active records with “scientist” in the title, matches increased from three to six. Comparison against the backup found no lost matches or changes to scores, eligibility, gates, verification, status or posting dates.
+
+The API returned two scientific matches over three days and three over 30 days. Seven other records fell outside the current views. These counts describe stored listings. The rescore did not contact publishers or confirm that any opening remained available.
+
+## Hiring radar on 28 December 2026
+
+The [hiring radar](docs/USER_GUIDE.md#hiring-radar) is available under Overview and Opportunities. ECIA compares dated Greek postings over consecutive 7, 14 or 30 day periods. Growth needs corroboration from publishers present in both periods. The ranking lists its inputs and suggested follow-up. Job scores, eligibility, verification and applications remain separate.
+
+The operator authorised a live review of the exact Athens Exchange issuer RSS route. Checks 192–194 recorded unsuccessful URL comparisons while inspecting the feed's date parameter. Check 195 confirmed the same HTTPS host and path, the issuer feed title and 20 dated links on that host. ECIA then enabled this source locally. Other retired corporate sources stayed disabled.
+
+Search 196 completed four announcement collections. It read 20 entries from Athens Exchange, 50 from Energia.gr, 10 from Hellenic Space Center and 10 from Naval News. Two new international items were classified. Review of the saved evidence distinguished a partnership intention and an existing contract amendment from new awards. Neither qualified for the Greece radar. All four executions recorded zero vacancies. No article links were fetched.
+
+The 30-day announcement list contained eight dated developments with Greek context. Seven remained unassigned and one had a possible registry name match. The operator can review and clear company links locally. Press releases, business articles, procurement and funding notices can also be saved as manual public citations. These entries grant no collection permission.
+
+| Days per period | Employers | In default focus | Rising in focus | Clusters in focus | Dated roles across both periods |
+|---|---:|---:|---:|---:|---:|
+| 7 | 52 | 18 | 5 | 12 | 418 |
+| 14 | 82 | 25 | 6 | 18 | 730 |
+| 30 | 212 | 86 | 22 | 63 | 2,475 |
+
+These are snapshots through 28 December in Europe/Athens. Each focus list also includes one company based on an announcement alone. The local CSV snapshots under `data/exports/` include `radar-7d-2026-12-28.csv`, the equivalent 14 and 30 day comparisons, `radar-announcements-2026-12-28.csv` and `radar-feeds-2026-12-28.csv`. The company tables cover all qualifying employers before display filters.
+
+The live Streamlit server rendered Overview, Hiring radar, Companies, Announcements, Add citation and Daily brief. Database checks reconciled the dated roles, source IDs, employer IDs, score components and time windows. Vacancy, observation, history, profile match, watch and briefing checkpoint counts were unchanged. SQLite integrity and foreign key checks passed. The radar reuses the existing intelligence and execution tables. Alembic reported no pending schema changes at revision `0003`.
+
+All 521 offline tests passed, with one upstream Starlette test client deprecation warning. Ruff and mypy passed. Live results above come from persisted feed executions and local dashboard checks.
+
+## Daily brief, company watches and approved accounts on 28 December 2026
+
+**Overview → Daily brief** displays local changes since the last explicit review, today or the past seven Athens calendar days. Deadline reminders within 72 hours remain visible after review. The mobile HTML download includes links to the original listings. **Opportunities → Watchlist** lets the operator select employers or review up to 30 suggestions based on recent matches. Watches can surface additional Greek vacancies and leave the underlying eligibility and ranking unchanged.
+
+Likely copies appear together for reading. Conflicting identities, multiple competing matches and generic application forms do not justify grouping. Source links, vacancy IDs, verification and applications remain separate. A LinkedIn alert can appear as a possible copy and cannot verify a vacancy. The [user guide](docs/USER_GUIDE.md#daily-brief-and-company-watchlist) covers the reading position, filters and watches.
+
+The operator approved the 190 pending catalogue accounts and 159 additional accounts identified in the board review. ECIA recorded the exact account URL, directory evidence and approval time separately for each. The 349 accounts comprise 290 Jobfind, 28 CareerNet and 31 Marine CareerNet accounts. The authorisation covers these observed accounts only. Directory names, website leads and future discoveries still require review.
+
+Searches 177–185 checked all 349 accounts. The first pass established 314 operational publishers. Search 186 rechecked three CareerNet accounts after support for the Greek empty notice and longer result sets. Searches 187–190 rechecked Jobfind accounts after handling line breaks in structured ads and checking paginated account results. **Settings → Advanced → Source onboarding → Advertiser accounts** now shows approved accounts and can filter to those awaiting a successful collection.
+
+| Board | Approved | Successful live collections | Of which empty | New Greek vacancies | New profile matches |
+|---|---:|---:|---:|---:|---:|
+| Jobfind | 290 | 289 | 9 | 1,993 | 8 |
+| CareerNet | 28 | 28 | 8 | 542 | 10 |
+| Marine CareerNet | 31 | 31 | 14 | 0 | 0 |
+| **Total** | **349** | **348** | **31** | **2,535** | **18** |
+
+The 348 successful accounts returned 2,929 Greece-based listings. First-discovery attribution counted 2,535 new Greek vacancies. None of the 18 new matches reached Strong or Priority. ManpowerGroup Greece on Jobfind had no individually attributable advertisements and remains approved but disabled. Its next eligible check is 29 December at 15:24:45 Athens time.
+
+At 16:04 Athens time, 690 of 692 enabled vacancy publishers were operational across 1,385 registered publishers. The total includes 365 indexed publishers. Separate accounts may cover the same employer or advertisement. The Greek market tag covers 547 operational publishers among 549 enabled and 615 registered. The earlier discovery figures below describe the state before approval.
+
+Local exports in `data/exports/` include `advertiser-activation-2026-12-28.csv`, the refreshed publisher discovery list with 1,273 leads and the 7, 30 and 90 day source performance tables. The advertiser review CSV is the earlier catalogue snapshot. The activation CSV records all 349 decisions, validation attempts, live outcomes and counts. An independent database query reconciled each account with its approval, allowed hosts, collection outcome and first discoveries.
+
+Alembic revision `0003` stores company watches and the daily reading position. A fresh SQLite database passed upgrade, downgrade to `0002` and upgrade to head. The local database passed schema comparison, integrity and foreign key checks. All 498 offline tests, Ruff and mypy passed. Streamlit checks against the local API confirmed 349 approved accounts and one awaiting a successful collection. The daily brief and watchlist checks preserved the operator's reading position and selection.
+
+## Publisher performance and discovery before account approval on 28 December 2026
+
+Search 176 retried TITAN Greece after its cooldown. At 14:50 Athens time the registered iCIMS hostname again failed DNS resolution. The result is recorded as temporarily unavailable. The next eligible retry is at 16:50 Athens time. iSea is awaiting advertisements, Bosch is manual and Green Recruitment Company remains operational. There are 342 operational vacancy publishers out of 344 enabled and 1,226 registered. The target of 500 requires another 158 operational publishers.
+
+The local dashboard now compares publisher performance over 7, 30 and 90 Athens calendar days. In the seven days starting 22 December, 2,451 of 2,492 attempts succeeded (98.35%). There were 392 first discoveries of Greek vacancies, 19 profile matches, three Strong matches and no Priority matches. CareerNet.gr first supplied eight of the matches, Jobfind three and Randstad Greece two. Of 65 publisher and vacancy pairs checked, 41 had a latest result of verified active. The 30-day and 90-day totals are identical because the available vacancy observations start on 9 December. Both windows contain 6,708 first discoveries, 313 profile matches, 13 Strong and three Priority, with 10,599 of 10,875 attempts successful (97.46%). Independent database queries verified the totals within the monitoring scope.
+
+Search 175 completed all three approved parent boards, returning 201 Greece-based listings and no new vacancies. Jobfind reused one successful detail for an identical preview. ECIA retained the normalized directory identities separately. Ten further Jobfind accounts joined the original 180. Across these 190 pending accounts, 151 appeared in the latest directories and 39 retained earlier evidence. All 190 were disabled with pending policies, no approved hosts and no individual feed approvals, validation attempts or collections.
+
+The local discovery snapshot contains 1,622 candidates. These include 574 existing registry leads and 190 pending advertiser accounts, plus 159 unregistered board accounts, 286 directory employers and 413 vacancy-derived employer names. The automated screen found 1,033 with a recorded website or account link and no flagged overlap or identity conflict. Of these, 594 have a Greek market tag. These counts describe leads for review. They do not establish unique employers, working feeds or access permissions.
+
+The local exports under `data/exports/` include `specialist-review-2026-12-28.csv` with six candidates apiece for shipping, energy and infrastructure, aerospace and defence, industrial and technology, and recruitment. The full lists are in `publisher-discovery-2026-12-28.csv` and `advertiser-review-2026-12-28.csv`. The three source performance CSV files cover 7, 30 and 90 days. The [user guide](docs/USER_GUIDE.md#source-performance) explains the metrics and approval flow.
+
+## Advertiser review and source repairs on 28 December 2026
+
+The 174 proposals from 22 December matched the saved directory names and account IDs. Seven reused employer records. The review added six maritime candidates from the approved directories, bringing the queue to 180 accounts. All remained pending with no individual feed approval, validation or collection. ELVAL, GEP and KSM have potential overlaps for review.
+
+Search 174 checked the existing parent boards. All three live collections completed. The directory check found 138 of the earlier accounts and all six new candidates. The remaining 36 retained their earlier evidence.
+
+| Parent board | Accounts seen | Earlier evidence only | Greece-based postings returned | New vacancies |
+|---|---:|---:|---:|---:|
+| Jobfind | 104 | 26 | 93 | 3 |
+| Marine CareerNet | 23 | 8 | 90 | 0 |
+| CareerNet | 17 | 2 | 18 | 0 |
+
+Search 172 restored Green Recruitment Company with HTTP 200 and zero eligible vacancies. Search 173 found only iSea's general invitation and recorded an inconclusive result. Bosch's SmartRecruiters path remained disallowed by robots policy and was moved to manual review. TITAN Greece's registered iCIMS hostname last failed DNS resolution in search 171. The retry cooldown was respected. An unrelated offshore-energy website was removed from its current source evidence.
+
+After these checks, 342 of 344 enabled vacancy publishers were operational. The 180 pending accounts contributed no live coverage. The subsequent discovery review expanded the same local export.
+
 ## LinkedIn alerts on 23 December 2026
 
 Opportunities includes nine manual Greece searches and a local importer for LinkedIn job alerts. Synthetic tests exercise English and Greek cards, location and role filtering, duplicate IDs, unsafe URLs and comparison with independently verified postings. The website integration remains disabled. No live LinkedIn vacancies or mailbox connections were used to validate the importer.

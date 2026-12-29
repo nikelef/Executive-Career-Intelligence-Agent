@@ -439,10 +439,22 @@ def test_next_step_can_return_to_all_matches(monkeypatch):
 
 
 def test_overview_distinguishes_full_and_targeted_runs_from_daily_totals(monkeypatch):
+    import streamlit as st
     from streamlit.testing.v1 import AppTest
 
     from app.config import ROOT
 
+    intervals = {}
+    fragment = st.fragment
+
+    def record_timer(*, run_every):
+        def decorate(view):
+            intervals[view.__name__] = run_every
+            return fragment(run_every=run_every)(view)
+
+        return decorate
+
+    monkeypatch.setattr(st, "fragment", record_timer)
     runs = [
         {
             "id": 36,
@@ -634,10 +646,14 @@ def test_overview_distinguishes_full_and_targeted_runs_from_daily_totals(monkeyp
     assert "Share of all registered sources completed today" not in html
     assert any("87 directories" in text and "65 ATS vendors" in text for text in captions)
     assert all("0 of 0" not in text for text in captions)
-    assert not searches
+    assert intervals == {"search_summary": 300, "recruiter_progress": 300, "yahoo_progress": 300}
+    app.run()
+    assert not app.exception and not searches and not retries
     next(button for button in app.button if button.label == "Search now").click().run()
     assert len(searches) == 1
     assert any("Search 37 requested" in message.value for message in app.success)
+    app.run()
+    assert not app.exception and len(searches) == 1 and not retries
     app.toggle[0].set_value(True).run()
     assert app.dataframe[0].value["Details"].tolist() == ["ConnectTimeout"]
     next(button for button in app.button if button.label == "Retry selected source").click().run()

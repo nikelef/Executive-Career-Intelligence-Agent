@@ -236,6 +236,8 @@ def serialized_vacancy(vacancy: Vacancy, match: Match | None, cv: dict | None = 
     scope = None
     if match and match.criteria.get("profile_relevant"):
         scope = "related" if match.criteria.get("related_role") else "core"
+        if match.criteria.get("scientific_role"):
+            scope = "scientific"
     return {
         "id": vacancy.id,
         "company": vacancy.company_name,
@@ -294,11 +296,9 @@ def source_rows(session: Session) -> list[dict]:
             seed_id = f"seed-{slug(company)}"
             if seed_id != source.id:
                 mapped_seeds.setdefault(seed_id, []).append(source.id)
-    for source_id, target_id in session.execute(
-        select(SourceOnboarding.source_id, SourceOnboarding.shared_source_id).where(
-            SourceOnboarding.status == "shared_feed"
-        )
-    ):
+    onboarding = {row.source_id: row for row in session.scalars(select(SourceOnboarding))}
+    for source_id, entry in onboarding.items():
+        target_id = entry.shared_source_id if entry.status == "shared_feed" else None
         if target_id and target_id in enabled and source_id not in enabled:
             mapped_seeds[source_id] = [target_id]
     relevant = dict(
@@ -322,6 +322,8 @@ def source_rows(session: Session) -> list[dict]:
         options = source.settings.get("options", {})
         research = options.get("website_research") or {}
         discovery = options.get("career_discovery") or {}
+        advertiser = options.get("careernet_candidate") or options.get("jobfind_candidate")
+        route = onboarding.get(source.id)
         leads = discovery.get("leads") or []
         website = research.get("website_url") or source.settings.get("base_url")
         careers = research.get("careers_page") or options.get("official_career_url")
@@ -339,6 +341,10 @@ def source_rows(session: Session) -> list[dict]:
             audit_status = "directory_ignored"
         elif source.id == "local-job-alerts":
             audit_status = "manual_alert_import"
+        elif source.settings.get("access_policy") == "restricted":
+            audit_status = "access_restricted"
+        elif advertiser and route:
+            audit_status = route.status
         elif careers:
             audit_status = "careers_page_identified"
         elif website and not source.settings.get("career_url"):
@@ -360,7 +366,9 @@ def source_rows(session: Session) -> list[dict]:
                 "related_feed_ids": links,
                 "website_url": website,
                 "published_careers_page": careers,
-                "candidate_careers_url": leads[0]["url"] if leads else None,
+                "candidate_careers_url": (
+                    route.candidate_url if advertiser and route else leads[0]["url"] if leads else None
+                ),
                 "career_discovery_outcome": discovery.get("outcome"),
                 "career_discovery_checked_utc": discovery.get("checked_utc"),
                 "career_discovery_error": discovery.get("reason"),
@@ -392,11 +400,12 @@ def source_rows(session: Session) -> list[dict]:
 
 def summary(session: Session, timezone: str) -> dict:
     start, end, _ = local_day(timezone)
-    weekly_total, weekly_verified, weekly_related = session.execute(
+    weekly_total, weekly_verified, weekly_related, weekly_scientific = session.execute(
         select(
             func.count(),
             func.count().filter(Vacancy.verification_status == "verified_active"),
             func.count().filter(Match.criteria["related_role"].as_boolean().is_(True)),
+            func.count().filter(Match.criteria["scientific_role"].as_boolean().is_(True)),
         )
         .select_from(Vacancy)
         .join(Match)
@@ -433,6 +442,7 @@ def summary(session: Session, timezone: str) -> dict:
         "new_vacancies": session.scalar(select(func.count()).select_from(active.subquery())),
         "weekly_matches": weekly_total,
         "weekly_related": weekly_related,
+        "weekly_scientific": weekly_scientific,
         "weekly_verified": weekly_verified,
         "undated_matches": session.scalar(
             select(func.count())
@@ -531,6 +541,11 @@ def generate(
     metrics = summary(session, timezone)
     audit = coverage(session, start, end)
     publishers = audit["vacancy_publisher_coverage"]
+    progress = (
+        f"{publishers['remaining']} more operational publishers needed to reach {publishers['target']}."
+        if publishers["remaining"]
+        else f"Goal of {publishers['target']} operational publishers reached."
+    )
     latest_search = session.scalar(
         select(SearchRun)
         .where(whole_registry_filter(), SearchRun.status == "completed", SearchRun.finished_at >= start)
@@ -580,7 +595,8 @@ def generate(
                 f"{sum(bool(row['work']) for row in comparisons.values())} have work skills also found in the selected CV.",
                 f"The seven-day view in Opportunities contains {metrics['weekly_matches']} active matches, "
                 f"including {metrics['weekly_verified']} directly verified. "
-                f"The wider search contributes {metrics['weekly_related']} related roles to that total.",
+                f"That total includes {metrics['weekly_related']} related roles and "
+                f"{metrics['weekly_scientific']} scientific and research roles.",
                 f"Past 72 hours · {metrics['priority']} priority, "
                 f"{metrics['opportunity_levels']['strong']} strong and "
                 f"{metrics['opportunity_levels']['exploratory']} exploratory matches. "
@@ -648,11 +664,11 @@ def generate(
                 if signal
                 else ""
             )
-            scope_note = (
-                f"Related role · {match.criteria.get('profile_relevance')}. "
-                if match.criteria.get("related_role")
-                else ""
-            )
+            scope_note = ""
+            if match.criteria.get("scientific_role"):
+                scope_note = f"Scientific & research · {match.criteria.get('profile_relevance')}. "
+            elif match.criteria.get("related_role"):
+                scope_note = f"Related role · {match.criteria.get('profile_relevance')}. "
             rows.append(
                 f"{job.company_name} — {job.title}. {job.location or 'Location unknown'}. "
                 f"{scope_note}{assessment.action} · {assessment.reason} {assessment.progression} "
@@ -720,7 +736,7 @@ def generate(
                     f"of {publishers['all']['registered']} registered, including "
                     f"{publishers['greece']['operational']} of {publishers['greece']['registered']} "
                     f"publishers tagged Greece. {publishers['all']['indexed_operational']} use indexed listings. "
-                    f"{publishers['remaining']} more operational publishers needed to reach {publishers['target']}.",
+                    f"{progress}",
                     f"The registry also tracks {publishers['directories']} directories, "
                     f"{publishers['ats_vendors']} ATS vendors and {publishers['shared_entries']} "
                     "entries whose vacancy collection is shared with another source.",

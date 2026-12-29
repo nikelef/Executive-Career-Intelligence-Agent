@@ -1,0 +1,191 @@
+board,account,advertiser,sector,seed,possible_overlap,observed_on_utc
+marine-careernet-jobs,652,Evalend Shipping Co S.A.,maritime,,,2026-12-22
+marine-careernet-jobs,334,Alpha Bulkers Shipmanagement Inc.,maritime,seed-alpha-bulkers,,2026-12-22
+marine-careernet-jobs,1002,Seaven,maritime,,,2026-12-22
+marine-careernet-jobs,1698,Velos Tankers Ltd,maritime,,,2026-12-22
+marine-careernet-jobs,2231,VARIETY CRUISES LIMITED,maritime,,,2026-12-22
+marine-careernet-jobs,2609,PROPONTIS SHIPPING LTD,maritime,,,2026-12-22
+marine-careernet-jobs,309,Meadway Bulkers Ltd,maritime,seed-meadway,,2026-12-22
+marine-careernet-jobs,881,Intermodal Shipbrokers Co,maritime,,,2026-12-22
+marine-careernet-jobs,1025,Belnav Inc,maritime,,,2026-12-22
+marine-careernet-jobs,104,Central Mare INC,maritime,seed-central-mare,,2026-12-22
+marine-careernet-jobs,1830,Mylaki Shipping Agency Ltd,maritime,,,2026-12-22
+marine-careernet-jobs,2073,IBLEA SHIP MANAGEMENT LIMITED,maritime,,,2026-12-22
+marine-careernet-jobs,2195,Sekavar S.A.,maritime,,,2026-12-22
+marine-careernet-jobs,2645,APEX SHIPPING AND ENERGY LIMITED,maritime,,,2026-12-22
+marine-careernet-jobs,2737,MARVERA SHIPPING L.P,maritime,,,2026-12-22
+marine-careernet-jobs,434,Astra Shipmanagement Inc.,maritime,seed-astra-shipmanagement,,2026-12-22
+marine-careernet-jobs,515,IMS S.A.,maritime,,,2026-12-22
+marine-careernet-jobs,664,Tms Dry Ltd,maritime,,,2026-12-22
+marine-careernet-jobs,669,Arcadia Shipmanagement Co Ltd,maritime,,,2026-12-22
+marine-careernet-jobs,749,Ionic Shipping,maritime,,,2026-12-22
+marine-careernet-jobs,791,Oceangold Tankers Inc,maritime,,,2026-12-22
+marine-careernet-jobs,874,Wilhelmsen Ships Service Hellas SA,maritime,,,2026-12-22
+seed-jobfind,51c95252-ac2e-4f1d-85c0-eb4d9c3f7b8a,SEBECO LINES,maritime,,,2026-12-22
+seed-jobfind,0151a753-c59c-4131-87b2-a37c4cf76c86,KAFOYROS TECHNOLOGY LTD,maritime,,,2026-12-22
+seed-jobfind,cf908cf3-7486-4666-80df-a8e15ceb9891,Diaplous Group,maritime,,,2026-12-22
+seed-jobfind,5d8ec3f1-5a8a-42f4-8a20-44b1e1bca378,NAVICOR,maritime,,,2026-12-22
+seed-jobfind,efeb6cc8-c6cc-4b1f-a9a0-58d9491b1841,HYDELCO TECHNICAL COMMERCIAL COMPANY,maritime,,,2026-12-22
+seed-jobfind,5a7601a4-290b-49fc-a997-b8cbfbc03a96,INTERUNITY,maritime,seed-interunity,,2026-12-22
+marine-careernet-jobs,2254,ANTIPOLLUTION  ANE,energy,seed-antipollution,,2026-12-22
+marine-careernet-jobs,2208,HELLENIC ENVIRONMENTAL CENTER S.A.,energy,,,2026-12-22
+seed-careernet-gr,2612,PROCESS ENGINEERING,energy,,,2026-12-22
+seed-careernet-gr,331,ΕΡΓΟΝΟΜΙΑ Α.Ε.,energy,,,2026-12-22
+seed-careernet-gr,2468,OIL ONE,energy,,,2026-12-22
+seed-careernet-gr,2639,PSYCTOTHERM,energy,,,2026-12-22
+seed-jobfind,cd3322ac-f1b6-4d4d-b002-56573b09ea9c,VENMAN ABEE,energy,,,2026-12-22
+seed-jobfind,210ceeb6-bff7-4b2e-99e8-ff6e9c7ca491,VIPA GREECE SA,energy,,,2026-12-22
+seed-jobfind,861641cf-8f98-4c51-a817-b70561516893,ΛΥΣΙΣ ΕΝΕΡΓΕΙΑΚΗ,energy,,,2026-12-22
+seed-jobfind,03110bfb-0b0d-4a6e-aaaf-6c1c97aad63a,ΓΑΙΩΕΡΓΑ ΗΛΕΚΤΡΙΚΗΣ ΕΝΕΡΓΕΙΑΣ ΑΕ,energy,,,2026-12-22
+seed-jobfind,be4cd910-b3c8-4b11-9513-33f5a5d3970f,GS RECYCLING,energy,,,2026-12-22
+seed-jobfind,3de67565-8e34-4758-a67a-178ee14acaf0,ΗΦΑΙΣΤΟΣ ΛΕΒΗΤΟΠΟΙΕΙΟ,energy,,,2026-12-22
+seed-jobfind,693d154b-f8f2-4324-8d13-fc38a9acf1cd,VOLTON ΕΛΛΗΝΙΚΗ ΕΝΕΡΓΕΙΑΚΗ,energy,,,2026-12-22
+seed-jobfind,277f0b9d-fe3d-49ec-8d4c-76854fdd2fd0,SELKO,energy,,,2026-12-22
+seed-jobfind,84edb404-5df1-46b2-bfab-2139c28c7563,AVIN,energy,,,2026-12-22
+seed-jobfind,eb661962-66c7-4645-a385-b8aad0d8f476,KAFSIS AE,energy,,,2026-12-22
+seed-jobfind,bbdc74d2-8cdd-4bcb-88b8-3c05ffbfc180,ALCHIMICA ΑΝΩΝΥΜΗ ΕΤΑΙΡΕΙΑ,energy,,,2026-12-22
+seed-jobfind,0ff0e19f-71bc-4231-b301-8d3183b393ba,GANDOIL,energy,,,2026-12-22
+marine-careernet-jobs,2647,ΘΕΡΜΟΨΥΚΤΙΚΗ ΠΕΙΡΑΙΩΣ ΚΑΙ ΣΙΑ ΕΕ,industrial,,,2026-12-22
+seed-careernet-gr,2077,ΤΕΧΝΟΜΑΤ ΑΕ,industrial,,,2026-12-22
+seed-careernet-gr,137,GEP,industrial,,seed-gep,2026-12-22
+seed-careernet-gr,2186,AUTOMARIN,industrial,,,2026-12-22
+seed-careernet-gr,1982,ELECTROPNEUMATIC SA,industrial,,,2026-12-22
+seed-careernet-gr,2409,UTECO ABEE,industrial,,,2026-12-22
+seed-careernet-gr,305,Stirixis Group,industrial,,,2026-12-22
+seed-careernet-gr,1935,CONSECT,industrial,,,2026-12-22
+seed-careernet-gr,2050,ΖΑΡΙΦΟΠΟΥΛΟΣ Α.Ε. ΥΠΗΡΕΣΙΕΣ ΑΣΦΑΛΕΙΑΣ & ΕΛΕΓΧΟΥ,industrial,,,2026-12-22
+seed-careernet-gr,2719,ΕΛΤΡΑΚ Α.Ε.,industrial,,,2026-12-22
+seed-careernet-gr,893,ΒΙΚΡΕ,industrial,,,2026-12-22
+seed-jobfind,14fe07a3-522f-4ed1-8af0-ccc9b225f088,AGROHELLAS ΑΕ,industrial,,,2026-12-22
+seed-jobfind,749e8480-7b3a-4858-a93b-609b74b94665,FARMA-CHEM SA,industrial,,,2026-12-22
+seed-jobfind,fba1cdf1-08e3-45ff-918f-b46282f71435,AGRIMAC ΑΕ,industrial,,,2026-12-22
+seed-jobfind,83631629-0d9e-4b99-ad9d-d488719c27f1,ΜΕΝΟΙΚΙΟ,industrial,,,2026-12-22
+seed-jobfind,0aa17f27-025a-4e0f-871e-f1061a7a7242,ΦΑΡΜΑ ΜΗΤΣΟΠΟΥΛΟΣ,industrial,,,2026-12-22
+seed-jobfind,e461e90d-7db4-4a10-9f26-e95636d8d3bf,BIOEXIS,industrial,,,2026-12-22
+seed-jobfind,03a5e24c-a6e7-4d7e-b666-cc2c8e895109,OIKOS PROPERTY DEVELOPMENTS,industrial,,,2026-12-22
+seed-jobfind,71860a81-2fc9-4421-807f-177890191c4c,LEONESSA GROUP,industrial,,,2026-12-22
+seed-jobfind,01824259-2cbd-42ae-bde3-ff6ad043af23,GREKODOM DEVELOPMENT CRETE,industrial,,,2026-12-22
+seed-jobfind,e72c5df1-f468-452d-9a79-b66fd9392344,METROLAND REAL ESTATE MANAGEMENT,industrial,,,2026-12-22
+seed-jobfind,7e4f459e-b82d-4a4d-8d21-b08208cdd492,Π.ΔΑΝΟΣ & ΣΥΝΕΡΓΑΤΕΣ Α.Ε.,industrial,,,2026-12-22
+seed-jobfind,90eb8ed4-de10-468d-93eb-34de9626a77b,AUTOHELLAS,industrial,,,2026-12-22
+seed-jobfind,bad72120-68c4-4eca-8b63-881adbcf50cf,SFAKIANAKIS GROUP,industrial,,,2026-12-22
+seed-jobfind,5df57d2e-1b3f-457c-871d-fb2b0772125e,KATAKIS AUTOGROUP,industrial,,,2026-12-22
+seed-jobfind,1aa47492-4f4f-4a4c-8724-0652c70f7e68,ΝΙΚ. Ι. ΘΕΟΧΑΡΑΚΗΣ,industrial,,,2026-12-22
+seed-jobfind,09b826d7-3ea9-468b-9129-12c9eae54838,AUTONETPARTS,industrial,,,2026-12-22
+seed-jobfind,518c7555-4939-46e6-bd9c-ad6b276f56c1,ΜΟΤΟΚΙΝΗΣΗ,industrial,,,2026-12-22
+seed-jobfind,0f463e87-2449-41d5-a9e2-ad21f7400c3a,ΚΡΙ ΚΡΙ ΑΒΕΕ,industrial,,,2026-12-22
+seed-jobfind,609c8755-15ea-416b-bbbb-b1d92879d9d9,OLYMP,industrial,,,2026-12-22
+seed-jobfind,30e6817c-21aa-4f75-909d-4ee05b8c3e31,ΓΚΑΤΖΕΛΑΚΗΣ Κ ΚΑΙ ΥΙΟΙ ΑΕ,industrial,,,2026-12-22
+seed-jobfind,f666c29c-b4d0-4a18-83a7-6b144b8dfab7,THRACE GROUP,industrial,seed-thrace-group,,2026-12-22
+seed-jobfind,42d798b2-b20e-4244-ad9b-97f8aa70cb07,ΚΟΝΣΕΡΒΟΠΟΙΙΑ ΒΟΡΕΙΟΥ ΑΙΓΑΙΟΥ,industrial,,,2026-12-22
+seed-jobfind,c678c70d-2a5e-4686-a292-3cd822e8a9b8,MONOSETO,industrial,,,2026-12-22
+seed-jobfind,15c61d3f-68e9-4b63-99eb-ce830ea4da81,ACA Group Lighting,industrial,,,2026-12-22
+seed-jobfind,055cff00-1688-41c9-b46c-4f1066cdf6aa,GEORGIADIS ΜΕΤΑΛΛΑ,industrial,,,2026-12-22
+seed-jobfind,cf87c537-1862-44df-9abf-2326293ddc52,ELECTROMEC S.A.,industrial,,,2026-12-22
+seed-jobfind,07cebd4e-c459-42a1-b7dc-6ad80d04300d,ERGOMAK,industrial,,,2026-12-22
+seed-jobfind,b23609cc-ab2f-46db-ba15-99de94f082dd,ALPHA QUALITY SERVICES,industrial,,,2026-12-22
+seed-jobfind,d5d8b0fe-261e-482f-b5e0-46aaedbd5df3,ΠΕΡΜΕ HELLAS AE,industrial,,,2026-12-22
+seed-jobfind,70d16286-6b18-4daf-a922-0e2331f7ded7,ΕΛΕΥΘΕΡΙΟΥ ΑΕ,industrial,,,2026-12-22
+seed-jobfind,98e082cb-465b-44f4-92a9-73c81910d85e,ARTIST BY KIRIAKIDIS,industrial,,,2026-12-22
+seed-jobfind,362e6f8c-44cb-4bdc-9e1a-8325e6646526,ΤΕΧΝΟΕΜΠΟΡΙΚΗ ΛΑΧΝΙΔΑΚΗΣ,industrial,,,2026-12-22
+seed-jobfind,e02422b2-3cb9-42da-9ebf-cdcb47bdfc20,Β & Ν CONTRACT FURNITURE,industrial,,,2026-12-22
+seed-jobfind,07ff43eb-2972-45fc-b95a-4c1e89794dc1,NIKOLIDAKIS GROUP AE,industrial,,,2026-12-22
+seed-jobfind,11461702-5bf0-442b-8b61-abecf64d1280,SUPERHOME CENTER GREECE,industrial,,,2026-12-22
+seed-jobfind,b39e3e15-ee27-4eda-afd9-6acff84896bd,GRUPPO CUCINE,industrial,,,2026-12-22
+seed-jobfind,732f8404-2f14-451f-a146-2fc41e581ab2,VΕΝΕΤΑ CUCINE,industrial,,,2026-12-22
+seed-jobfind,3c59433f-de3b-4de0-a288-25c3a58dce46,TRITON ACT ΑΕ,industrial,,,2026-12-22
+seed-jobfind,f8b594a5-6119-428a-b4b5-926616e5011b,ΔΙΟΝ ΤΕΧΝΙΚΗ ΑΕ,industrial,,,2026-12-22
+seed-jobfind,99cde2f3-f79d-4074-b5d0-e0a4f06929b2,WHITESTONE,industrial,,,2026-12-22
+seed-jobfind,39b79f1f-06d4-41b8-b270-35470e8651ac,ERGOMASS,industrial,,,2026-12-22
+seed-jobfind,ef52298e-9209-48fd-b92f-fb8683acba34,ΚΕΡΑΜΟΥΡΓΙΑ ΒΟΡΕΙΟΥ ΕΛΛΑΔΟΣ,industrial,,,2026-12-22
+seed-jobfind,dd11aa53-aa25-443f-9bea-81b443061d00,ELVAL,industrial,,seed-elvalhalcor,2026-12-22
+seed-jobfind,ea84ef3e-2162-4be4-9dad-50c0b6340452,POOL CENTER,industrial,,,2026-12-22
+seed-jobfind,1ce50668-030e-4241-a01a-cdef4ce1be37,ΡΟΥΜΕΛΙΩΤΗΣ ELECTRICAL,industrial,,,2026-12-22
+seed-jobfind,536ac127-b123-4d4d-b4e2-eac7cbdbddd3,Lakiotis S.A.,industrial,,,2026-12-22
+seed-jobfind,7ecbb120-6d5b-4cc9-8ec9-f77c9d42ae23,HILTI HELLAS,industrial,,,2026-12-22
+seed-jobfind,f0f4f119-fd27-4797-a6d2-0b7ac0b8f383,ΠΟΛΥΜΕΡΟΣ,industrial,,,2026-12-22
+seed-jobfind,0a850482-8ede-4365-904a-02b49e561fe9,ΟΡΓΑΝΩΣΗ - ΔΙΑΧΕΙΡΙΣΗ ΠΟΛΥΚΑΤΟΙΚΙΩΝ,industrial,,,2026-12-22
+seed-jobfind,fbcb0a4d-ff9d-4624-82bd-7dc10a3d43af,AUTOMATED,industrial,,,2026-12-22
+seed-jobfind,b0537c2c-b56f-4f7b-88e3-72142804a877,GISSCO,industrial,,,2026-12-22
+seed-jobfind,a73dbafd-b94b-4c05-b581-8c834f9bc7eb,ΣΙΔΗΡΟΠΟΥΛΟΣ ΑΕ,industrial,,,2026-12-22
+seed-jobfind,41ea8302-af59-4d46-b753-109848d7ddb7,NOESIS SECURITY & FACILITY SERVICES,industrial,,,2026-12-22
+seed-jobfind,489201c9-316b-4120-8595-bd461ad1a63a,NEXUS FACILITY,industrial,,,2026-12-22
+seed-jobfind,e9d31fd3-26bb-4e58-a642-56c2feeccfa9,DIVICO SECURITY,industrial,,,2026-12-22
+seed-jobfind,3e2da876-121c-4527-b866-984681df6e92,AGNO MARKET MEAT,industrial,,,2026-12-22
+seed-jobfind,47d90716-b4a3-4b18-8c91-a9f628e3e546,ΔΙΑΜΑΝΤΗΣ ΜΑΣΟΥΤΗΣ ΑΕ,industrial,,,2026-12-22
+seed-jobfind,fe003f03-b105-460f-b212-098f4dde673c,ΑΒ ΒΑΣΙΛΟΠΟΥΛΟΣ,industrial,,,2026-12-22
+seed-jobfind,5416c4f7-c974-4c91-b988-98e7fb0bd667,ΑΜΒΡΟΣΙΑΔΗΣ ΚΟΤΟΠΟΥΛΑ ΟΛΥΜΠΟΥ,industrial,,,2026-12-22
+seed-jobfind,96ff5ec9-b255-4ef4-8116-51a4d88fced1,BAKALAROS GROUP,industrial,,,2026-12-22
+seed-jobfind,4e9a4280-fcbe-4c72-b85d-e26d523a58a2,ARI FOODS,industrial,,,2026-12-22
+seed-jobfind,0ad16abe-9717-4937-b2f9-7d2d2f6e8a33,ΤΥΡΟΚΟΜΕΙΟ ΚΩΣΤΑΡΕΛΟΥ,industrial,,,2026-12-22
+seed-jobfind,35eee522-696d-4370-8e32-0707cb691d3d,KALLAS INC,industrial,,,2026-12-22
+seed-jobfind,bb165ab9-ed55-48a7-beec-41a9ee0e498b,ΕΝ ΚΑΡΠΩ,industrial,,,2026-12-22
+seed-jobfind,74d75297-bbc3-4bf3-90d6-9d0c7c533b60,ALIPRANTIS GROUP,industrial,,,2026-12-22
+seed-jobfind,b60cc0d7-5fda-43a1-986a-2dec1b5fd8ac,ΣΟΓΙΑ ΕΛΛΑΣ,industrial,,,2026-12-22
+seed-jobfind,3ba014c3-9cb9-4d97-836c-839d494d3918,CUREPLAST,industrial,,,2026-12-22
+seed-jobfind,a0f6f735-458c-40a2-bd90-bbfa8d498083,MAGIC FRESH FACILITY,industrial,,,2026-12-22
+seed-jobfind,a8a7457f-3131-4a77-a67a-4e451edab2f4,MAINTENANCE MASTER,industrial,,,2026-12-22
+seed-jobfind,a27d71b3-4edf-4bea-a713-f1eabdd56bf6,MAXI,industrial,,,2026-12-22
+seed-jobfind,784578fc-a133-4837-bee7-26b654d096b9,VIMATEC,industrial,,,2026-12-22
+seed-jobfind,cefd60bc-09f2-44d5-a599-27fa93a4af92,FERI TRI,industrial,,,2026-12-22
+seed-jobfind,98eaa609-7373-441b-af58-8a6cffad1b2d,DT PEST CONTROL SOLUTIONS,industrial,,,2026-12-22
+seed-jobfind,98722e00-7958-42a9-b4e6-5e6fcb0f0650,Telekom eValue,technology,,,2026-12-22
+seed-jobfind,a926e75a-bcbe-479a-97ac-292073ed4b0e,INTELLIGENT SECURITY,technology,,,2026-12-22
+seed-jobfind,7f02e386-3e03-44f3-8a51-0598217081a4,BON STUDIO,technology,,,2026-12-22
+seed-jobfind,bc95a17f-9b9b-4af4-b286-4fdaa12165e8,E GATE,technology,,,2026-12-22
+seed-jobfind,e0fc0016-bddd-4bd2-9cb2-7b5f1d57b86e,DOTSOFT A.E.,technology,,,2026-12-22
+seed-jobfind,da423dd3-66f7-48ee-a58a-56a7782ebcfb,ALFANET,technology,,,2026-12-22
+seed-jobfind,8a873470-7666-440c-b755-513663f42be8,BIZTEC,technology,,,2026-12-22
+seed-jobfind,30953102-a369-44ee-be2a-7620c2f65a67,LANCOM,technology,,,2026-12-22
+seed-jobfind,18f705f9-9eeb-4028-bf3b-e937c7674623,PEROPTYX,technology,,,2026-12-22
+seed-jobfind,2efd9f3d-b6c3-4733-b35f-2ef8d9fad6f1,XPATIT,technology,,,2026-12-22
+seed-jobfind,66a9f41c-a5db-4c34-9621-a42e81cd7de7,EDIT AUTOMATION,technology,,,2026-12-22
+seed-jobfind,82bce148-cf02-44a5-a592-dd1d3b4274b0,ΠΛΑΙΣΙΟ,technology,,,2026-12-22
+seed-jobfind,ec478dd8-234b-4cb9-92a2-c11ec4952e75,HCN,technology,,,2026-12-22
+seed-jobfind,f359917b-8434-43e5-bdc9-6977bf8a011d,CONSORTIS,technology,,,2026-12-22
+seed-jobfind,48856afc-6dbe-43b9-a552-4bb72ba98cef,SKYSERV SA,aerospace,,,2026-12-22
+marine-careernet-jobs,1709,a.hartrodt Greece S.Α.,general,,,2026-12-22
+seed-careernet-gr,2451,Jobistas,general,,,2026-12-22
+seed-careernet-gr,2166,BOX NOW AE,general,,,2026-12-22
+seed-careernet-gr,2044,KSM,general,,ksm-hr-careers,2026-12-22
+seed-careernet-gr,1788,West Postal Services,general,,,2026-12-22
+seed-careernet-gr,2653,PYLIA EXPRESS,general,,,2026-12-22
+seed-jobfind,c78ac719-6465-44ad-b1b2-ec0209f91edd,IN GROUP HR SOLUTIONS,general,,,2026-12-22
+seed-jobfind,6fba1973-8b4f-41c8-8865-55fdcc32dcee,U.S EMBASSY,general,,,2026-12-22
+seed-jobfind,d2ada9b5-36b0-48a7-8391-5bd36d6ecdf5,SILVER LINING HR SERVICES,general,,,2026-12-22
+seed-jobfind,cb6bbaf0-654d-4293-afba-08fe5abf9b55,PARAMETROS GROUP,general,,,2026-12-22
+seed-jobfind,6dc4cf1d-61f4-46f9-bdb3-f0671e9e4078,ACS COURIER,general,,,2026-12-22
+seed-jobfind,413168be-987f-4c42-900b-84820d6933cc,FOODLINK AE,general,,,2026-12-22
+seed-jobfind,a4561b99-bdb7-4228-be5a-4abed894909f,ΚΙΦΑ ΜΕΤΑΦΟΡΙΚΗ,general,,,2026-12-22
+seed-jobfind,c882b314-1f79-4af2-a4d4-e9ec1db89a44,ΔΕΛΑΤΟΛΑΣ ΚΡΗΤΗΣ ΑΕ,general,,,2026-12-22
+seed-jobfind,5af78cf0-79f4-47c5-913f-9c6456bbfe6f,ROAD FIGHTERS,general,,,2026-12-22
+seed-jobfind,3427ae8b-db8d-47c5-a74b-8c3bdac6af74,ΟΜΙΛΟΣ IMITHEA MEDICAL GROUP,general,,,2026-12-22
+seed-jobfind,c27ae7df-4dc4-4420-b985-94568049ad26,ΒΙΟΙΑΤΡΙΚΗ ΑΕ,general,,,2026-12-22
+seed-jobfind,2163b41a-3aa8-4453-b0a4-31ab9df87261,MEDIPRIME SA,general,,,2026-12-22
+seed-jobfind,7aba4337-ff31-4983-9120-7d8c9d6e2927,GIC GROUP,general,,,2026-12-22
+seed-jobfind,4f0addbe-02f8-47ac-9e3f-e3fa99fc3811,CHRISTODOULIDES TRADING COMPANY,general,,,2026-12-22
+seed-jobfind,8622165b-4ed0-4ab3-acd5-e14f56ce27f6,LIAFARM PHARMACEUTICALS,general,,,2026-12-22
+seed-jobfind,053be682-b6c6-49f2-b12b-85255fbf8f76,VIOFAR,general,,,2026-12-22
+seed-jobfind,18b0a304-34b6-4e6d-90a6-10ede2000df7,PHARMALEAD - VITORGAN,general,,,2026-12-22
+seed-jobfind,faf4a36e-9488-47c5-9368-5765c9de1e43,PAPHARM,general,,,2026-12-22
+seed-jobfind,a2638a91-e3d3-434d-a0d2-41e7a2d04e4b,ΣΥΦΑΣΕ ΣΥΝΠΕ SYFASE SPE,general,,,2026-12-22
+seed-jobfind,05f62ab9-d490-48bc-a9c5-fd9da9d2d242,LINK ΣΥΜΒΟΥΛΕΥΤΙΚΗ ΑΕ,general,,,2026-12-22
+seed-jobfind,e0faa7ef-3534-4009-819f-016e9a8f7150,DOMBOUS BUSINESS SOLUTIONS,general,,,2026-12-22
+seed-jobfind,e487e2cf-7be2-46c5-94ae-6236b28b2ed2,BFCS IKE,general,,,2026-12-22
+seed-jobfind,e0c0d58a-71c7-4a49-9025-60ec2996a8d9,GRAND SOLUTIONS,general,,,2026-12-22
+marine-careernet-jobs,826,Product Shipping and Trading SA,maritime,,,2026-12-28
+marine-careernet-jobs,2526,OPTRA,maritime,,,2026-12-28
+marine-careernet-jobs,383,Navarone SA,maritime,,,2026-12-28
+marine-careernet-jobs,2738,United Overseas Management Hellas Ltd,maritime,,,2026-12-28
+marine-careernet-jobs,2300,United Overseas Trading,maritime,,,2026-12-28
+seed-jobfind,1cc31895-8f6a-470e-a369-1f4e3d7ffbe4,Nireus Boats,maritime,,,2026-12-28
+seed-jobfind,110da410-f240-4dac-bdd7-cb420e8a7b8d,Alpha Jobs,recruitment,,,2026-12-28
+seed-jobfind,7740ee8b-6c9d-443d-bd57-83fd8fdc9f33,Cosmos Jobs,recruitment,,,2026-12-28
+seed-jobfind,11ba37f3-33ca-41b1-9416-d8a9ce546a43,Erganet,recruitment,,,2026-12-28
+seed-jobfind,422c3628-7cde-4a74-be2e-6d07928a7e49,Talentum,recruitment,,,2026-12-28
+seed-jobfind,c009c755-5cec-41a3-ba81-9839cd55c8b2,Neurosoft,technology,,,2026-12-28
+seed-jobfind,316fbce5-14ad-4258-be4f-bee4452d9bac,Palaplast,industrial,,,2026-12-28
+seed-jobfind,4957c7df-a973-4dd3-ba34-fac93562097a,Black Aegis Group,security,,,2026-12-28
+seed-jobfind,2268fd14-12e0-45f9-8c82-863706d8b181,ESA Security Solutions S.A.,security,,,2026-12-28
+seed-jobfind,484ff1aa-504c-453d-a694-f4a1e1f41c1f,ΗΛΕΚΤΡΟΠΝΕΥΜΑΤΙΚΗ Α.Ε.,industrial,,careernet-gr-1982,2026-12-28
+seed-jobfind,3305d7f0-1433-49ca-b711-cb4fbf56ea0f,ΤΕΧΝΟΜΑΤ,industrial,,careernet-gr-2077,2026-12-28

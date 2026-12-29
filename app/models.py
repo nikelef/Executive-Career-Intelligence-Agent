@@ -97,6 +97,20 @@ class EmployerAlias(Base):
     employer_id: Mapped[int] = mapped_column(ForeignKey("employers.id", ondelete="CASCADE"))
 
 
+class CompanyWatch(Base):
+    __tablename__ = "company_watches"
+    employer_id: Mapped[int] = mapped_column(
+        ForeignKey("employers.id", ondelete="CASCADE"), primary_key=True
+    )
+    added_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+class BriefCheckpoint(Base):
+    __tablename__ = "brief_checkpoints"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    reviewed_through: Mapped[datetime]
+
+
 class Vacancy(Base):
     __tablename__ = "vacancies"
     __table_args__ = (
@@ -257,6 +271,26 @@ class Match(Base):
     tier: Mapped[str] = mapped_column(String(50))
     gate: Mapped[str] = mapped_column(String(80))
     evaluated_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+class RoleFeedback(Base):
+    __tablename__ = "role_feedback"
+    vacancy_id: Mapped[int] = mapped_column(
+        ForeignKey("vacancies.id", ondelete="CASCADE"), primary_key=True
+    )
+    choice: Mapped[str] = mapped_column(String(20))
+    updated_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+class DiscoveryReview(Base):
+    __tablename__ = "discovery_reviews"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    model: Mapped[str] = mapped_column(String(150))
+    days: Mapped[int]
+    started_at: Mapped[datetime] = mapped_column(default=utcnow)
+    finished_at: Mapped[datetime | None]
+    status: Mapped[str] = mapped_column(String(24))
+    totals: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
 
 
 class AIAnalysis(Base):

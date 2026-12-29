@@ -15,7 +15,7 @@ from pypdf import PdfReader
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
-from agents.local_evidence import MARKUP, installed_digest, model_endpoint
+from agents.local_evidence import MARKUP, installed_digest, local_options, model_endpoint
 from app.assessments import without_company_history, without_pay_checks
 from app.config import Settings
 from app.models import AIAnalysis, APIUsage, CandidateDocument, Vacancy
@@ -290,6 +290,25 @@ def role_options(job: Vacancy, labels: dict, lines: dict[str, str]) -> dict[str,
     return options
 
 
+def review_inputs(model: str, job: Vacancy, labels: dict, lines: dict) -> tuple[dict, dict]:
+    """Keep the original evidence keys and prioritise duties and a qualification on CPU."""
+    options = role_options(job, labels, lines)
+    if model != "qwen3:4b" or not lines:
+        return lines, options
+    terms = [normalize(s) for group in labels.values() for s in group if s]
+    checks = [k for k in options["check"] if k in lines]
+
+    def relevance(key: str) -> int:
+        text = f" {normalize(lines[key])} "
+        return sum(f" {term} " in text for term in terms)
+
+    ranked = sorted(lines, key=relevance, reverse=True)
+    duties = [k for k in ranked if k not in checks]
+    selected = list(dict.fromkeys(duties[:1] + checks[:1] + ranked))[:4]
+    excerpts = {key: lines[key][:190] for key in selected}
+    return excerpts, role_options(job, labels, excerpts)
+
+
 def request_body(model: str, labels: dict, job: Vacancy, lines: dict, options: dict) -> dict:
     payload = {"skills": labels, "role": job.title[:200], "lines": lines}
     return {
@@ -306,7 +325,7 @@ def request_body(model: str, labels: dict, job: Vacancy, lines: dict, options: d
             "properties": {k: {"type": "string", "enum": v} for k, v in options.items()},
             "required": list(options),
         },
-        "options": {"temperature": 0, "num_predict": 200, "num_ctx": 4096},
+        "options": local_options(model, 200),
     }
 
 
@@ -502,7 +521,7 @@ async def refresh_fit(engine: Engine, settings: Settings, jobs: Sequence[Vacancy
                     continue
                 if profile_key(session)[0] != version:
                     break
-            options = role_options(job, labels, lines)
+            lines, options = review_inputs(model, job, labels, lines)
             prompt_labels = {
                 "work": options["work"][1:],
                 "project": options["project"][1:],

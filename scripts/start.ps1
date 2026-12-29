@@ -24,6 +24,32 @@ function Get-RunningServices {
     }
 }
 
+function Stop-OutdatedDashboard {
+    # Streamlit can answer health checks while an imported view is still cached
+    # from before an update. Only recycle this project's dashboard after edits.
+    $latest = Get-ChildItem -LiteralPath (Join-Path $root 'dashboard') -File -Filter '*.py' |
+        Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1
+    if (!$latest) { return }
+    $processes = @(Get-CimInstance Win32_Process -Filter "Name = 'python.exe'" |
+        Where-Object { $_.CommandLine -match $patterns.Dashboard })
+    foreach ($instance in $processes) {
+        if ($instance.ExecutablePath -ne $python -or !$instance.CreationDate -or
+            $instance.CreationDate.ToUniversalTime() -ge $latest.LastWriteTimeUtc) {
+            continue
+        }
+        # Windows venv launchers wait on a child running the base interpreter.
+        $worker = @($processes | Where-Object { $_.ParentProcessId -eq $instance.ProcessId })
+        if ($worker.Count -gt 1) { throw 'Multiple workers found for one ECIA dashboard.' }
+        $target = if ($worker.Count) { $worker[0] } else { $instance }
+        Write-Verbose "Reloading the dashboard after changes to $($latest.Name)."
+        Stop-Process -Id $target.ProcessId -ErrorAction Stop
+        $wrapper = Get-Process -Id $instance.ProcessId -ErrorAction SilentlyContinue
+        if ($wrapper -and !$wrapper.WaitForExit(10000)) {
+            throw 'The old dashboard has not exited. Please retry startup.'
+        }
+    }
+}
+
 function Test-Endpoint([string]$Url, [string]$Expected) {
     try {
         $response = Invoke-WebRequest -Uri $Url -UseBasicParsing -TimeoutSec 2
@@ -48,6 +74,7 @@ try {
 
     $null = New-Item -ItemType Directory -Force -Path $logDirectory
     $stamp = '{0}-{1}' -f (Get-Date -Format 'yyyyMMdd-HHmmss'), $PID
+    Stop-OutdatedDashboard
     $running = @(Get-RunningServices)
     if ('API' -notin $running) {
         & $python -m app.cli migrate

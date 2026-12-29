@@ -29,7 +29,6 @@ excluded_middle_east_sources:
 
 # These former Corporate Intelligence entries remain available in stored run history.
 retired_corporate_sources:
-  - seed-athens-exchange
   - seed-balkan-green-energy-news
   - seed-breaking-defense
   - seed-business-daily
@@ -272,12 +271,14 @@ careernet_accounts:
     publication_day_month: true
     publication_timezone: Europe/Athens
     next_selector: 'ul.pagination a:has(span.glyphicon-forward)'
-    max_pages: 30
+    max_pages: 75
+    empty_selector: '.list-body .alert:-soup-contains("Δεν βρέθηκαν θέσεις εργασίας με τα κριτήρια που επιλέξατε!")'
     link_selector: 'header a[href^="/aggelia/"]'
     company_selector: '.info-list .meta-title'
     location_selector: '.info-list .meta-location'
   marine.careernet.gr: &marine_careernet_account
     <<: *careernet_account
+    max_pages: 30
     link_selector: 'header a[href^="/job/"]'
     company_selector: .info-list li.visible-xs strong
     location_selector: '.info-list li:not(.visible-xs) > strong'
@@ -3486,6 +3487,22 @@ sources:
       link_selector: .member-info-website a[href]
       address_selector: .member-address
       verify_greek_shipping_members: true
+  # The local operator can enable this exact route after a successful feed review.
+  - source_id: seed-athens-exchange
+    name: Athens Exchange issuer announcements
+    category: sector_recruitment_signals
+    sector: general
+    country: GR
+    base_url: https://athens.euronext.com/
+    career_url: https://athens.euronext.com/en/rss/issuer-announcements
+    collection_method: Public GET of issuer announcements RSS, including the publisher's date parameter
+    adapter: news_rss
+    schedule: sector_recruitment_signals
+    enabled: false
+    access_policy: pending
+    allowed_hosts: []
+    notes: https://athens.euronext.com/en/rss
+    options: {local_only: true}
   - source_id: energia-greece-signals
     name: Energia.gr Greek energy news
     category: sector_recruitment_signals
@@ -5648,16 +5665,16 @@ sources:
     sector: energy
     base_url: https://www.bosch.com/
     career_url: https://api.smartrecruiters.com/v1/companies/BoschGroup/postings
-    collection_method: public ATS
+    collection_method: Manual review pending a permitted Bosch vacancy feed
     adapter: smartrecruiters
     priority: 60
-    enabled: true
+    enabled: false
     language: en
     schedule: energy_environment
-    access_policy: approved_public
-    allowed_hosts: [api.smartrecruiters.com, jobs.smartrecruiters.com, www.bosch.com]
-    notes: https://developers.smartrecruiters.com/reference/posting-api
-    options: {employer: Bosch Group, page_size: 100, max_pages: 5}
+    access_policy: restricted
+    allowed_hosts: []
+    notes: The SmartRecruiters robots policy disallows the Bosch postings path. Use the official careers page manually until a separate feed is approved.
+    options: {employer: Bosch Group, official_career_url: "https://www.bosch.com/careers/"}
   - source_id: local-job-alerts
     name: Authorised job-alert imports
     category: indexed

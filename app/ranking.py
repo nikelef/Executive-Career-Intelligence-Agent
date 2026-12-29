@@ -3,7 +3,7 @@ import re
 from dataclasses import dataclass
 from datetime import date
 from functools import lru_cache
-from typing import Any
+from typing import Any, Literal
 
 from app.config import CONFIG, load_yaml
 from app.registry import normalize
@@ -326,10 +326,48 @@ def vessel_experience(profile_items: list[dict], text: str, direct: list[str]) -
     return []
 
 
+RoleScope = Literal["core", "related", "scientific"]
+
+
 @dataclass(frozen=True)
 class RoleMatch:
     reason: str
-    related: bool = False
+    scope: RoleScope = "core"
+
+
+def scientific_match(
+    title: str, description: str, profile: dict, rules: dict, *, work_only: bool
+) -> RoleMatch | None:
+    """Pair a discipline in the posting with evidence from one profile section."""
+    text = f"{title} {description}"
+    if re.search(rules["excluded_title"], title) or re.search(rules["excluded_field"], text):
+        return None
+
+    # A data/AI role needs a shared method, even at an engineering employer.
+    methods = rules["methods"]
+    domains = methods if re.search(rules["data_title"], title) else methods + rules["engineering"]
+    supported = [
+        domain
+        for domain in domains
+        if re.search(domain["posting"], text)
+        or ("title" in domain and re.search(domain["title"], title))
+    ]
+    sections = [("experience", "work history")]
+    if not work_only:
+        sections.append(("independent_projects", "independent projects"))
+    evidence: list[str] = []
+    for section, label in sections:
+        skills = [
+            normalize(str(skill))
+            for item in profile.get(section, [])
+            for skill in item.get("skills", [])
+        ]
+        for domain in supported:
+            pattern = domain.get("skill", domain["posting"])
+            if any(re.search(pattern, skill) for skill in skills):
+                evidence.append(f"{domain['name']} ({label})")
+                break
+    return RoleMatch(" · ".join(evidence), scope="scientific") if evidence else None
 
 
 def relevance_reason(
@@ -350,6 +388,8 @@ def relevance_reason(
     )
     if any(re.search(rf"\b(?:{pattern})\b", exclusion_title) for pattern in focus["excluded"]):
         return None
+    science = focus["scientific"]
+    scientific_title = re.search(science["title"], title)
     if consulting:
         scope = focus["consulting"]
         if not re.search(scope["role_level"], title) or re.search(scope["excluded"], title):
@@ -367,8 +407,12 @@ def relevance_reason(
             ):
                 continue
             if any(re.search(domain["professional_skill"], skill) for skill in work_skills):
+                if scientific_title:
+                    return scientific_match(title, description, profile, science, work_only=True)
                 return RoleMatch(domain["reason"])
         return None
+    if scientific_title:
+        return scientific_match(title, description, profile, science, work_only=False)
     has_domain = any(
         re.search(rf"\b(?:{pattern})\b", f"{title} {description}")
         for pattern in focus["leadership_context"]
@@ -413,7 +457,7 @@ def relevance_reason(
         if not re.fullmatch(role["title"], title):
             continue
         if all(re.search(rf"\b(?:{pattern})\b", description) for pattern in role.get("evidence", ())):
-            return RoleMatch(role["reason"], related=True)
+            return RoleMatch(role["reason"], scope="related")
     return None
 
 
@@ -581,7 +625,8 @@ def rank(
             "independent_projects": projects,
             "profile_relevant": fit is not None,
             "profile_relevance": fit.reason if fit else None,
-            "related_role": bool(fit and fit.related),
+            "related_role": bool(fit and fit.scope == "related"),
+            "scientific_role": bool(fit and fit.scope == "scientific"),
         },
         gaps,
         seniority,

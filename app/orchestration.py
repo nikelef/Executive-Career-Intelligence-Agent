@@ -131,6 +131,7 @@ def enqueue(
         query = query.where(Source.enabled.is_(True), Source.id.in_(source_ids))
     elif retry_run is not None:
         query = query.where(
+            Source.enabled.is_(True),
             Source.id.in_(
                 select(Execution.source_id).where(
                     Execution.run_id == retry_run,
@@ -234,17 +235,32 @@ async def collect_one(engine: Engine, client: PublicHTTP, run_id: int, source_id
         if source_id in excluded_source_ids():
             session.add(registry_skip(run_id, source, excluded=True))
             return True
-        if not source.enabled and (
-            run.scope.get("full_registry") or run.scope.get("mode") == "daily_registry_retry"
-        ):
+        if not source.enabled:
             session.add(registry_skip(run_id, source))
             return True
         execution = Execution(run_id=run_id, source_id=source.id, outcome="running")
         session.add(execution)
         session.flush()
         execution_id = execution.id
-        source.last_attempt = execution.started_at
         circuit_until = source.circuit_until
+        if circuit_until and circuit_until > utcnow():
+            execution.outcome = "not_attempted"
+            execution.error = "Circuit breaker cooling down"
+            execution.stats = {"retry_after_utc": circuit_until.isoformat()}
+            execution.finished_at = utcnow()
+            return True
+        if (
+            source.verification_status == "awaiting_advertisements"
+            and source.next_due
+            and source.next_due > utcnow()
+            and not run.scope.get("source_id")
+        ):
+            execution.outcome = "not_attempted"
+            execution.error = "Waiting for the next listing check"
+            execution.stats = {"retry_after_utc": source.next_due.isoformat()}
+            execution.finished_at = utcnow()
+            return True
+        source.last_attempt = execution.started_at
         try:
             spec = source_spec(session, source)
         except ValueError:
@@ -258,8 +274,6 @@ async def collect_one(engine: Engine, client: PublicHTTP, run_id: int, source_id
     data = None
     adapter = ADAPTERS.get(spec.adapter)
     try:
-        if circuit_until and circuit_until > utcnow():
-            raise CollectionError("temporarily_unavailable", "Circuit breaker cooling down")
         if spec.options.get("local_only") and client.settings.environment != "local":
             raise CollectionError("access_prohibited", "Publisher permits individual local use only")
         if spec.requires_subscription:
@@ -330,8 +344,10 @@ def record_result(engine, execution_id, spec, result, data, redirects) -> None:
             )
             execution.stats = {
                 "pages": data.pages,
+                **({"feed_entries": len(data.items)} if spec.adapter == "news_rss" else {}),
                 **({"advertiser_links": len(data.advertiser_links)} if data.advertiser_links else {}),
                 **({"listing_pages": data.listing_pages} if data.listing_pages else {}),
+                **({"reused_details": data.reused_details} if data.reused_details else {}),
                 "rejected": data.rejected,
                 "skipped": data.skipped,
                 **(
@@ -375,8 +391,9 @@ def record_result(engine, execution_id, spec, result, data, redirects) -> None:
                 source.next_due = max(now + RETRY_DELAY, source.circuit_until or now)
             if result.outcome == "partial_success" and data and data.pages:
                 source.verification_status = "partial"
-            if result.outcome in {
+            if result.outcome in TRANSIENT | {
                 "invalid_url",
+                "awaiting_advertisements",
                 "access_prohibited",
                 "configuration_missing",
                 "authentication_required",
@@ -439,12 +456,14 @@ async def run_collection(
             sources = list(run.selected)
             check_alerts = (
                 settings.linkedin_auto_import
-                and run.scope.get("mode") in {"manual_registry", "recruiter_search", "collect", "full", "linkedin"}
+                and run.scope.get("mode")
+                in {"manual_registry", "recruiter_search", "collect", "full", "linkedin"}
                 and not run.cancel_requested
                 and "linkedin" not in run.scope
             )
             advance_onboarding = bool(run.scope.get("full_registry")) or (
-                run.scope.get("mode") == "recruiter_onboarding"
+                run.scope.get("mode")
+                in {"recruiter_onboarding", "advertiser_review", "advertiser_onboarding"}
             )
             run.status = "running"
             run.started_at = run.started_at or utcnow()
@@ -537,7 +556,12 @@ async def reverify(
             query = (
                 select(Vacancy)
                 .outerjoin(Match)
+                .join(Source, Source.id == Vacancy.source_id)
+                .join(SourcePolicy, SourcePolicy.source_id == Source.id)
                 .where(
+                    Source.enabled.is_(True),
+                    SourcePolicy.access == "approved_public",
+                    or_(Source.circuit_until.is_(None), Source.circuit_until <= now),
                     Vacancy.status == "active",
                     Vacancy.eligibility == GREECE_BASED,
                     Vacancy.source_id != "local-job-alerts",
@@ -567,7 +591,11 @@ async def reverify(
         with Session(engine) as session, session.begin():
             for record in records:
                 current = session.get(Vacancy, record.vacancy_id)
-                if current is None or current.source_url != record.url:
+                if (
+                    current is None
+                    or current.source_url != record.url
+                    or current.source_id != record.evidence.get("source_id")
+                ):
                     continue
                 history = apply_verification(current, record)
                 if history:

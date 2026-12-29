@@ -12,11 +12,14 @@ from app.db import utcnow
 from app.models import (
     AIAnalysis,
     Application,
+    BriefCheckpoint,
     Candidate,
     CandidateDocument,
+    CompanyWatch,
     ExecutiveReport,
     Match,
     Qualification,
+    RoleFeedback,
     Vacancy,
 )
 from app.vacancies import json_digest
@@ -120,7 +123,15 @@ def store_document(session: Session, filename: str, content: bytes, kind: str) -
 
 def delete_candidate(session: Session) -> None:
     session.execute(delete(Candidate).where(Candidate.id == 1))
-    for model in (AIAnalysis, Match, Application, ExecutiveReport):
+    for model in (
+        AIAnalysis,
+        Match,
+        Application,
+        ExecutiveReport,
+        CompanyWatch,
+        BriefCheckpoint,
+        RoleFeedback,
+    ):
         session.execute(delete(model))
     session.execute(
         update(Vacancy).values(

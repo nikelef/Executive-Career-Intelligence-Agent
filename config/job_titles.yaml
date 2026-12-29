@@ -105,6 +105,48 @@ profile_focus:
     - 'internal audit|document control|indirect procurement|purchasing|baggage services|airfield services|hr operations|food (?:and )?beverage|restaurant|hotel|hospitality|housekeeping'
     - 'hr (?:and )?esg|pay transparency|total rewards?|compensation (?:and )?benefits|people operations|payroll'
     - '(?:sap|abap|erp|telco|payments)|(?:software|java|frontend|backend|full stack|web) developer'
+  # Apply to normalised titles before broad direct matches. A scientist title alone
+  # never qualifies. Methods and engineering fields must also have profile evidence.
+  scientific:
+    title: '\b(?:scientists?|researchers?|(?:research(?: and development)?|r d|r and d) engineers?|ερευνητησ|ερευνητρια|ερευνητεσ|ερευνητριεσ|επιστημονασ|επιστημων|επιστημονεσ|μηχανικοσ ερευνασ)\b'
+    excluded_title: '\b(?:clinical|medical|biomedical|biological|biotech|chemistry|pharma(?:ceutical)?|formulation|social|political|behavio[u]?ral|consumer|market research(?:ers?)?|user research(?:ers?)?|ux|financial|credit risk|fraud|actuarial|marketing|κλινικησ?|ιατρικησ?|φαρμακευτικησ?|δημοσκοπησεων)\b'
+    excluded_field: '\b(?:clinical (?:research|trials?|studies|development)|drug (?:development|discovery|delivery|products?)|pharmaceuticals?|pharmacology|formulation (?:development|scientist)|medicinal chemistry|molecular biology|bioinformatics|genomics|microbiology|credit (?:risk|scoring)|financial risk|algorithmic trading|κλινικων μελετων|φαρμακευτικων σκευασματων)\b'
+    data_title: '\b(?:data|ai|artificial intelligence|machine learning|ml|deep learning|δεδομενων|τεχνητησ νοημοσυνησ|μηχανικησ μαθησησ)\b'
+    methods:
+      - name: Computer vision
+        posting: '\b(?:computer vision|machine vision|object detection|image segmentation|υπολογιστικησ? ορασησ?)\b'
+      - name: Language modelling
+        posting: '\b(?:llms?|(?:large )?language models?|language modell?ing|γλωσσικα μοντελα)\b'
+      - name: Natural language processing
+        posting: '\b(?:nlp|natural language processing|επεξεργασια φυσικησ γλωσσασ)\b'
+      - name: AI agents
+        posting: '\b(?:ai agents?|agentic ai|agentic systems?)\b'
+      - name: Machine learning
+        posting: '\b(?:machine learning|ml|deep learning|neural networks?|μηχανικησ? μαθησησ?|βαθεια μαθηση)\b'
+      - name: Statistical modelling
+        posting: '\b(?:statistical model(?:s|l?ing)|predictive model(?:s|l?ing)|time series (?:analysis|forecasting))\b'
+      - name: Numerical optimisation
+        posting: '\b(?:mathematical optimi[sz]ation|numerical optimi[sz]ation|genetic algorithms?|genetic optimi[sz]ation|operations research)\b'
+    engineering:
+      - name: Computational mechanics and simulation
+        posting: '\b(?:computational scientists?|simulation|simulations|computational mechanics|applied mechanics|fluid (?:dynamics|mechanics)|cfd|finite elements?|fea|προσομοιωσησ?|προσομοιωσεων|υπολογιστικησ? μηχανικησ?|ρευστομηχανικησ?)\b'
+      - name: Environmental science
+        title: '\b(?:environmental|περιβαλλοντοσ|περιβαλλοντικησ?)\b'
+        posting: '\b(?:environmental (?:science|engineer(?:ing)?|modelling|monitoring|impact assessment|management)|decarboni[sz]ation|emissions (?:modelling|monitoring|analysis)|climate science|περιβαλλοντικων επιπτωσεων)\b'
+        skill: '\b(?:environmental|decarboni[sz]ation|emissions|climate science|περιβαλλοντοσ|περιβαλλοντικησ?)\b'
+      - name: Energy systems
+        posting: '\b(?:energy (?:systems?|efficiency|management|modelling|storage)|renewable energy|ενεργειακων συστηματων|ενεργειακησ? αποδοσησ?)\b'
+      - name: Marine engineering
+        posting: '\b(?:marine (?:engineering|automation|systems?)|shipbuilding|naval architecture|ναυπηγικησ?)\b'
+        skill: '\b(?:marine engineering|shipbuilding|naval architecture|superintendent engineer|ναυπηγικησ?)\b'
+      - name: Robotics
+        posting: '\b(?:robotics|robotic systems?|ρομποτικησ?)\b'
+      - name: Mechanical engineering
+        posting: '\b(?:engineering scientists?|mechanical (?:engineering|design|systems?)|μηχανολογιασ|μηχανολογικοσ σχεδιασμοσ)\b'
+        skill: '\b(?:mechanical engineering|mechanical design|applied mechanics|computational mechanics|μηχανολογιασ)\b'
+      - name: Engineering research
+        posting: '\b(?:research engineers?|μηχανικοσ ερευνασ|ερευνητ(?:ησ|ρια) μηχανικοσ)\b'
+        skill: '\b(?:research engineer|engineering research|μηχανικοσ ερευνασ)\b'
   direct:
     - 'naval architect|ground segment engineer|space systems engineer|mission systems engineer|project engineer space systems'
     - 'superintendent|drydock|newbuilding(?:s)?|plan approval|retrofit|shipbuilding|ship repair|fleet maintenance'

@@ -1,3 +1,13 @@
+.brief-entry {border-bottom: 1px solid var(--rule); padding: .9rem 0; overflow-wrap: anywhere}
+.brief-entry div {color: var(--teal); font-weight: 650; font-size: .81rem}
+.brief-entry strong {display: block; font-size: 1.08rem; margin-top: .2rem; color: var(--ink)}
+.brief-entry a {color: var(--ink); text-decoration: none}
+.brief-entry a:hover {color: var(--teal); text-decoration: underline}
+.brief-entry summary {cursor: pointer; margin-top: .35rem; color: var(--teal); font-weight: 600}
+.brief-entry details {font-size: .85rem}
+.brief-entry details a {text-decoration: underline}
+.brief-entry p {margin: .1rem 0 .25rem; color: var(--ink)}
+.brief-entry span, .brief-entry small {font-size: .84rem; color: var(--muted); display: block}
 :root {
     --ink: #122e40;
     --muted: #526879;

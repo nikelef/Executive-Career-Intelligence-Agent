@@ -7,6 +7,7 @@ import socket
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from email.utils import parsedate_to_datetime
+from typing import TYPE_CHECKING
 from urllib.parse import urldefrag, urljoin, urlsplit
 
 import httpx
@@ -17,6 +18,9 @@ from sqlalchemy.orm import Session
 from app.config import Settings, SourceSpec
 from app.db import utcnow
 from app.models import HttpCache, SourcePolicy
+
+if TYPE_CHECKING:
+    from collectors.base_collector import Posting
 
 USER_AGENT = "ECIA/0.1 (public recruitment monitoring)"
 ISG_SEARCH = "https://www.isg.com/jobs/search/index.jsf"
@@ -83,6 +87,7 @@ class PublicHTTP:
         self.robots: dict[str, Protego | None] = {}
         self.robot_locks: dict[str, asyncio.Lock] = {}
         self.source_limits: dict[str, asyncio.Semaphore] = {}
+        self.validated_details: dict[tuple[str, str], tuple[float, dict[str, Posting]]] = {}
         self.canonical_redirects: dict[str, dict[tuple[str, str], dict[str, str | int]]] = {}
         self.client = httpx.AsyncClient(
             timeout=settings.http_timeout,
@@ -98,6 +103,7 @@ class PublicHTTP:
         return self
 
     async def __aexit__(self, *_):
+        self.validated_details.clear()
         await self.client.aclose()
 
     @staticmethod
@@ -246,6 +252,11 @@ class PublicHTTP:
                 response = await self._request(url, spec, headers, crawl_delay)
             except (httpx.HTTPError, OSError, TimeoutError) as exc:
                 if attempt + 1 == self.settings.http_retries:
+                    if isinstance(exc, socket.gaierror):
+                        host, _, _ = self.destination(url, spec)
+                        raise CollectionError(
+                            "temporarily_unavailable", f"DNS lookup failed for {host}"
+                        ) from exc
                     raise CollectionError("temporarily_unavailable", type(exc).__name__) from exc
                 await asyncio.sleep(retry_delay(None, attempt))
                 continue

@@ -8,10 +8,18 @@ from urllib.parse import urlsplit
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
+from app.advertisers import DIRECTORIES, account_for, ready_advertiser, refresh_advertisers
 from app.career_discovery import DISCOVERY_ACTION, Target, check_homepage
 from app.config import CONFIG, SourceSpec, load_yaml
 from app.db import utcnow
-from app.models import OnboardingAttempt, ScheduledAction, SearchRun, Source, SourceOnboarding
+from app.models import (
+    OnboardingAttempt,
+    ScheduledAction,
+    SearchRun,
+    Source,
+    SourceOnboarding,
+    SourcePolicy,
+)
 from app.registry import excluded_source_ids, is_operational, is_recruiter, normalize, save_source, slug
 from app.source_websites import WebsiteLead, apply_website, website_host
 from collectors.http import TRANSIENT, CollectionError, PublicHTTP, canonical_host_pair
@@ -51,6 +59,7 @@ def record_advertisers(
     session: Session, run_id: int, listing: SourceSpec, links: set[tuple[str, str]]
 ) -> None:
     """Keep advertiser leads separate from the publisher's approval and daily execution."""
+    refresh_advertisers(session, run_id, listing, links)
     watch = load_yaml(CONFIG / "onboarding.yaml")["greek_advertisers"]
     provider = "Jobfind" if listing.source_id == "seed-jobfind" else "CareerNet"
     key = f"{provider.lower()}_candidate"
@@ -96,6 +105,11 @@ def onboarding_policy() -> dict:
     return load_yaml(CONFIG / "onboarding.yaml")
 
 
+@cache
+def careernet_accounts() -> dict:
+    return load_yaml(CONFIG / "sources.yaml")["careernet_accounts"]
+
+
 def review_details(entry: SourceOnboarding) -> dict:
     """Only show a decision for the exact route to which it applies."""
     review = onboarding_policy()["reviewed_links"].get(entry.source_id)
@@ -125,6 +139,15 @@ def board_spec(source: Source, board_url: str, evidence_url: str) -> SourceSpec:
     host = board.hostname or ""
     tenant = board.path.strip("/")
     reviewed = onboarding_policy()["approved_boards"].get(source.id, {})
+    advertiser = account_for(source)
+    if advertiser and board_url == advertiser.url:
+        if evidence_url != DIRECTORIES[advertiser.board]:
+            raise ValueError("Confirm the exact directory for this advertiser account")
+        lead = source.settings.get("options", {}).get(advertiser.key, {})
+        if not advertiser.matches(lead) or lead.get("observation", {}).get("state") == "conflict":
+            raise ValueError("Check the conflicting advertiser identity before approval")
+    else:
+        advertiser = None
     if reviewed.get("rss_title") and board_url == reviewed["board_url"]:
         return SourceSpec.model_validate(
             {
@@ -153,11 +176,11 @@ def board_spec(source: Source, board_url: str, evidence_url: str) -> SourceSpec:
         )
     if host in {"www.careernet.gr", "marine.careernet.gr"}:
         lead = source.settings.get("options", {}).get("careernet_candidate", {})
-        names = load_yaml(CONFIG / "onboarding.yaml")["greek_advertisers"].get(source.id, [])
+        names = onboarding_policy()["greek_advertisers"].get(source.id, [])
         path = "jobs" if host == "marine.careernet.gr" else "aggelies"
         if (
             board_url != lead.get("url")
-            or lead.get("employer") not in names
+            or (not advertiser and lead.get("employer") not in names)
             or board.netloc != host
             or board.path != f"/{path}"
             or not re.fullmatch(r"customer=[1-9][0-9]{0,9}", board.query)
@@ -177,20 +200,20 @@ def board_spec(source: Source, board_url: str, evidence_url: str) -> SourceSpec:
                 "notes": f"Reviewed CareerNet account for {lead['employer']} at {evidence_url}",
                 "options": {
                     **source.settings.get("options", {}),
-                    **load_yaml(CONFIG / "sources.yaml")["careernet_accounts"][host],
+                    **careernet_accounts()[host],
                     "employer": lead["employer"],
                     "official_career_url": board_url,
                 },
             }
         )
     if host == "www.jobfind.gr":
-        config = load_yaml(CONFIG / "onboarding.yaml")
+        config = onboarding_policy()
         lead = source.settings.get("options", {}).get("jobfind_candidate", {})
         if (
             not reviewed
             and lead.get("url") == board_url
             and lead.get("listing") == DIRECTORY
-            and lead.get("employer") in config["greek_advertisers"].get(source.id, [])
+            and (advertiser or lead.get("employer") in config["greek_advertisers"].get(source.id, []))
         ):
             reviewed = {
                 "board_url": board_url,
@@ -339,9 +362,19 @@ def classify(
             )
         if source.verification_status == "partial":
             return "daily_partial", "Review the partial collection outcome in Source Coverage"
+        if source.verification_status == "awaiting_advertisements":
+            return (
+                "awaiting_advertisements",
+                "Waiting for a published vacancy or an explicit empty notice",
+            )
         if is_operational(source):
             return "daily_operational", "A live vacancy or source collection has succeeded"
         if source.last_failure:
+            if source.circuit_until and source.circuit_until > utcnow():
+                return (
+                    "daily_failed",
+                    "Retry paused until the displayed time. Last failure remains on record.",
+                )
             return "daily_failed", "The latest collection failed. See Source Coverage for details."
         return "daily_configured", "Source is enabled and awaiting a completed collection"
     if shared:
@@ -505,7 +538,7 @@ def sync_registry(session: Session, selected: set[str] | None = None) -> list[So
             and not entry.disposition
         ):
             provider = "Jobfind" if options.get("jobfind_candidate") else "CareerNet"
-            entry.reason = f"Review the newly observed {provider} advertiser account before approval"
+            entry.reason = f"Review the {provider} advertiser account before approval"
         entry.reviewed_at = now
         entries.append(entry)
     session.flush()
@@ -594,6 +627,12 @@ def pending_checks(session: Session, run: SearchRun) -> tuple[int, list[Check]]:
             continue
         source = session.get(Source, entry.source_id)
         if not source:
+            continue
+        account = account_for(source)
+        if (
+            run.scope.get("mode") == "advertiser_onboarding"
+            or (account and (entry.feed_approval or {}).get("board_url") == account.url)
+        ) and not ready_advertiser(source, entry, session.get(SourcePolicy, entry.source_id)):
             continue
         if entry.feed_approval and entry.status in {"validation_ready", "validation_retry"}:
             approval = entry.feed_approval
@@ -747,5 +786,5 @@ async def advance_registry(engine: Engine, client: PublicHTTP, run_id: int) -> N
                     "feeds_validated": sum(row.outcome == "validated" for row in attempts),
                 },
             }
-            if not run.cancel_requested and not (run.scope.get("source_id") or run.scope.get("sector")):
+            if not run.cancel_requested and run.scope.get("full_registry"):
                 session.merge(ScheduledAction(name=DISCOVERY_ACTION, last_completed=utcnow()))

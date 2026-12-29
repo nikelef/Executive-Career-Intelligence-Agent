@@ -8,10 +8,11 @@ import httpx
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
+from agents.discovery import LOCK, discover
 from agents.local_evidence import extract_candidate, refresh
 from agents.local_fit import refresh_fit
 from app.alert_import import save_listings
-from app.config import CONFIG, RECENT_VACANCY_DAYS, Settings, load_yaml
+from app.config import CONFIG, RECENT_VACANCY_DAYS, REFRESH_SECONDS, Settings, load_yaml
 from app.db import utcnow
 from app.mail import parse_email
 from app.models import (
@@ -33,6 +34,7 @@ from app.orchestration import (
 from app.ranking import GREECE_BASED
 from app.reporting import generate, recent_active_vacancies
 from app.vacancies import profile_match_filter
+from app.worker_wakeup import queue_events
 from collectors.base_collector import Posting
 
 STATUSES = (
@@ -56,7 +58,7 @@ async def review_shortlist(
     if not settings.local_evidence_model:
         return {"reviewed": 0, "selected": 0, "abstained": 0, "cached": 0}
     owner = uuid4().hex
-    lock = "local_role_evidence"
+    lock = LOCK
     if not acquire(engine, lock, owner):
         return {"reviewed": 0, "selected": 0, "abstained": 0, "cached": 0}
     pulse = asyncio.create_task(heartbeat(engine, lock, owner, asyncio.current_task()))
@@ -85,7 +87,11 @@ async def review_shortlist(
                 for job in jobs[: settings.local_evidence_limit]
                 if (candidate := extract_candidate(job))
             ]
-        totals = await refresh(engine, settings, candidates)
+        try:
+            totals = await refresh(engine, settings, candidates)
+        except (httpx.HTTPError, ValueError):
+            LOG.warning("Local excerpt selection unavailable. Continuing with CV review.")
+            totals = {"evidence_unavailable": 1}
         if settings.profile_review_model:
             totals.update(await refresh_fit(engine, settings, jobs))
         return totals
@@ -177,7 +183,8 @@ async def alert_priority(engine: Engine, settings: Settings) -> None:
         )
 
 
-async def tick(engine: Engine, settings: Settings) -> None:
+async def tick(engine: Engine, settings: Settings) -> bool:
+    """Process one queued request and report whether the worker can take another."""
     with Session(engine) as session:
         if (
             session.scalar(
@@ -185,43 +192,52 @@ async def tick(engine: Engine, settings: Settings) -> None:
             )
             is None
         ):
-            return
+            return False
     owner = uuid4().hex
     if not acquire(engine, "scheduler", owner):
-        return
+        return False
     pulse = asyncio.create_task(heartbeat(engine, "scheduler", owner, asyncio.current_task()))
     try:
         run_id = await run_collection(engine, settings)
         if run_id is None:
-            return
+            return False
         with Session(engine) as session:
             run = session.get(SearchRun, run_id)
             if (
                 run is None
                 or run.status != "completed"
-                or run.scope.get("mode") in {"recruiter_onboarding", "linkedin"}
+                or run.scope.get("mode")
+                in {
+                    "recruiter_onboarding",
+                    "advertiser_review",
+                    "advertiser_onboarding",
+                    "linkedin",
+                    "publisher_repair",
+                }
             ):
-                return
+                return run is not None and run.status in {"completed", "cancelled"}
         await reverify(engine, settings)
         with Session(engine) as session, session.begin():
             session.merge(ScheduledAction(name="vacancy_reverification", last_completed=utcnow()))
         if settings.local_evidence_model:
+            if settings.local_discovery:
+                await discover(engine, settings, settings.local_review_days)
             try:
                 await review_shortlist(engine, settings)
             except (httpx.HTTPError, ValueError):
                 LOG.warning("Local job evidence review was unavailable. Vacancy collection completed.")
         if not settings.notification_enabled:
-            return
+            return True
         await alert_priority(engine, settings)
         zone = ZoneInfo(settings.timezone)
         local_now = datetime.now(zone)
         report_at = load_yaml(CONFIG / "schedules.yaml")["schedules"]["executive_report"]["time"]
         if local_now.strftime("%H:%M") < report_at:
-            return
+            return True
         with Session(engine) as session, session.begin():
             last_report = last_action(session, f"executive_report_{local_now.date()}")
             if last_report:
-                return
+                return True
             report = generate(
                 session,
                 settings.timezone,
@@ -240,6 +256,7 @@ async def tick(engine: Engine, settings: Settings) -> None:
             f"ECIA executive report · {report_day}",
             markdown,
         )
+        return True
     finally:
         pulse.cancel()
         await asyncio.gather(pulse, return_exceptions=True)
@@ -247,14 +264,20 @@ async def tick(engine: Engine, settings: Settings) -> None:
 
 
 async def scheduler(engine: Engine, settings: Settings, once: bool) -> None:
-    while True:
-        try:
-            await tick(engine, settings)
-        except Exception as exc:
-            if once:
-                raise
-            LOG.error("Scheduler cycle failed error_type=%s", type(exc).__name__)
-        if once:
-            return
-        # Wait for an explicit request. An idle cycle only checks the local queue.
-        await asyncio.sleep(15)
+    if once:
+        await tick(engine, settings)
+        return
+    with queue_events(engine) as wake:
+        while True:
+            # Clear before reading so a request arriving during a cycle stays signalled.
+            wake.clear()
+            try:
+                if await tick(engine, settings):
+                    # Several explicit requests can share one filesystem notification.
+                    continue
+            except Exception as exc:
+                LOG.error("Scheduler cycle failed error_type=%s", type(exc).__name__)
+            try:
+                await asyncio.wait_for(wake.wait(), timeout=REFRESH_SECONDS)
+            except TimeoutError:
+                pass

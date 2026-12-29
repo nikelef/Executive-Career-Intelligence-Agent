@@ -1,6 +1,7 @@
 import json
 import os
-from datetime import datetime, timedelta
+from datetime import datetime
+from hashlib import sha256
 from html import escape
 from pathlib import Path
 from urllib.parse import urlencode
@@ -14,6 +15,7 @@ import yaml
 from app.config import (
     CONFIG,
     RECENT_VACANCY_DAYS,
+    REFRESH_SECONDS,
     UNDATED_WINDOW_DAYS,
     VACANCY_SCOPE_HEADER,
     Settings,
@@ -24,6 +26,10 @@ from app.operations import STATUSES
 from app.ranking import GREECE_BASED
 from app.reporting import export_table
 from app.source_websites import website_host
+from dashboard.briefing import brief_view, publication_html, watch_button, watch_view
+from dashboard.insights import feedback_controls, insights_view
+from dashboard.publishers import approved_accounts_view, discovery_view, performance_view
+from dashboard.radar import radar_view
 
 SETTINGS = Settings()
 API_URL = os.environ.get("ECIA_DASHBOARD_API_URL", "http://127.0.0.1:8000").rstrip("/")
@@ -37,6 +43,7 @@ PAGES = {
 SECTORS = {"Maritime": "maritime", "Aerospace & defence": "aerospace", "Energy & environment": "energy"}
 PENDING_RECRUITERS = "Pending recruiters"
 PENDING_PUBLISHERS = "Publishers awaiting a route"
+PENDING_ADVERTISERS = "Advertiser accounts"
 PUBLISHER_GAPS = {
     "review_website": "websites to review",
     "manual_alert": "manual or alert-only sources",
@@ -49,7 +56,12 @@ PUBLISHER_GAPS = {
     "excluded": "excluded",
 }
 SOURCE_MARKETS = {"All markets": "all", "Greece": "greece", "International / untagged": "international"}
-ROLE_SCOPES = {"all": "All matches", "core": "Core roles", "related": "Related roles"}
+ROLE_SCOPES = {
+    "all": "All matches",
+    "core": "Core roles",
+    "related": "Related roles",
+    "scientific": "Scientific & research",
+}
 
 st.set_page_config(page_title="ECIA · Career intelligence", page_icon=":material/work:", layout="wide")
 st.html(f"<style>{Path(__file__).with_name('style.css').read_text(encoding='utf-8')}</style>")
@@ -216,8 +228,10 @@ def navigate(page: str, **state):
 def executive_overview():
     today = datetime.now(ZoneInfo(SETTINGS.timezone))
     st.html(f'<div class="ecia-kicker">Greece &nbsp; / &nbsp; {today:%A, %d %B %Y}</div>')
-    title, report, search = st.columns([3.5, 1.1, 1.2], vertical_alignment="center")
+    title, brief, report, search = st.columns([2.6, 1.2, 1.1, 1.2], vertical_alignment="center")
     title.title("Overview")
+    if brief.button("Daily brief", icon=":material/today:", width="stretch"):
+        navigate("Opportunities", opportunity_view="Daily brief")
     if search.button("Search now", icon=":material/search:", type="primary", width="stretch"):
         run = request("POST", "/search")
         st.success(f"Search {run['run_id']} requested. Results appear as each source finishes.")
@@ -399,7 +413,7 @@ def linkedin_summary(runs):
         )
 
 
-@st.fragment(run_every=timedelta(seconds=30))
+@st.fragment(run_every=REFRESH_SECONDS)
 def search_summary():
     runs = get("/runs")
     last_search = next(
@@ -430,18 +444,35 @@ def search_summary():
     linkedin_summary(runs)
     match_preview(data)
     with st.container(horizontal=True):
+        if st.button("Hiring radar", icon=":material/radar:", type="tertiary"):
+            navigate("Opportunities", opportunity_view="Hiring radar")
+        if SETTINGS.environment == "local" and st.button(
+            "AI discovery", icon=":material/explore:", type="tertiary"
+        ):
+            navigate("Opportunities", opportunity_view="AI discovery")
         if related := data.get("recent_related"):
             if st.button(
-                f"Related roles · Past 3 days ({related})", icon=":material/work_outline:", type="tertiary"
+                f"Related roles · Past 3 days ({related})",
+                icon=":material/work_outline:",
+                type="tertiary",
             ):
                 open_opportunities("related")
+        if scientific := data.get("recent_scientific"):
+            if st.button(
+                f"Scientific & research · Past 3 days ({scientific})",
+                icon=":material/science:",
+                type="tertiary",
+            ):
+                open_opportunities("scientific")
         if count := data.get("undated_matches"):
             if st.button(
                 f"Review undated matches ({count})", icon=":material/event_busy:", type="tertiary"
             ):
                 navigate("Opportunities", opportunity_view="Undated")
-    heading, recruiters = st.columns([3, 1], vertical_alignment="center")
+    heading, performance, recruiters = st.columns([3, 1.4, 1], vertical_alignment="center")
     heading.subheader("Publisher coverage and reliability")
+    if performance.button("Source performance", icon=":material/leaderboard:", width="stretch"):
+        navigate("Settings", settings_view="Advanced", advanced_tool="Source performance")
     if recruiters.button("Recruiters", icon=":material/groups:", width="stretch"):
         navigate("Recruiters")
     coverage_bars(data)
@@ -689,9 +720,12 @@ def close_linkedin_button(vacancy_id):
 def local_date(value):
     if not value:
         return None
-    return datetime.fromisoformat(value).replace(tzinfo=ZoneInfo("UTC")).astimezone(
-        ZoneInfo(SETTINGS.timezone)
-    ).date()
+    return (
+        datetime.fromisoformat(value)
+        .replace(tzinfo=ZoneInfo("UTC"))
+        .astimezone(ZoneInfo(SETTINGS.timezone))
+        .date()
+    )
 
 
 def vacancy_explorer(sector=None, *, undated=False):
@@ -734,7 +768,11 @@ def vacancy_explorer(sector=None, *, undated=False):
         list(ROLE_SCOPES),
         format_func=ROLE_SCOPES.__getitem__,
         key="role_focus" if not sector_page and not undated else f"role-focus-{sector}-{undated}",
-        help="Related roles extend the search to other titles with relevant technical or leadership responsibilities. They use the same scoring rules.",
+        help=(
+            "Related roles have relevant technical or leadership duties. Scientific & research "
+            "matches a field or method to work history or independent projects. "
+            "All groups use the same scoring and qualification checks."
+        ),
     )
     if focus != "all":
         params["role_scope"] = focus
@@ -874,8 +912,21 @@ def vacancy_explorer(sector=None, *, undated=False):
         )
         if selected:
             record = get(f"/vacancies/{selected}")
+            if SETTINGS.environment == "local":
+                feedback_controls(request, selected, record.get("preference"), "vacancy")
+            if record.get("employer_id"):
+                watch_button(request, record["employer_id"], record["watched"], f"job-{selected}")
+            if len(record.get("publications", [])) > 1:
+                with st.expander("Compare publication history"):
+                    st.caption(
+                        "Related listings retain their own evidence. An email lead cannot verify a vacancy."
+                    )
+                    st.html(publication_html(record["publications"], SETTINGS.timezone))
             if record["profile_match_reason"]:
-                label = "Related role" if record.get("role_scope") == "related" else "Core role"
+                label = {
+                    "related": "Related role",
+                    "scientific": ROLE_SCOPES["scientific"],
+                }.get(record.get("role_scope"), "Core role")
                 st.caption(f"{label} · {record['profile_match_reason']}")
             explain_score(record)
             st.link_button("Open job description", record["job_description_url"])
@@ -1040,7 +1091,7 @@ def recruiter_state(row):
     return "Manual"
 
 
-@st.fragment(run_every=timedelta(seconds=30))
+@st.fragment(run_every=REFRESH_SECONDS)
 def recruiter_progress(run_id):
     run = next((row for row in get("/runs") if row["id"] == run_id), None)
     if not run or run["status"] not in ("queued", "running"):
@@ -1141,6 +1192,179 @@ def recruiter_directory(rows, names):
         source_details(rows[selection.selection.rows[0]], names)
 
 
+def advertiser_queue(rows, names):
+    if rows and "advertiser" not in rows[0]:
+        st.info("Restart the local API to load the advertiser review queue.")
+        return
+    ready = sum(bool(row.get("advertiser_ready")) for row in rows)
+    if ready and st.button(f"Validate {ready} individually approved accounts"):
+        run = request("POST", "/onboarding/advertisers/validate")
+        if run["run_id"]:
+            st.success(f"Search #{run['run_id']} will check {run['selected']} approved accounts.")
+        else:
+            st.info("No more approved accounts are due for a check.")
+    approved_accounts_view(rows, names, SETTINGS.timezone)
+    if st.button(
+        "Refresh from job boards",
+        help="Search enabled Jobfind, CareerNet and Marine CareerNet boards. Account checks stay separate.",
+    ):
+        result = request("POST", "/onboarding/advertisers/check")
+        if result["run_id"] is None:
+            st.info("No directory boards are enabled.")
+        else:
+            st.success(f"Search #{result['run_id']} covers {result['selected']} job boards.")
+    pending = [row for row in rows if row.get("advertiser")]
+    if not pending:
+        st.info("No advertiser accounts awaiting approval.")
+        return
+    labels = {
+        "observed": "Seen on latest check",
+        "not_seen": "Earlier evidence only",
+        "conflict": "Check identity",
+    }
+
+    def evidence(lead):
+        return labels.get(lead["observation"].get("state"), "Saved evidence")
+
+    a, b, c = st.columns(3)
+    a.metric("Awaiting approval", len(pending))
+    b.metric("Maritime", sum(row["advertiser"]["sector"] == "maritime" for row in pending))
+    c.metric("Possible overlaps", sum(bool(row["advertiser"]["possible_overlap"]) for row in pending))
+    st.caption(
+        "These accounts were found in public directories. An absent account may reappear. "
+        "Only an individually approved account can be tested on the next full search."
+    )
+    a, b, c = st.columns(3)
+    term = a.text_input("Find an advertiser", key="advertiser-name").casefold().strip()
+    sectors = sorted({row["advertiser"]["sector"] for row in pending})
+    sector = b.selectbox(
+        "Sector", ["all", *sectors], format_func=str.capitalize, key="advertiser-sector"
+    )
+    boards = sorted({row["advertiser"]["board"] for row in pending})
+    board = c.selectbox(
+        "Directory", ["all", *boards], format_func=lambda k: "All" if k == "all" else names.get(k, k)
+    )
+    sort = st.selectbox(
+        "Review order", ["Most profile matches", "Maritime first", "Most vacancies", "Recently seen"]
+    )
+    overlap = st.checkbox("Only show possible overlaps")
+    choices = []
+    for row in pending:
+        lead = row["advertiser"]
+        if (
+            (sector == "all" or sector == lead["sector"])
+            and (board == "all" or board == lead["board"])
+            and (not overlap or lead["possible_overlap"])
+            and term in f"{row['name']} {lead['employer']}".casefold()
+        ):
+            choices.append(row)
+    if not choices:
+        st.info("No advertisers match these filters.")
+        return
+    choices.sort(
+        key=lambda r: (
+            r["advertiser"]["sector"] != "maritime" if sort == "Maritime first" else False,
+            r["advertiser"]["observation"].get("state") != "observed"
+            if sort == "Recently seen"
+            else False,
+            -r["advertiser"].get("vacancies", 0) if sort == "Most vacancies" else 0,
+            -r["advertiser"].get("matches", 0),
+            -r["advertiser"].get("vacancies", 0),
+            r["advertiser"]["observation"].get("state") != "observed",
+            r["advertiser"]["employer"].casefold(),
+        )
+    )
+    records = []
+    for row in choices:
+        lead = row["advertiser"]
+        records.append(
+            {
+                "Advertiser": lead["employer"],
+                "Matches": lead.get("matches", 0),
+                "Vacancies": lead.get("vacancies", 0),
+                "Sector": lead["sector"].capitalize(),
+                "Directory": names.get(lead["board"], lead["board"]),
+                "Evidence": evidence(lead),
+                "Compare with": names.get(lead["possible_overlap"]),
+            }
+        )
+    st.caption(
+        f"{len(records)} accounts · Select rows to compare. Counts use past Greek vacancies "
+        "under the same employer name across public publishers. Each account needs its own confirmation."
+    )
+    # Reset a row selection when the queue changes, including after an approval.
+    queue_key = sha256(",".join(r["id"] for r in choices).encode()).hexdigest()[:16]
+    selection = st.dataframe(
+        records,
+        hide_index=True,
+        width="stretch",
+        on_select="rerun",
+        selection_mode="multi-row",
+        key=f"advertisers-{queue_key}",
+    )
+    selected = [choices[i] for i in selection.selection.rows if 0 <= i < len(choices)]
+    if not selected:
+        return
+    st.write(
+        "ECIA will check the employer filter and listing total on each public search. "
+        "For Jobfind it will also check the advertiser on each job page."
+    )
+    with st.form(f"approve-advertisers-{queue_key}"):
+        confirmed = []
+        for row in selected:
+            lead = row["advertiser"]
+            if advertiser_details(row, names, evidence) and st.checkbox(
+                "I verified this advertiser, its URL and the public access terms.",
+                key=f"confirm-{row['id']}-{lead['url']}",
+            ):
+                confirmed.append(
+                    {
+                        "source_id": row["id"],
+                        "url": lead["url"],
+                        "evidence_url": lead["listing"],
+                        "confirmed": True,
+                    }
+                )
+        if st.form_submit_button(
+            "Approve this account for validation"
+            if len(selected) == 1
+            else "Approve individually checked accounts"
+        ):
+            if not confirmed:
+                st.error("Confirm the review before approving this account.")
+            else:
+                if len(selected) == 1:
+                    item = confirmed[0]
+                    request("PUT", f"/onboarding/{item.pop('source_id')}/feed", json=item)
+                else:
+                    request("POST", "/onboarding/advertisers/approve", json=confirmed)
+                st.session_state["approved_advertiser"] = len(confirmed)
+                st.rerun()
+
+
+def advertiser_details(row, names, evidence):
+    lead = row["advertiser"]
+    st.html(f"<h3>{escape(lead['employer'])}</h3>")
+    observation = lead["observation"]
+    seen = observation.get("last_seen_utc")
+    last_seen = (
+        pd.to_datetime(seen, utc=True).tz_convert(SETTINGS.timezone).strftime("%d %b %Y")
+        if seen
+        else lead["observed_on_utc"]
+    )
+    st.caption(f"{evidence(lead)} · Last observed {last_seen}")
+    if other := lead["possible_overlap"]:
+        st.warning(f"Check existing coverage under {names.get(other, other)} before approving.")
+    left, right = st.columns(2)
+    left.link_button("Open directory", lead["listing"], key=f"directory-{row['id']}")
+    right.link_button("Open advertiser account", lead["url"], key=f"account-{row['id']}")
+    st.code(lead["search_url"], language=None)
+    if observation.get("state") == "conflict":
+        st.warning("The directory name or account changed. Resolve the identity before approval.")
+        return False
+    return True
+
+
 def source_onboarding(directory=False):
     rows = get("/onboarding")
     names = {row["id"]: row["name"] for row in rows}
@@ -1154,10 +1378,17 @@ def source_onboarding(directory=False):
     pending = [row for row in publishers if not row["enabled"]]
     view = st.radio(
         "View",
-        (PENDING_RECRUITERS, PENDING_PUBLISHERS, "Matching jobs", "Full registry"),
+        (PENDING_RECRUITERS, PENDING_PUBLISHERS, PENDING_ADVERTISERS, "Matching jobs", "Full registry"),
         horizontal=True,
         key="onboarding_view",
     )
+    if view == PENDING_ADVERTISERS:
+        if approved := st.session_state.pop("approved_advertiser", None):
+            st.success(
+                f"Accounts approved · {approved}. Validate now or let the next full search check them."
+            )
+        advertiser_queue(rows, names)
+        return
     if view == "Matching jobs":
         st.caption("Active Greece-based profile matches posted in the past 72 hours.")
         if jobs := list(onboarding_jobs(names)):
@@ -1185,7 +1416,7 @@ def source_onboarding(directory=False):
             run = request("POST", "/search")
             st.success(f"Search {run['run_id']} requested.")
     left, middle, right = st.columns(3)
-    term = left.text_input("Find a registry entry").casefold()
+    term = left.text_input("Find a registry entry", key="registry-name").casefold()
     state = middle.selectbox(
         "Onboarding state",
         ["all", *sorted({row["status"] for row in rows})],
@@ -1525,7 +1756,7 @@ def yahoo_import():
     return [("files", (f"alert-{n}.eml", raw)) for n, raw in enumerate(messages)]
 
 
-@st.fragment(run_every=timedelta(seconds=5))
+@st.fragment(run_every=REFRESH_SECONDS)
 def yahoo_progress(run_id):
     row = next((row for row in get("/runs") if row["id"] == run_id), None)
     if not row or row["status"] not in {"queued", "running"}:
@@ -1560,7 +1791,9 @@ def linkedin_alerts():
     open_jobs.link_button(
         "View jobs on LinkedIn", url, icon=":material/open_in_new:", type="primary", width="stretch"
     )
-    st.caption("View jobs on LinkedIn opens the search in your browser. Matching email alerts appear below.")
+    st.caption(
+        "View jobs on LinkedIn opens the search in your browser. Matching email alerts appear below."
+    )
     with st.expander("Search terms and daily alert setup"):
         st.code(query, language=None, wrap_lines=True)
         st.write(
@@ -1643,7 +1876,9 @@ def linkedin_alerts():
     selected = st.selectbox(
         "Review lead",
         list(choices),
-        format_func=lambda i: f"{choices[i]['company']} · {choices[i]['position']} · {choices[i]['location']}",
+        format_func=lambda i: (
+            f"{choices[i]['company']} · {choices[i]['position']} · {choices[i]['location']}"
+        ),
     )
     row = choices[selected]
     st.text(row["reason"])
@@ -1699,13 +1934,31 @@ def configuration():
 def opportunities():
     section = st.radio(
         "Opportunities view",
-        ["All roles", "Undated", "LinkedIn", *SECTORS, "AI platforms"],
+        [
+            "All roles",
+            "Daily brief",
+            "Watchlist",
+            "Hiring radar",
+            *(["AI discovery"] if SETTINGS.environment == "local" else []),
+            "Undated",
+            "LinkedIn",
+            *SECTORS,
+            "AI platforms",
+        ],
         key="opportunity_view",
         horizontal=True,
         label_visibility="collapsed",
     )
     if section == "All roles":
         vacancy_explorer()
+    elif section == "Daily brief":
+        brief_view(get, request)
+    elif section == "Hiring radar":
+        radar_view(get, request)
+    elif section == "AI discovery":
+        insights_view(get, request, navigate, SETTINGS.timezone)
+    elif section == "Watchlist":
+        watch_view(get, request)
     elif section == "Undated":
         vacancy_explorer(undated=True)
     elif section == "LinkedIn":
@@ -1731,6 +1984,8 @@ def settings_page():
     elif view == "Advanced":
         tools = {
             "Source coverage": source_coverage,
+            "Source performance": lambda: performance_view(get, request),
+            "Publisher discovery": lambda: discovery_view(get, request),
             "Source onboarding": source_onboarding,
             "Employer registry": employer_registry,
             "Collection history": collection_history,

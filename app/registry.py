@@ -66,6 +66,8 @@ def excluded_source_ids() -> frozenset[str]:
 
 
 def registry_specs() -> tuple[list[SourceSpec], dict[str, set[str]]]:
+    from app.advertisers import add_advertisers
+
     groups = load_yaml(CONFIG / "seeds.yaml")
     aliases = load_yaml(CONFIG / "employers.yaml")["aliases"]
     categories: dict[str, set[str]] = {}
@@ -139,6 +141,7 @@ def registry_specs() -> tuple[list[SourceSpec], dict[str, set[str]]]:
         raise ValueError(f"Unknown excluded source IDs: {', '.join(sorted(unknown))}")
     if retired := set(source_config.get("retired_corporate_sources", [])) & specs.keys():
         raise ValueError(f"Retired source IDs cannot be registered: {', '.join(sorted(retired))}")
+    add_advertisers(specs)
     return list(specs.values()), categories
 
 
@@ -193,6 +196,15 @@ def employer_for(session: Session, name: str, sector: str | None = None) -> Empl
     return employer
 
 
+def retire_unrelated_website(source: Source, spec: SourceSpec) -> None:
+    if source.id == "seed-titan" and source.settings.get("career_url") == spec.career_url:
+        options = dict(source.settings.get("options", {}))
+        if (options.get("website_research") or {}).get("website_url") == "https://one-titan.com/":
+            # The offshore-energy directory entry is unrelated to the Greek building materials board.
+            options["superseded_website_research"] = options.pop("website_research")
+            source.settings = {**source.settings, "options": options}
+
+
 def refresh_listing_selectors(source: Source, spec: SourceSpec) -> None:
     """Upgrade only known old selectors on the original route, preserving local policy."""
     previous = {
@@ -228,6 +240,7 @@ def import_registry(session: Session) -> int:
     for spec in specs:
         existing = session.get(Source, spec.source_id)
         if existing:
+            retire_unrelated_website(existing, spec)
             refresh_listing_selectors(existing, spec)
         ignore_discoveries = spec.options.get("ignore_discoveries") is True
         promote_seed = False
@@ -281,6 +294,17 @@ def import_registry(session: Session) -> int:
         )
         if spec.country and not source.settings.get("country"):
             source.settings = {**source.settings, "country": spec.country}
+        # A previous installation may already have the employer as a discovery seed.
+        # Preserve its research, operator decisions and any independently observed route.
+        if existing and not source.enabled and source.settings.get("access_policy") == "pending":
+            options = source.settings.get("options", {})
+            if not any(options.get(k) for k in ("jobfind_candidate", "careernet_candidate")):
+                for key in ("jobfind_candidate", "careernet_candidate"):
+                    if key in spec.options and not source.settings.get("career_url"):
+                        source.settings = {
+                            **source.settings,
+                            "options": {**options, key: spec.options[key]},
+                        }
         if ignore_discoveries:
             session.execute(
                 update(Discovery)

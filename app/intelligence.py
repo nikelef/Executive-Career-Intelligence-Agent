@@ -17,6 +17,37 @@ from collectors.http import INTERTANKO_SEARCH
 from collectors.wima import PROFILES, WIMA_DIRECTORY, greek_office
 
 EVENTS = {
+    "executive_change": (
+        r"\b(?:appoints?|names?|appointment of|resignation of|departure of|steps? down as|new)\b"
+        r".{0,70}\b(?:ceo|coo|cfo|cto|chief (?:executive|operating|financial|technology) officer|"
+        r"managing director|general manager|chairman|chairwoman)\b|"
+        r"\b(?:ceo|coo|cfo|cto|chief executive|managing director)\b.{0,50}"
+        r"\b(?:resigns?|steps? down|retires?|leaves|depart(?:s|ure))\b|"
+        r"\b(?:διορισμοσ|παραιτηση|αποχωρηση|νεοσ|νεα|αναλαμβανει)\b.{0,60}"
+        r"\b(?:διευθυνων συμβουλοσ|διευθυνοντοσ συμβουλου|διευθυνουσα συμβουλοσ|"
+        r"γενικοσ διευθυντησ|γενικου διευθυντη|ceo|coo|cfo|cto)\b"
+    ),
+    "reorganisation": (
+        r"\b(?:management restructur(?:ing|e)|organisational restructuring|organizational restructuring|"
+        r"reorganizes? (?:its )?(?:leadership|management|business units)|"
+        r"αλλαγ(?:η|εσ) στη διοικηση|αναδιοργανωση (?:τησ )?(?:διοικησησ|του ομιλου|ομιλου))\b"
+    ),
+    "contract_update": r"\b(?:contract (?:amendment|addendum|extension)|τροποποιηση συμβασησ)\b",
+    "partnership_intent": r"\b(?:signs?|signed) (?:a |an )?(?:mou|memorandum of understanding)\b",
+    "project_award": (
+        r"\b(?:wins?|secures?|awarded)\b.{0,70}\b(?:contract|tender|grant|concession)\b|"
+        r"\bsigns? (?:a |an |the )?(?:new )?(?:contract|grant agreement|concession)\b|"
+        r"\b(?:eu funding awarded|awarded eu funding|grant agreement signed|"
+        r"κατακυρωσησ? (?:του )?(?:διαγωνισμου|εργου|συμβασησ)|ανελαβε (?:το )?εργο|"
+        r"ενταξη (?:του )?εργου στο εσπα|χρηματοδοτηση απο το ταμειο ανακαμψησ)\b"
+    ),
+    "expansion": (
+        r"\b(?:launches?|opens?|establishes?|inaugurates?) (?:a |its )?(?:first |new )?"
+        r"(?:branch|office|hub|division|business unit|distribution cent(?:re|er)|production line)\b|"
+        r"\b(?:capacity expansion|expands? (?:its )?(?:production|capacity|fleet)|"
+        r"νε[αο] (?:γραφειο|υποκαταστημα|γραμμη παραγωγησ|κεντρο διανομησ)|"
+        r"επεκταση (?:τησ |των |του )?(?:παραγωγησ|εγκαταστασεων|στολου))\b"
+    ),
     "fleet_expansion": r"fleet expansion|newbuild(?:ing)? order|ordered .*vessels|παραγγελια .*πλοι",
     "industrial_facility": r"new (?:factory|facility|manufacturing plant)|opens? .*facility|νε[αο] (?:εργοστασιο|μοναδα|εγκατασταση)",
     "engineering_contract": r"contract award|awarded .*contract|contract to build|signs? (?:stage \d+ )?contracts? with|αναθεση (?:του )?εργου|υπογραφη (?:τησ )?συμβασησ",
@@ -138,9 +169,15 @@ def ingest_item(session: Session, source: SourceSpec, item: dict, *, complete: b
             existing.status = "reviewed"
             existing.evidence = item
         return 0
-    evidence = f"{item['title']} {item.get('description', '')}"
+    if source.adapter != "news_rss" or not website_host(item.get("url") or ""):
+        return 0
+    evidence = f"{item['title']} {item.get('description', '')}"[:4000]
     text = normalize(evidence)
-    if re.search(r"\b(?:own shares|ιδιων μετοχων)\b", normalize(item["title"])):
+    if re.search(
+        r"\b(?:own shares|ιδιων μετοχων|rumou?rs?|unconfirmed|denies|not awarded|"
+        r"no plans to|διαψευδει|διαψευση|φημεσ)\b",
+        normalize(item["title"]),
+    ):
         return 0
     event = next((name for name, expression in EVENTS.items() if re.search(expression, text)), None)
     if not event:
@@ -167,7 +204,7 @@ def ingest_item(session: Session, source: SourceSpec, item: dict, *, complete: b
             published_at=published,
             facts={
                 "headline": item["title"],
-                "source_evidence": evidence[:4000],
+                "source_evidence": evidence,
                 "company": item.get("company"),
                 "event_date": None,
                 "publication_date": published.isoformat() if published else None,

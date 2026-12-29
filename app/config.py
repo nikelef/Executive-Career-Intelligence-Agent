@@ -10,6 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 CONFIG = ROOT / "config"
 VACANCY_SCOPE_HEADER = "X-ECIA-Vacancy-Scope"
 RECENT_VACANCY_DAYS = 3
+REFRESH_SECONDS = 5 * 60
 UNDATED_WINDOW_DAYS = 3
 
 
@@ -36,6 +37,8 @@ class Settings(BaseSettings):
     local_profile_review: bool = False
     local_review_days: int = Field(RECENT_VACANCY_DAYS, ge=3, le=30)
     local_evidence_limit: int = Field(30, ge=1, le=60)
+    local_discovery: bool = False
+    local_discovery_limit: int = Field(8, ge=1, le=30)
     notification_enabled: bool = False
     smtp_host: str = ""
     smtp_port: int = 465

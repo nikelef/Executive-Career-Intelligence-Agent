@@ -32,6 +32,7 @@ from app.vacancies import (
     reconcile_position_panels,
     rescore,
 )
+from app.worker_wakeup import notify_worker
 
 
 def migrate(engine: Engine) -> None:
@@ -61,6 +62,7 @@ def initialize(engine: Engine) -> tuple[int, bool]:
                     & or_(
                         Match.criteria["profile_relevant"].as_boolean().is_(None),
                         Match.criteria["related_role"].as_boolean().is_(None),
+                        Match.criteria["scientific_role"].as_boolean().is_(None),
                         Match.criteria["weights"]["compensation"].as_float().is_not(None),
                         *(
                             Match.criteria["weights"][name].as_float().is_distinct_from(value)
@@ -107,6 +109,8 @@ def parser() -> argparse.ArgumentParser:
     commands.add_parser("onboarding-status")
     review = commands.add_parser("review-shortlist")
     review.add_argument("--days", type=int, choices=(3, 7, 30))
+    discovery = commands.add_parser("review-discovery")
+    discovery.add_argument("--days", type=int, choices=(3, 7, 30))
     commands.add_parser("reconcile-careernet")
     commands.add_parser("reconcile-position-panels")
     for name in ("collect", "validate"):
@@ -169,6 +173,7 @@ def collection_command(args, settings: Settings, engine: Engine) -> None:
             ).id
     print(f"Run {run_id} queued")
     if args.queue or asyncio.run(run_collection(engine, settings, run_id)) is None:
+        notify_worker(engine)
         return
     with Session(engine) as session:
         for record in session.scalars(select(Execution).where(Execution.run_id == run_id)):
@@ -223,6 +228,15 @@ def main() -> None:
             release(engine, "collection", owner)
     elif args.command == "scheduler":
         asyncio.run(scheduler(engine, settings, args.once))
+    elif args.command == "review-discovery":
+        from agents.discovery import discover
+
+        print(
+            json.dumps(
+                asyncio.run(discover(engine, settings, args.days or settings.local_review_days)),
+                indent=2,
+            )
+        )
     elif args.command == "review-shortlist":
         print(json.dumps(asyncio.run(review_shortlist(engine, settings, days=args.days)), indent=2))
     elif args.command == "verify":

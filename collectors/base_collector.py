@@ -69,6 +69,7 @@ class Collected:
     listing_pages: dict[str, int] = field(default_factory=dict)
     advertiser_links: set[tuple[str, str]] = field(default_factory=set)
     retryable: bool = False
+    reused_details: int = 0
 
 
 class Collector(Protocol):

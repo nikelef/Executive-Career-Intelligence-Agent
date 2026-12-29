@@ -737,6 +737,50 @@ async def test_multiple_public_categories_keep_partial_failures_and_unique_vacan
     ]
 
 
+@pytest.mark.parametrize(
+    "first_result,changed,expected", [(200, False, 1), (403, False, 2), (200, True, 2)]
+)
+async def test_only_successful_identical_details_are_reused_within_a_search(
+    policy, no_dns, first_result, changed, expected
+):
+    source = policy.model_copy(
+        update={
+            "adapter": "html",
+            "career_url": "https://jobs.example.com/one",
+            "options": {
+                "employer": "Fixture",
+                "entry_selector": "article",
+                "link_selector": "a",
+                "detail_description_selector": "main",
+                "additional_listing_urls": ["https://jobs.example.com/two"],
+            },
+        }
+    )
+    requests = []
+
+    def handler(request):
+        if request.url.path == "/robots.txt":
+            return httpx.Response(404)
+        if request.url.path == "/ad":
+            requests.append(request.url)
+            return httpx.Response(
+                first_result if len(requests) == 1 else 200, text="<main>Job details</main>"
+            )
+        title = "Revised" if changed and request.url.path == "/two" else "Original"
+        return httpx.Response(200, text=f'<article><a href="/ad">{title}</a></article>')
+
+    for _ in range(2):
+        requests.clear()
+        async with PublicHTTP(
+            Settings(http_retries=1), transport=httpx.MockTransport(handler)
+        ) as client:
+            result = await ADAPTERS["html"].collect(client, source)
+        assert len(requests) == expected
+        assert result.reused_details == 2 - expected
+        assert len(result.postings) == 1 and result.postings[0].description == "Job details"
+        assert bool(result.partial_reason) == (first_result != 200)
+
+
 async def test_teamtailor_follows_public_load_more_link(policy, no_dns):
     source = policy.model_copy(
         update={

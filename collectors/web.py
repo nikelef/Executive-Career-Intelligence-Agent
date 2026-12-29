@@ -17,6 +17,7 @@ from soupsieve import SelectorSyntaxError
 from app.config import SourceSpec
 from app.db import utcnow
 from app.registry import normalize
+from app.source_websites import website_host
 from collectors.ats import personio_postings
 from collectors.base_collector import Collected, Posting, date_value
 from collectors.greek_notices import plastika_positions, read_odes_role, stasy_notices
@@ -45,6 +46,37 @@ GREEK_MONTHS = (
     "δεκεμβριοσ",
 )
 TEAMTAILOR_NS = "{https://teamtailor.com/locations}"
+ISSUER_FEED = "https://athens.euronext.com/en/rss/issuer-announcements"
+
+
+def check_issuer_feed(response: httpx.Response, source: SourceSpec, feed) -> None:
+    """Keep the Exchange's rolling feed tied to its approved route and dated links."""
+    url = response.url
+    dates = url.params.get_list("date")
+    if (
+        source.career_url != ISSUER_FEED
+        or str(url).partition("?")[0] != ISSUER_FEED
+        or (
+            url.query
+            and (
+                set(url.params) != {"date"}
+                or len(dates) != 1
+                or not re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z", dates[0])
+                or not date_value(dates[0])
+            )
+        )
+        or feed.feed.get("title") != "Issuer Announcements"
+        or not feed.entries
+        or any(
+            not row.get("title")
+            or not row.get("published_parsed")
+            or website_host(row.get("link", "")) != "athens.euronext.com"
+            or urlsplit(row.link).hostname != url.host
+            or urlsplit(row.link).scheme != "https"
+            for row in feed.entries
+        )
+    ):
+        raise ValueError("Unexpected Athens Exchange feed, issuer links or publication dates")
 
 
 def recruiter_rss(feed, source: SourceSpec, base: str) -> list[Posting]:
@@ -253,10 +285,12 @@ def careernet_account_total(soup: BeautifulSoup, entries: list[Tag], options: di
         label = entry.select_one(options["company_selector"])
         if not label or normalize(label.get_text(" ", strip=True)) != company:
             raise ValueError("CareerNet advertisement does not match the reviewed employer")
-    if not entries and options.get("empty_selector") and soup.select_one(options["empty_selector"]):
-        return 0
     title = soup.select_one("h2.list-body-title")
     heading = title.get_text(" ", strip=True) if title else ""
+    if options.get("empty_selector") and soup.select_one(options["empty_selector"]):
+        if entries or re.match(r"^[1-9]\d*\s", heading) or soup.select_one(options["next_selector"]):
+            raise ValueError("CareerNet reports both listings and an empty notice")
+        return 0
     if heading in {"JOB", "ΘΕΣΗ ΕΡΓΑΣΙΑΣ"} and len(entries) == 1:
         return 1
     total = re.match(r"^(\d+)\s", heading)
@@ -341,6 +375,8 @@ def centrofin_postings(scope: Tag, base: str, employer: str) -> list[Posting]:
 
 class WebCollector:
     async def validate(self, client: PublicHTTP, source: SourceSpec) -> Collected:
+        if source.options.get("jobfind_profile"):
+            return await collect_jobfind(client, source, validating=True)
         return await self.collect(client, source)
 
     async def collect(self, client: PublicHTTP, source: SourceSpec) -> Collected:
@@ -370,11 +406,12 @@ class WebCollector:
         errors: list[CollectionError] = []
         reasons: list[str] = []
         unique_postings: dict[str, Posting] = {}
+        details: dict[str, Posting] = {}
         for listing in listings:
             label = urlsplit(listing).path
             combined.listing_pages[label] = 0
             try:
-                result = await self.collect_listing(client, source, listing)
+                result = await self.collect_listing(client, source, listing, details)
             except CollectionError as exc:
                 errors.append(exc)
                 reasons.append(f"{label}: {exc}")
@@ -383,6 +420,8 @@ class WebCollector:
             if result.partial_reason:
                 reasons.append(f"{label}: {result.partial_reason}")
             combined.retryable |= result.retryable
+            combined.reused_details += result.reused_details
+            combined.advertiser_links.update(result.advertiser_links)
             combined.listing_pages[label] = result.pages
             for posting in result.postings:
                 previous = unique_postings.get(posting.url)
@@ -400,7 +439,13 @@ class WebCollector:
         combined.partial_reason = "; ".join(reasons) or None
         return combined
 
-    async def collect_listing(self, client: PublicHTTP, source: SourceSpec, listing: str) -> Collected:
+    async def collect_listing(
+        self,
+        client: PublicHTTP,
+        source: SourceSpec,
+        listing: str,
+        details: dict[str, Posting] | None = None,
+    ) -> Collected:
         result = Collected()
         url: str | None = listing
         opts = source.options
@@ -555,9 +600,30 @@ class WebCollector:
                             )
                         )
                     ]
+                    # Only identical previews within this publisher's current search can
+                    # share a successful detail. Preserve the current category as evidence.
+                    keys: dict[int, str] = {}
+                    if details is not None:
+                        keys = {
+                            id(job): job.model_dump_json(exclude={"evidence": {"listing_url"}})
+                            for job in to_enrich
+                        }
+                        for index, preview in enumerate(page_postings):
+                            if cached := details.get(keys.get(id(preview), "")):
+                                copy = cached.model_copy(deep=True)
+                                if "listing_url" in preview.evidence:
+                                    copy.evidence["listing_url"] = preview.evidence["listing_url"]
+                                page_postings[index] = copy
+                                result.postings[first_posting + index] = copy
+                                result.reused_details += 1
+                        to_enrich = [job for job in to_enrich if keys[id(job)] not in details]
                     outcomes = await asyncio.gather(
                         *(self.enrich_listing(client, source, job) for job in to_enrich)
                     )
+                    if details is not None:
+                        for job, outcome in zip(to_enrich, outcomes, strict=True):
+                            if outcome is None:
+                                details[keys[id(job)]] = job
                     unavailable = {
                         job.url
                         for job, outcome in zip(to_enrich, outcomes, strict=True)
@@ -644,11 +710,13 @@ class WebCollector:
                 return None
             if not feed.version or (feed.bozo and not feed.entries):
                 raise ValueError("Unrecognised feed or invalid XML")
+            if source.source_id == "seed-athens-exchange":
+                check_issuer_feed(response, source, feed)
             locations = teamtailor_locations(response.content, base) if adapter == "teamtailor" else {}
             for row in feed.entries:
                 try:
                     if adapter == "news_rss":
-                        if urlsplit(row.link).scheme not in {"http", "https"}:
+                        if not website_host(row.link) or not row.title.strip():
                             raise ValueError("Invalid feed link")
                         result.items.append(
                             {
@@ -937,6 +1005,21 @@ class WebCollector:
                     except (KeyError, ValueError):
                         result.rejected += 1
             if not postings and not entries and not explicit_empty:
+                if (
+                    source.source_id == "isea-careers"
+                    and base == source.career_url
+                    and soup.find(
+                        ["h1", "h2", "h3"], string=re.compile(r"^\s*Career opportunities\s*$", re.I)
+                    )
+                    and "We are constantly looking for talented and creative professionals"
+                    in soup.get_text(" ", strip=True)
+                    and not soup.select_one('a[href*="/isea-jobs/"]')
+                ):
+                    raise CollectionError(
+                        "awaiting_advertisements",
+                        "iSea shows a general invitation only. No job call or explicit vacancy count was published.",
+                        response.status_code,
+                    )
                 raise ValueError("No structured postings or explicit empty-state evidence")
             if expected_total is not None and not soup.select_one(
                 opts.get("next_selector", "a[rel~=next][href]")

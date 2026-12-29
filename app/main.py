@@ -1,20 +1,25 @@
 import secrets
 from dataclasses import asdict
-from datetime import timedelta
+from datetime import date, datetime, timedelta
 from html import escape
 from typing import Annotated, Literal
 
-from fastapi import Depends, FastAPI, File, HTTPException, Query, Request, UploadFile
+from fastapi import BackgroundTasks, Depends, FastAPI, File, HTTPException, Query, Request, UploadFile
 from fastapi.responses import HTMLResponse, Response
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from pydantic import BaseModel, Field
 from sqlalchemy import and_, exists, func, or_, select, text
 from sqlalchemy.orm import Session
 
+from agents.discovery import discover
+from agents.discovery import enabled as discovery_enabled
 from agents.local_evidence import evidence_rows
 from agents.local_fit import cv_evidence, review_rows
+from app import insights
+from app.advertisers import DIRECTORIES, account_for, pending_advertiser, ready_advertiser
 from app.alert_import import close_linkedin_lead, linkedin_alert_date, linkedin_fresh, linkedin_match
 from app.assessments import ACTION_ORDER, assess
+from app.briefing import acknowledge, add_watches, daily_brief, related_sources, remove_watch, watchlist
 from app.config import RECENT_VACANCY_DAYS, VACANCY_SCOPE_HEADER, Settings, SourceSpec
 from app.db import engine_for, utcnow
 from app.intelligence import validate_employer
@@ -24,6 +29,7 @@ from app.models import (
     Application,
     ApplicationHistory,
     CandidateDocument,
+    CompanyWatch,
     Discovery,
     Employer,
     Execution,
@@ -32,6 +38,7 @@ from app.models import (
     Observation,
     OnboardingAttempt,
     RecruiterPlatform,
+    RoleFeedback,
     SearchRun,
     Source,
     SourceOnboarding,
@@ -57,6 +64,7 @@ from app.orchestration import (
     scheduled_search_filter,
     whole_registry_filter,
 )
+from app.performance import publisher_performance
 from app.profile import (
     MAX_DOCUMENT,
     Profile,
@@ -65,7 +73,10 @@ from app.profile import (
     save_profile,
     store_document,
 )
-from app.ranking import GREECE_BASED
+from app.publisher_discovery import discovery_rows, public_history, stage_lead
+from app.radar import radar
+from app.radar_sources import CATEGORY, MANUAL, add_announcement, feed_status
+from app.ranking import GREECE_BASED, RoleScope
 from app.registry import (
     excluded_source_ids,
     is_operational,
@@ -84,7 +95,15 @@ from app.reporting import (
     summary,
     visible_employer,
 )
+from app.source_websites import identity_key
 from app.vacancies import profile_match_filter
+from app.worker_wakeup import notify_worker
+
+
+def commit_search(session: Session) -> None:
+    session.commit()
+    notify_worker(session.get_bind().engine)
+
 
 settings = Settings()
 engine = engine_for(settings)
@@ -171,6 +190,7 @@ def overview(session: DB):
     data["preview_days"] = RECENT_VACANCY_DAYS
     items = session.execute(vacancy_query()).all()
     data["recent_related"] = sum(bool(match.criteria.get("related_role")) for _, match in items)
+    data["recent_scientific"] = sum(bool(match.criteria.get("scientific_role")) for _, match in items)
     evidence = cv_evidence(session, [job for job, _ in items])
     data["preview_cv_work"] = sum(bool(row["work"]) for row in evidence.values())
     choices = [(job, assess(job, match, cv=evidence[job.id]), match) for job, match in items]
@@ -210,6 +230,32 @@ def sources(session: DB):
     return source_rows(session)
 
 
+@api.get("/api/publishers/performance", dependencies=protected)
+def source_performance(session: DB, days: int = 7):
+    if days not in {7, 30, 90}:
+        raise HTTPException(422, "Choose 7, 30 or 90 days")
+    return publisher_performance(session, days, settings.timezone)
+
+
+@api.get("/api/publishers/discovery", dependencies=protected)
+def source_discovery(session: DB):
+    return discovery_rows(session)
+
+
+class LeadSelection(BaseModel):
+    name: str = Field(min_length=1, max_length=150)
+
+
+@api.post("/api/publishers/discovery/{key}/stage", dependencies=protected)
+def stage_publisher(session: DB, key: str, selection: LeadSelection):
+    try:
+        status = stage_lead(session, key, selection.name)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    session.commit()
+    return {"source_id": key, "status": status}
+
+
 @api.get("/api/sources/{source_id}", dependencies=protected)
 def source_detail(session: DB, source_id: str):
     source = session.get(Source, source_id)
@@ -243,6 +289,15 @@ def edit_source(session: DB, source_id: str, spec: SourceSpec):
         raise HTTPException(400, "Source is outside the monitoring scope")
     if source_id != spec.source_id:
         raise HTTPException(400, "Source IDs differ")
+    current = session.get(Source, source_id)
+    if (
+        current
+        and not current.enabled
+        and account_for(current)
+        and current.settings.get("access_policy") == "pending"
+        and (spec.enabled or spec.access_policy.startswith("approved_"))
+    ):
+        raise HTTPException(409, "Review this advertiser in Source onboarding before validation")
     try:
         save_source(session, spec)
         session.flush()
@@ -255,6 +310,35 @@ def edit_source(session: DB, source_id: str, spec: SourceSpec):
 
 @api.get("/api/onboarding", dependencies=protected)
 def onboarding_queue(session: DB):
+    history = public_history(session, counts_only=True)
+
+    def account(source, entry):
+        lead = pending_advertiser(source, entry)
+        if lead:
+            previous = history.get(identity_key(lead["employer"]))
+            lead.update(
+                vacancies=previous.vacancies if previous else 0,
+                matches=previous.matches if previous else 0,
+            )
+        return lead
+
+    def approved_account(source, entry):
+        approval = entry.feed_approval or {}
+        if not approval.get("at_utc") or not (row := account_for(source)):
+            return None
+        if (
+            approval.get("board_url") != row.url
+            or approval.get("evidence_url") != DIRECTORIES[row.board]
+        ):
+            return None
+        return {
+            "board": row.board,
+            "employer": row.advertiser,
+            "url": row.url,
+            "approved_utc": approval["at_utc"],
+            "operational": is_operational(source),
+        }
+
     return [
         {
             "id": entry.source_id,
@@ -264,6 +348,9 @@ def onboarding_queue(session: DB):
             "vacancy_publisher": is_vacancy_publisher(source) and not entry.shared_source_id,
             "recruiter": is_recruiter(source),
             "route_review": review_details(entry),
+            "advertiser": account(source, entry),
+            "advertiser_ready": ready_advertiser(source, entry, policy),
+            "approved_advertiser": approved_account(source, entry),
             "pending_recruiter": pending_recruiter(source, entry),
             "enabled": source.enabled,
             "last_success_utc": source.operational_at if source.enabled else None,
@@ -280,12 +367,17 @@ def onboarding_queue(session: DB):
             "website_url": entry.website_url,
             "candidate_careers_url": entry.candidate_url,
             "shared_source": entry.shared_source_id,
-            "retry_utc": entry.next_check_at,
+            "retry_utc": (
+                source.circuit_until or source.next_due
+                if source.enabled and not is_operational(source)
+                else entry.next_check_at
+            ),
             "reviewed_utc": entry.reviewed_at,
         }
-        for entry, source in session.execute(
-            select(SourceOnboarding, Source)
+        for entry, source, policy in session.execute(
+            select(SourceOnboarding, Source, SourcePolicy)
             .join(Source, Source.id == SourceOnboarding.source_id)
+            .outerjoin(SourcePolicy, SourcePolicy.source_id == Source.id)
             .where(Source.id.not_in(excluded_source_ids()))
             .order_by(Source.priority.desc(), Source.name, Source.id)
         )
@@ -344,7 +436,7 @@ def search_recruiters(session: DB, market: Market = "all"):
         if set(existing.selected) == selected:
             return {"run_id": existing.id, "selected": len(selected), "status": existing.status}
     run = enqueue(session, mode="recruiter_search", source_ids=selected)
-    session.commit()
+    commit_search(session)
     return {"run_id": run.id, "selected": len(run.selected), "status": run.status}
 
 
@@ -373,7 +465,51 @@ def queue_recruiter_checks(session: DB, market: Market = "all"):
     if not selected:
         return {"run_id": None, "selected": 0}
     run = enqueue(session, mode="recruiter_onboarding", onboarding_ids=selected)
-    session.commit()
+    commit_search(session)
+    return {"run_id": run.id, "selected": len(run.selected)}
+
+
+@api.post("/api/onboarding/advertisers/check", dependencies=protected, status_code=202)
+def queue_advertiser_review(session: DB):
+    """Search the approved parent boards without selecting any advertiser accounts."""
+    for existing in session.scalars(
+        select(SearchRun).where(SearchRun.status.in_(("queued", "running")))
+    ):
+        if not existing.cancel_requested and existing.scope.get("mode") == "advertiser_review":
+            return {"run_id": existing.id, "selected": len(existing.selected)}
+    run = enqueue(session, mode="advertiser_review", source_ids=set(DIRECTORIES))
+    if not run.selected:
+        session.rollback()
+        return {"run_id": None, "selected": 0}
+    commit_search(session)
+    return {"run_id": run.id, "selected": len(run.selected)}
+
+
+@api.post("/api/onboarding/advertisers/validate", dependencies=protected, status_code=202)
+def validate_advertisers(session: DB):
+    selected = {
+        source.id
+        for source, entry, policy in session.execute(
+            select(Source, SourceOnboarding, SourcePolicy)
+            .join(SourceOnboarding, Source.id == SourceOnboarding.source_id)
+            .join(SourcePolicy, Source.id == SourcePolicy.source_id)
+            .where(
+                Source.enabled.is_(False),
+                Source.id.not_in(excluded_source_ids()),
+                SourceOnboarding.status.in_(("validation_ready", "validation_retry")),
+            )
+        )
+        if ready_advertiser(source, entry, policy)
+    }
+    for existing in session.scalars(
+        select(SearchRun).where(SearchRun.status.in_(("queued", "running")))
+    ):
+        if not existing.cancel_requested and existing.scope.get("mode") == "advertiser_onboarding":
+            selected.difference_update(existing.selected)
+    if not selected:
+        return {"run_id": None, "selected": 0}
+    run = enqueue(session, mode="advertiser_onboarding", onboarding_ids=selected)
+    commit_search(session)
     return {"run_id": run.id, "selected": len(run.selected)}
 
 
@@ -444,6 +580,37 @@ class OnboardingApproval(BaseModel):
     confirmed: Literal[True]
 
 
+class AdvertiserApproval(OnboardingApproval):
+    source_id: str
+
+
+@api.post("/api/onboarding/advertisers/approve", dependencies=protected)
+def review_advertisers(session: DB, approvals: list[AdvertiserApproval]):
+    if not approvals or len({a.source_id for a in approvals}) != len(approvals):
+        raise HTTPException(422, "Choose distinct accounts")
+    for item in approvals:
+        source = session.get(Source, item.source_id)
+        entry = session.get(SourceOnboarding, item.source_id)
+        policy = session.get(SourcePolicy, item.source_id)
+        lead = pending_advertiser(source, entry) if source and entry else None
+        if (
+            not source
+            or not lead
+            or not policy
+            or policy.access != "pending"
+            or item.source_id in excluded_source_ids()
+            or item.url != lead["url"]
+            or item.evidence_url != lead["listing"]
+        ):
+            raise HTTPException(409, "The selection changed. Refresh before approving these accounts.")
+        try:
+            approve_feed(session, source, item.url, item.evidence_url)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+    session.commit()
+    return {"approved": len(approvals)}
+
+
 @api.put("/api/onboarding/{source_id}/{phase}", dependencies=protected)
 def review_onboarding(
     session: DB, source_id: str, phase: Literal["homepage", "feed"], approval: OnboardingApproval
@@ -451,6 +618,9 @@ def review_onboarding(
     source = session.get(Source, source_id)
     if source is None or source_id in excluded_source_ids():
         raise HTTPException(404, "Source does not exist")
+    if phase == "feed" and (account := account_for(source)) and approval.url == account.url:
+        review_advertisers(session, [AdvertiserApproval(source_id=source_id, **approval.model_dump())])
+        return {"source_id": source_id, "status": "validation_ready"}
     action = approve_homepage if phase == "homepage" else approve_feed
     try:
         result = action(session, source, approval.url, approval.evidence_url)
@@ -504,7 +674,7 @@ def vacancy_query(
     include_linkedin: bool = False,
     undated: bool = False,
     tier: str | None = None,
-    role_scope: Literal["core", "related"] | None = None,
+    role_scope: RoleScope | None = None,
 ):
     visible = recent_active_vacancies(days=days, indexed_source_id=indexed_source_id, undated=undated)
     if include_linkedin and not (undated or source_id or indexed_source_id or sector):
@@ -519,9 +689,13 @@ def vacancy_query(
         statement = statement.where(profile_match_filter())
     if role_scope:
         related = Match.criteria["related_role"].as_boolean()
-        statement = statement.where(
-            related.is_(True) if role_scope == "related" else related.is_not(True)
-        )
+        scientific = Match.criteria["scientific_role"].as_boolean()
+        if role_scope == "scientific":
+            statement = statement.where(scientific.is_(True))
+        elif role_scope == "related":
+            statement = statement.where(related.is_(True))
+        else:
+            statement = statement.where(related.is_not(True), scientific.is_not(True))
     if sector:
         statement = statement.where(Vacancy.industry == sector)
     if source_id is not None:
@@ -568,7 +742,7 @@ def vacancies(
     include_linkedin: bool = False,
     undated: bool = False,
     tier: Literal["priority", "strong", "exploratory", "lower", "review"] | None = None,
-    role_scope: Literal["core", "related"] | None = None,
+    role_scope: RoleScope | None = None,
 ):
     if source_id in excluded_source_ids():
         return []
@@ -623,6 +797,14 @@ def vacancy_detail(session: DB, vacancy_id: int):
     cv = cv_evidence(session, [vacancy])[vacancy.id]
     return {
         **serialized_vacancy(vacancy, match, cv),
+        "preference": session.scalar(
+            select(RoleFeedback.choice).where(RoleFeedback.vacancy_id == vacancy.id)
+        )
+        if settings.environment == "local"
+        else None,
+        "employer_id": vacancy.employer_id,
+        "watched": session.get(CompanyWatch, vacancy.employer_id) is not None,
+        "publications": related_sources(session, vacancy),
         "cv_comparison": cv,
         "assessment": asdict(assess(vacancy, match, cv=cv)),
         "seniority": vacancy.seniority,
@@ -645,6 +827,52 @@ def vacancy_detail(session: DB, vacancy_id: int):
             )
         ],
     }
+
+
+class WatchSelection(BaseModel):
+    employer_ids: list[int] = Field(min_length=1)
+
+
+class ReadingPosition(BaseModel):
+    through_utc: datetime
+
+
+@api.get("/api/watchlist", dependencies=protected)
+def company_watches(session: DB):
+    return {**watchlist(session), "timezone": settings.timezone}
+
+
+@api.post("/api/watchlist", dependencies=protected)
+def watch_companies(session: DB, selection: WatchSelection):
+    ids = set(selection.employer_ids)
+    try:
+        add_watches(session, ids)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    session.commit()
+    return {"watching": sorted(ids)}
+
+
+@api.delete("/api/watchlist/{employer_id}", dependencies=protected)
+def unwatch_company(session: DB, employer_id: int):
+    remove_watch(session, employer_id)
+    session.commit()
+    return {"removed": employer_id}
+
+
+@api.get("/api/brief", dependencies=protected)
+def brief(session: DB, window: Literal["today", "unread", "week"] = "unread"):
+    return daily_brief(session, window, settings.timezone)
+
+
+@api.put("/api/brief/reviewed", dependencies=protected)
+def mark_brief_reviewed(session: DB, reading: ReadingPosition):
+    try:
+        through = acknowledge(session, reading.through_utc)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    session.commit()
+    return {"reviewed_through_utc": through}
 
 
 @api.get("/api/employers", dependencies=protected)
@@ -698,6 +926,155 @@ def approve_employer(session: DB, employer_id: int, review: EmployerReview):
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
     return {"validated": company.id}
+
+
+def local_insights():
+    if settings.environment != "local":
+        raise HTTPException(403, "Discovery reviews are available on the local installation.")
+
+
+insight_access = [*protected, Depends(local_insights)]
+
+
+@api.get("/api/insights", dependencies=insight_access)
+def discovery_insights(session: DB, days: int = 7):
+    if days not in (3, 7, 30):
+        raise HTTPException(422, "Choose 3, 7 or 30 days.")
+    return insights.second_chance(session, settings, days)
+
+
+@api.post("/api/insights/review", dependencies=insight_access, status_code=202)
+def review_discovery(session: DB, tasks: BackgroundTasks, days: int = 7):
+    if days not in (3, 7, 30):
+        raise HTTPException(422, "Choose 3, 7 or 30 days.")
+    if not discovery_enabled(settings):
+        raise HTTPException(409, "Enable local discovery and local CV review first.")
+    if insights.busy(session):
+        return {"status": "busy"}
+    tasks.add_task(discover, engine, settings, days)
+    return {"status": "requested"}
+
+
+@api.get("/api/insights/sources", dependencies=insight_access)
+def discovery_sources(session: DB):
+    return insights.sources(session, settings)
+
+
+@api.get("/api/insights/outlook", dependencies=insight_access)
+def hiring_outlook(session: DB):
+    return insights.outlook(session, settings)
+
+
+@api.get("/api/insights/feedback", dependencies=insight_access)
+def personal_feedback(session: DB):
+    return insights.preferences(session)
+
+
+class Preference(BaseModel):
+    choice: Literal["interested", "pass", "clear"]
+
+
+@api.put("/api/insights/feedback/{vacancy_id}", dependencies=insight_access)
+def record_feedback(session: DB, vacancy_id: int, preference: Preference):
+    if not session.scalar(select(Vacancy.id).where(Vacancy.id == vacancy_id, insights.available())):
+        raise HTTPException(404, "Vacancy unavailable.")
+    existing = session.get(RoleFeedback, vacancy_id)
+    if preference.choice == "clear":
+        if existing:
+            session.delete(existing)
+    else:
+        session.merge(RoleFeedback(vacancy_id=vacancy_id, choice=preference.choice, updated_at=utcnow()))
+    session.commit()
+    return {"choice": preference.choice}
+
+
+@api.get("/api/radar", dependencies=protected)
+def employer_radar(session: DB, days: int = 14):
+    if days not in {7, 14, 30}:
+        raise HTTPException(422, "Choose 7, 14 or 30 days.")
+    return radar(session, days, settings.timezone, environment=settings.environment)
+
+
+@api.post("/api/radar/refresh", dependencies=protected, status_code=202)
+def refresh_radar(session: DB):
+    feeds = {f["id"] for f in feed_status(session, settings.environment) if f["ready"]}
+    if not feeds:
+        return {"run_id": None, "selected": 0}
+    for existing in session.scalars(
+        select(SearchRun).where(SearchRun.status.in_(("queued", "running")))
+    ):
+        if not existing.cancel_requested and feeds.issubset(existing.selected):
+            return {"run_id": existing.id, "selected": len(feeds)}
+    run = enqueue(session, mode="radar_refresh", source_ids=feeds)
+    commit_search(session)
+    return {"run_id": run.id, "selected": len(run.selected)}
+
+
+class RadarCitation(BaseModel):
+    employer_id: int = Field(gt=0)
+    channel: str
+    event: str
+    sector: str
+    published: date
+    headline: str = Field(min_length=5, max_length=500)
+    url: str = Field(max_length=2048)
+    confirmed: Literal[True]
+
+
+@api.post("/api/radar/announcements", dependencies=protected, status_code=201)
+def save_citation(session: DB, citation: RadarCitation):
+    if settings.environment != "local":
+        raise HTTPException(403, "Manual citations are local only.")
+    try:
+        record = add_announcement(
+            session, timezone=settings.timezone, **citation.model_dump(exclude={"confirmed"})
+        )
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    session.commit()
+    return {"id": record.id}
+
+
+@api.delete("/api/radar/announcements/{item_id}", dependencies=protected)
+def remove_citation(session: DB, item_id: int):
+    item = session.get(Intelligence, item_id)
+    if settings.environment != "local" or not item or item.source_id != MANUAL:
+        raise HTTPException(404, "Local citation not found.")
+    session.delete(item)
+    session.commit()
+    return {"removed": item_id}
+
+
+class RadarAttribution(BaseModel):
+    employer_id: int | None = Field(gt=0)
+
+
+@api.put("/api/radar/announcements/{item_id}/company", dependencies=protected)
+def link_signal(session: DB, item_id: int, link: RadarAttribution):
+    item = session.get(Intelligence, item_id)
+    source = session.get(Source, item.source_id) if item else None
+    if (
+        settings.environment != "local"
+        or not item
+        or not source
+        or item.employer_id
+        or source.id in excluded_source_ids()
+        or not source.enabled
+        or source.adapter != "news_rss"
+        or source.category != CATEGORY
+    ):
+        raise HTTPException(404, "No editable announcement found.")
+    if link.employer_id and not session.scalar(
+        select(Employer.id).where(Employer.id == link.employer_id, visible_employer())
+    ):
+        raise HTTPException(422, "Choose a company in the registry.")
+    item.inference = {
+        **item.inference,
+        "reviewed_employer_id": link.employer_id,
+        "reviewed_at_utc": utcnow().isoformat(),
+    }
+    session.commit()
+    return {"id": item_id, "employer_id": link.employer_id}
 
 
 @api.get("/api/intelligence", dependencies=protected)
@@ -879,7 +1256,7 @@ def queue_linkedin(session: DB):
     )
     if run is None:
         run = enqueue(session, mode="linkedin", source_ids=set())
-        session.commit()
+        commit_search(session)
     return {"run_id": run.id, "status": run.status}
 
 
@@ -1021,11 +1398,12 @@ def queue_run(session: DB, request: RunRequest):
     run = enqueue(
         session,
         **request.model_dump(),
+        mode="publisher_repair" if request.source_id else "full",
         full_registry=not (
             request.source_id or request.sector or request.due_only or request.retry_run is not None
         ),
     )
-    session.commit()
+    commit_search(session)
     return {"run_id": run.id, "selected": len(run.selected), "status": run.status}
 
 
@@ -1043,7 +1421,7 @@ def search_now(session: DB):
     )
     if run is None:
         run = enqueue(session, full_registry=True, mode="manual_registry")
-        session.commit()
+        commit_search(session)
     return {"run_id": run.id, "selected": len(run.selected), "status": run.status}
 
 

@@ -301,16 +301,25 @@ def skill_text(text: str) -> str:
     return ACCEPTANCE_TEST.sub(r"\1 acceptance test", text)
 
 
-def skill_hits(profile_items: list[dict], text: str) -> list[str]:
-    """Match complete phrases, counting equivalent forms of a skill once."""
+def skill_phrases(profile_items: list[dict]) -> dict[str, str]:
+    """Prepare a private, request-local set of complete phrases for a batch."""
     skills: dict[str, str] = {}
     for label in sorted({str(s) for item in profile_items for s in item.get("skills", []) if s}):
         key = skill_text(normalize(label))
-        if not key or key.endswith(" department"):
-            continue
-        if re.search(rf"\b{re.escape(key)}\b", text):
-            skills.setdefault(key, label)
-    return sorted(skills.values())
+        if key and not key.endswith(" department"):
+            skills.setdefault(f" {key} ", label)
+    return skills
+
+
+def phrase_hits(phrases: dict[str, str], text: str) -> list[str]:
+    # Both sides have passed through normalize and skill_text. Whitespace is
+    # the only separator left, so a substring cannot match part of a word.
+    padded = f" {text} "
+    return sorted(label for phrase, label in phrases.items() if phrase in padded)
+
+
+def skill_hits(profile_items: list[dict], text: str) -> list[str]:
+    return phrase_hits(skill_phrases(profile_items), text)
 
 
 def vessel_experience(profile_items: list[dict], text: str, direct: list[str]) -> list[str]:
@@ -324,6 +333,60 @@ def vessel_experience(profile_items: list[dict], text: str, direct: list[str]) -
             if VESSEL_CLASS.fullmatch(normalize(str(skill))):
                 return ["Bulk carrier experience"]
     return []
+
+
+def leadership_evidence(
+    history: list[dict], title: str, description: str, direct: list[str]
+) -> dict[str, str]:
+    """Return one supporting phrase per duty, without reusing a direct skill."""
+    focus = title_config()["profile_focus"]
+    jobs = [
+        {normalize(str(label)) for label in [item.get("role", ""), *item.get("skills", [])]}
+        for item in history
+    ]
+    credited = {normalize(label) for label in direct}
+    evidence: dict[str, str] = {}
+    for rule in focus["leadership_duties"]:
+        if "title" in rule and not re.search(rule["title"], title):
+            continue
+        if any(key in rule and not re.search(rule[key], description) for key in ("domain", "context")):
+            continue
+        duty = next(
+            (
+                match
+                for match in re.finditer(rule["duty"], description)
+                if not ("exclude_duty" in rule and re.search(rule["exclude_duty"], match.group()))
+                and not re.search(
+                    r"\b(?:not|never|no need to|δεν|χωρισ να) (?:\w+ ){0,2}$",
+                    description[max(0, match.start() - 40) : match.start()],
+                )
+            ),
+            None,
+        )
+        if not duty or any(re.fullmatch(rule["work"], term) for term in credited):
+            continue
+        for job in jobs:
+            if "field" in rule and not any(re.search(rule["field"], term) for term in job):
+                continue
+            supporting = {term for term in job if re.fullmatch(rule["work"], term)}
+            if supporting:
+                evidence[rule["label"]] = duty.group()
+                credited.update(supporting)
+                break
+    return evidence
+
+
+def equivalent_skills(history: list[dict], description: str, direct: list[str]) -> dict[str, str]:
+    """Recognise equivalent wording only for a documented professional skill."""
+    labels = sorted({str(s) for item in history for s in item.get("skills", []) if s})
+    evidence: dict[str, str] = {}
+    for rule in title_config()["profile_focus"]["equivalent_skills"]:
+        if not (phrase := re.search(rule["posting"], description)):
+            continue
+        matching = [label for label in labels if re.fullmatch(rule["skill"], normalize(label))]
+        if matching and not any(label in direct for label in matching):
+            evidence[matching[0]] = phrase.group()
+    return evidence
 
 
 RoleScope = Literal["core", "related", "scientific"]
@@ -413,6 +476,12 @@ def relevance_reason(
         return None
     if scientific_title:
         return scientific_match(title, description, profile, science, work_only=False)
+    # Generic references to fleet operations can also describe road transport.
+    if not contextual_leadership and any(
+        rule.get("required") and re.fullmatch(rule["title"], title)
+        for rule in focus.get("contextual_leadership", ())
+    ):
+        return None
     has_domain = any(
         re.search(rf"\b(?:{pattern})\b", f"{title} {description}")
         for pattern in focus["leadership_context"]
@@ -506,15 +575,23 @@ def rank(
     )
     excluded = any(re.search(rf"\b{re.escape(normalize(term))}\b", title) for term in focus["excluded"])
     job_context = f"{normalize(posting.company)} {description}"
-    contextual_leadership = next(
+    leadership = next(
         (
-            rule["reason"]
+            rule
             for rule in focus["profile_focus"].get("contextual_leadership", [])
-            if re.fullmatch(rule["title"], title) and re.search(rule["evidence"], job_context)
+            if re.fullmatch(rule["title"], title)
+            and re.search(rule["evidence"], job_context)
+            and all(re.search(pattern, description) for pattern in rule.get("duties", ()))
         ),
         None,
     )
-    executive = bool(re.search(r"\b(?:director|vice president|chief|head of)\b", title))
+    contextual_leadership = leadership["reason"] if leadership else None
+    # A Greek lead engineer and a department head can both start with Επικεφαλής.
+    # Keep the original title and vacancy identity independent of this distinction.
+    executive = bool(
+        re.search(r"\b(?:director|vice president|chief|head of)\b", title)
+        or (leadership and leadership.get("executive"))
+    )
     superintendent = bool(
         re.search(r"\bsuperintendent\b", title)
         and (
@@ -561,6 +638,16 @@ def rank(
             consulting=consulting,
         )
     )
+    # Keep these comparisons downstream of every role filter. Employment
+    # evidence cannot make an unrelated, consulting or research role qualify.
+    equivalents: dict[str, str] = {}
+    duties: dict[str, str] = {}
+    if fit and fit.scope != "scientific" and not consulting and (executive or managerial):
+        history = profile.get("experience", [])
+        equivalents = equivalent_skills(history, description, experience)
+        experience = sorted([*experience, *equivalents])
+        duties = leadership_evidence(history, title, description, experience)
+        related.extend(duties)
     legal = [
         line
         for line in posting.mandatory
@@ -595,7 +682,7 @@ def rank(
         "relocation_required": 20,
         "greece_excluded": 0,
     }
-    # Transferable vessel experience contributes to work history only. It cannot
+    # Transferable experience contributes to work history only. It cannot
     # establish a specific technical skill, licence or mandatory qualification.
     work_hits = len(experience) + len(related)
     components: dict[str, float] = {
@@ -622,6 +709,8 @@ def rank(
             "exploratory_threshold": scoring["thresholds"]["exploratory"],
             "experience": experience,
             "related_experience": related,
+            "equivalent_skills": equivalents,
+            "leadership_duties": duties,
             "independent_projects": projects,
             "profile_relevant": fit is not None,
             "profile_relevance": fit.reason if fit else None,

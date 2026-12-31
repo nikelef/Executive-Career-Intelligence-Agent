@@ -504,6 +504,14 @@ def test_overview_distinguishes_full_and_targeted_runs_from_daily_totals(monkeyp
             }
         ],
     )
+    daily["weekly_publishers"] = {
+        "publishers": 21,
+        "strong": 3,
+        "priority": 1,
+        "website_checks": 7,
+        "activated": 5,
+        "activated_operational": 4,
+    }
     daily["vacancy_publisher_coverage"] = {
         "all": {
             "registered": 1010,
@@ -520,8 +528,10 @@ def test_overview_distinguishes_full_and_targeted_runs_from_daily_totals(monkeyp
             "operational": 51,
             "outside_daily_search": 3,
         },
-        "target": 500,
-        "remaining": 423,
+        "goals": {
+            "all": {"percent": 60, "remaining": 529, "minimum_new": 526},
+            "greece": {"percent": 90, "remaining": 1, "minimum_new": 0, "registrations_needed": 3},
+        },
         "outside_by_status": {"review_website": 930},
         "directories": 87,
         "ats_vendors": 65,
@@ -638,10 +648,11 @@ def test_overview_distinguishes_full_and_targeted_runs_from_daily_totals(monkeyp
     assert "javascript:" not in html and "<script>" not in html and "&lt;script&gt;" in html
     assert "Investigate" in html and "&lt;img" in html and "<img" not in html
     assert "Search reliability today<b>78 / 80" in html
-    assert "Publisher coverage<b>77 / 1,010" in html
-    assert "Expansion goal<b>77 / 500" in html
-    assert "423 more needed" in html
-    assert any("51 of 57 Greek publishers operational" in text for text in captions)
+    assert "Global coverage<b>77 / 1,010" in html
+    assert "Greek coverage<b>51 / 57" in html
+    assert "529 more needed" in html and "New Strong · 7 days" in html
+    assert any("526 currently disabled publishers globally" in text for text in captions)
+    assert any("at least 3 new registrations" in text for text in captions)
     assert html.index("Matches · 72 hours") < html.index("Search reliability today")
     assert "Share of all registered sources completed today" not in html
     assert any("87 directories" in text and "65 ATS vendors" in text for text in captions)

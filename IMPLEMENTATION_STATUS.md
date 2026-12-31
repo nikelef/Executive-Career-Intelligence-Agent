@@ -1,5 +1,100 @@
 # ECIA implementation status
 
+## Personal shortlist and Overview performance on 31 December 2026
+
+Overview now shows 30 days of dated public matches in Greece. With the saved results from search 233 there were 112 matches, nine eligible Strong or Priority picks and five picks directly verified in the previous seven days. The recent view showed 15 roles. The daily report and direct entry to Opportunities still use 72 hours.
+
+The local shortlist uses reversible Interested and Pass feedback. A difference of two votes within a recognised technical field can change reading order within the same verification group and tier. Similar titles appear later in an otherwise comparable group. All records remain available. Eligibility, qualification checks, scores and application history are independent. No new model or external service is involved.
+
+On the same SQLite snapshot at 21:30 UTC, warm Overview execution fell from 6.40 to 1.66 seconds. The 30-day vacancy list went from 6.47 to 1.14 seconds. These are individual local handler measurements. The original Overview fields and vacancy records matched the baseline digests. The live compact run summary was 714 bytes compared with 37,597 bytes for the 80-run history. Paging and filtering use a separate read-only endpoint.
+
+Alembic revision 0005 adds indexes for dated matches, observations and publisher executions. Upgrade, downgrade and re-upgrade passed on disposable databases. The live SQLite database passed the schema, integrity and foreign-key checks. A pre-upgrade backup is stored outside Git. The process retains a digest and match flags for the last CV skill comparison, rechecking the document pin on every call.
+
+## Greek leadership scoring review on 31 December 2026
+
+The comparison used the 384 active Greek profile matches stored after search 232. Of 29 executive records, 14 had no professional experience points. Eight of those had fewer than 160 characters of description. Eleven other executive records matched one professional skill.
+
+Marine CareerNet cards could replace full job descriptions after the seven-day detail window. ECIA now distinguishes the two kinds of observation. The local repair restored 115 descriptions, including 35 existing matches. Repeating the repair changed zero records. Restoring text alone changed 12 scores in a separate rehearsal.
+
+ECIA now recognises additional Greek and English skill wording and matches four kinds of leadership responsibility to employment history. The dashboard shows supporting phrases. The local update re-evaluated 168 records, changed 69 profile match scores and moved 49 to higher tiers. It preserved the eligibility decisions, application status, discovery dates and publication dates. Weights and thresholds are unchanged.
+
+Before checking availability, Strong or Priority scores increased from 15 to 35 across the same records, including an increase from two to 11 among executive roles. ECIA checked 42 individual pages. Six ads were explicitly expired, four checks were inconclusive and 16 pages had a verified application route. One additional higher-tier record remained manual. The 30-day view showed **10 Strong or Priority matches, up from five**, with five verified application links. The 72-hour view had no Strong or Priority matches.
+
+All 633 offline tests passed with one Starlette test client deprecation warning. The migration cycle, SQLite integrity and foreign keys, Ruff, mypy, API totals and dashboard evidence check passed. The local report is `data/exports/greek-leadership-score-review-2026-12-31.xlsx`.
+
+## Greek leadership roles on 31 December 2026
+
+Review 231 recorded site checks and a targeted review of existing Greek roles. The local ledger covers 57 homepages and three existing feeds. Of the homepages, 48 were readable, seven were blocked by access or destination policy and two were temporarily unavailable. Tototheo stays under manual review because four openings suggest a choice of worksite but all four detailed records identify Cyprus.
+
+Search 232 finished at 01:29 Athens time. All five employers supplied listings. ELLAKTOR contributed three first discoveries, Olympia Odos Operation eight and Lavinia Corporation one. Lavinia also listed a known Laskaridis Shipping vacancy. AKTOR and AVAX supplied full descriptions for 28 and 57 existing jobs respectively. Comparing all 98 listings with the backup confirmed that existing first-seen and publication dates were preserved.
+
+One of the 12 discoveries matched the profile at the Lower tier. The refined title and responsibility checks separately identified 14 matches already on file, four executive and ten senior. Two scored Exploratory and 12 scored Lower. Of the 15 direct employer matches checked individually, seven had a confirmed application route, seven were employer-listed and one was inconclusive. The latter still appeared in DEMO's public feed. Five additional recruiter listings retained their prior verification status.
+
+Greek publisher coverage increased from 652 of 722 to **655 of 725 (90.34%)**. Global coverage reached **796 of 1,492 (53.35%)**. Of the 696 without operational coverage, 690 are outside daily search. The number of operational direct employers tagged GR in maritime, energy and industrial rose from 107 to 110.
+
+All 617 tests passed with one Starlette test client deprecation warning. The migration cycle, schema, SQLite integrity and foreign key checks, Ruff, mypy, API totals and dashboard direct employer filter passed. The local report is `data/exports/leadership-employers-2026-12-31-run-232.xlsx`.
+
+## Direct employers in Greece on 31 December 2026
+
+After full search 228 finished, review 229 recorded the checks for registered sources. The local review ledger covers 36 employer websites and the existing GEK TERNA board. Of the 36 homepages, 26 were readable, six blocked access and four were temporarily unavailable. The ISOMAT SAP account stays manual because its robots policy disallows the route. The site previously attributed to Avin International disclaims affiliation. ECIA retained the original evidence and removed that website from the pending source.
+
+Search 230 finished at 01:05 Athens time. All five collections succeeded. GEK TERNA supplied 107 Greek listings across all departments, up from 11 in search 228. iGLASS supplied 12 and ENERCON supplied three. Eurobulk and Poseidon Marine Supplies showed explicit evidence of no current openings on their monitored pages. Both monitors require review when the page changes before importing new vacancies.
+
+Of the 122 Greek listings, 111 were first discoveries. The five new eligible profile matches comprised one Exploratory executive role and four Lower matches. Separate checks confirmed active application routes for two. The other three remained employer-listed. The broader GEK TERNA feed qualified for the 30-day executive search, which now includes 24 publishers.
+
+Greek coverage rose from 648 of 718 to **652 of 722 (90.30%)** and global coverage rose from 789 of 1,488 to **793 of 1,491 (53.19%)**. ENERCON reused its existing registration. Across maritime, energy and industrial sources, the number of operational direct employers tagged Greece rose from 103 to 107. Use **Source performance → Direct employers only** to inspect the feeds by sector.
+
+All 592 tests passed with one Starlette test client deprecation warning. The migration cycle, SQLite integrity and foreign key checks, Ruff, mypy, the local API and the dashboard filter passed. The local workbook is `data/exports/direct-employers-2026-12-31-run-230.xlsx`.
+
+## Executive publisher prioritisation on 30 December 2026
+
+Full searches rank operational publishers by first discoveries of eligible Greece-based executive and high-scoring senior matches over 30 calendar days. A simulated full search retained all 1,715 registry entries. **Overview → Source performance → Search ranked publishers** runs just the filtered ranked publishers for the selected 7, 30 or 90 days. The worker rechecks each approved route before collection.
+
+Search 227 ran from 23:51 to 23:55 Athens time. All 23 publishers completed, including two explicit zero results. The 2,031 Greek listings included no first discoveries. The search saw 26 of the 33 historical qualifying records again. The other seven remain inconclusive. The dashboard and database agreed on 648 of 718 Greek publishers (90.25%) and 789 of 1,488 overall (53.02%).
+
+All 587 tests passed with one Starlette test client deprecation warning. The migration cycle, SQLite integrity checks, Ruff, mypy and the local dashboard check passed. The local workbook is `data/exports/executive-publishers-2026-12-30-run-227.xlsx`.
+
+## Greek coverage after resuming on 30 December 2026
+
+At 23:22 Athens time, the dashboard and database agreed on **648 of 718 Greek publishers (90.25%)**. The target was 647. The original 615 publishers accounted for 545 successes. The 103 newly approved advertiser accounts all passed validation and live collection, including all 64 seen in earlier directory snapshots. Global coverage reached 789 of 1,488 (53.02%).
+
+Search 207 retried only Randstad Greece and returned 189 previously known vacancies. Searches 209–216 produced 217 Greek listings, including 190 first discoveries and no new profile matches. Of the 103 accounts, 102 supplied Greek vacancies and one had only an overseas listing.
+
+Runs 223–225 confirmed Clyo Mykonos on the Jobfind profile, in all 36 filtered ads and in the subsequent collection. All 36 ads matched earlier ORA listings by identifier, URL, publication date, title, description and location. The existing account now uses Clyo. The older versions remain linked as superseded, preserving the original first-seen dates, employers and observations. The unmatched ORA entry remains unchanged. Run 226 recorded an ISD connection failure and a TITAN DNS failure.
+
+All 584 offline tests passed with one Starlette test client deprecation warning. The migration cycle, schema, Ruff, mypy and SQLite checks passed. The local workbook is `data/exports/greek-coverage-resumed-2026-12-30-2322.xlsx`.
+
+## Greek publisher follow-up on 30 December 2026
+
+The original target of nine additional successful publishers assumed a fixed register of 615. Search 207 found an identity mismatch on a Jobfind account previously used by ORA Hospitality. The directory now shows Clyo Mykonos. The account needs independent profile and advertisement evidence before any change. Historical vacancies retain their original attribution.
+
+The operator approved 103 named advertiser accounts, 39 from the current directories and 64 from earlier observations. The approvals and exact listing methods are recorded locally. Searches 209–216 cover the 103 accounts once each. At 18:53 Athens time the register held 718 Greek publishers, of which 544 were operational. The 90% target requires 647 successes. Run 222 validated the listings of Atlas Maritime and Hellas Confidence Shipmanagement. Their collections remain in search 209. Validation alone adds no coverage.
+
+Reviews 208 and 217–221 found no additional complete, permitted feed. The new TITAN hostname did not resolve. PPC Renewables stays under manual review because the site limits storage and blocks access to job documents. The local review history records these findings separately from vacancy collections.
+
+**Overview → Resume paused searches** requeues only the listed operator-paused searches. The existing worker skips finished source executions and recorded onboarding checks. Interrupted collections are retried from the start of that source. The local checkpoint and permission roster are under `data/exports/` outside Git.
+
+## Publisher coverage, phases 9–12 on 30 December 2026
+
+**Phase 9.** Live runs 201, 205 and 206 restored three of nine previously enabled publishers with issues. RSK and ΒΙΚΡΕ returned successful empty results for Greece. Randstad Greece on Jobfind supplied 189 Greek vacancies, seven of them new. Jobfind now discards a listing if its result count changes during pagination and allows one complete retry. Older CareerNet accounts can use the explicit empty notice on the exact approved first page when the account selectors match.
+
+ISD and TITAN Greece had connection problems. Archirodon and Boston Dynamics need listing review. iSea lacked a specific advertisement or explicit zero result. WTS disallowed access. The expansion queue also includes 19 feeds needing a supported route and 436 website records classified using stored evidence.
+
+One-time checks in runs 202–204 covered five of those websites. Stealth Maritime's new homepage identified the company and linked to Careers. The link was recorded without opening it. Allseas Marine returned a default server page. OTE yielded no readable homepage. Samos Steamship could not be reached. INTRAKAT's robots policy could not be read and the company may overlap the existing AKTOR publisher. No ongoing access was granted and no new feed was activated.
+
+**Phase 10.** Source performance ranks publishers over 7, 30 and 90 calendar days using profile matches, Strong and Priority results, exclusive listings, direct verification, collection reliability and focus sector. The score only orders reviews. From 24 to 30 December in Athens, 21 publishers supplied 40 profile matches among 2,963 newly discovered Greek vacancies. CareerNet.gr supplied two Strong matches and Randstad Greece public jobs supplied one. None reached Priority. The counts include subsequently closed roles.
+
+**Phase 11.** Coverage counts publishers whose latest live collection succeeded. Only 692 of 1,385 registered publishers were enabled. Recovering all six remaining issues would raise global coverage to 49.96%. At the current registry size, both goals require additional publishers to complete approved live collections.
+
+| Market | Operational | Registered | Coverage | Goal | Additional successes | Minimum from disabled publishers |
+|---|---:|---:|---:|---:|---:|---:|
+| Global | 686 | 1,385 | 49.53% | 60% | 145 | 139 |
+| Greece | 545 | 615 | 88.62% | 90% | 9 | 5 |
+
+**Phase 12.** Publisher discovery ranks 1,329 leads, with 122 held for identity review. The hiring radar shows recent postings for 63 leads. No lead had corroborating growth or an attributed announcement. A local Qwen3 4B batch produced eight additional advisory suggestions. Ten leads have saved AI evidence. Neither AI suggestions nor announcements change vacancy scores, eligibility or source permissions.
+
+Alembic revision 0004 passed an isolated upgrade, downgrade, re-upgrade and schema comparison. The live schema, SQLite integrity and foreign keys passed inspection. All 573 offline tests passed with one Starlette test client deprecation warning. Ruff and mypy passed. After an unused import was removed, 39 focused tests passed. The local dashboard rendered the five website checks, one careers link, weekly performance and ten leads with AI evidence. The dated exports are in `data/exports/` outside Git.
+
 ## Local discovery, phases 5–8 on 28–29 December 2026
 
 **Phase 5.** The installed local model is Qwen3 4B. No larger model was tested or downloaded. The first CV prompt exceeded the old 65-second deadline. Compact prompts and sequential requests completed four saved CV comparisons in 13–35 seconds each and a two-order excerpt comparison in 34 seconds total. In a separate synthetic bilingual exercise, 4B distinguished six of six technical disciplines and three of six source types. This small exercise informs the design. It does not estimate accuracy on real listings. Source identity and policy stay under registry controls.

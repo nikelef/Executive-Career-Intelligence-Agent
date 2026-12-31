@@ -8,7 +8,6 @@ from urllib.parse import urlencode
 from zoneinfo import ZoneInfo
 
 import httpx
-import pandas as pd
 import streamlit as st
 import yaml
 
@@ -21,15 +20,18 @@ from app.config import (
     Settings,
     load_yaml,
 )
-from app.mail import YAHOO_ALERT_FOLDER, yahoo_alerts
-from app.operations import STATUSES
 from app.ranking import GREECE_BASED
-from app.reporting import export_table
 from app.source_websites import website_host
 from dashboard.briefing import brief_view, publication_html, watch_button, watch_view
 from dashboard.insights import feedback_controls, insights_view
-from dashboard.publishers import approved_accounts_view, discovery_view, performance_view
-from dashboard.radar import radar_view
+from dashboard.publishers import (
+    approved_accounts_view,
+    discovery_view,
+    expansion_view,
+    local_time,
+    performance_view,
+)
+from dashboard.shortlist import render_shortlist
 
 SETTINGS = Settings()
 API_URL = os.environ.get("ECIA_DASHBOARD_API_URL", "http://127.0.0.1:8000").rstrip("/")
@@ -100,6 +102,8 @@ def table(rows, *, key=None, compact=False):
     if not rows:
         st.info("No records match this view.")
         return
+    import pandas as pd
+
     frame = pd.DataFrame(rows)
     if "job_description_url" in frame:
         frame = frame.drop(columns=["source_url"], errors="ignore")
@@ -227,12 +231,21 @@ def navigate(page: str, **state):
 
 def executive_overview():
     today = datetime.now(ZoneInfo(SETTINGS.timezone))
-    st.html(f'<div class="ecia-kicker">Greece &nbsp; / &nbsp; {today:%A, %d %B %Y}</div>')
-    title, brief, report, search = st.columns([2.6, 1.2, 1.1, 1.2], vertical_alignment="center")
-    title.title("Overview")
+    with st.container(key="overview-head"):
+        title, brief, report, search = st.columns([3.3, 1.15, 1, 1.2], vertical_alignment="center")
+        title.html(
+            f'<div class="ecia-kicker">Greece &nbsp; / &nbsp; {today:%a, %d %B %Y}</div>'
+            "<h1>Overview</h1>"
+        )
     if brief.button("Daily brief", icon=":material/today:", width="stretch"):
         navigate("Opportunities", opportunity_view="Daily brief")
-    if search.button("Search now", icon=":material/search:", type="primary", width="stretch"):
+    if search.button(
+        "Search now",
+        icon=":material/search:",
+        type="primary",
+        width="stretch",
+        help="Full registry, with sources of eligible executive and strong senior matches first.",
+    ):
         run = request("POST", "/search")
         st.success(f"Search {run['run_id']} requested. Results appear as each source finishes.")
     if report.button(
@@ -253,10 +266,10 @@ def highlights(values):
     st.html(f'<div class="ecia-highlights">{parts}</div>')
 
 
-def open_opportunities(focus="all"):
+def open_opportunities(focus="all", *, days=RECENT_VACANCY_DAYS):
     navigate(
         "Opportunities",
-        **{"vacancy-period": RECENT_VACANCY_DAYS, "opportunity_view": "All roles", "role_focus": focus},
+        **{"vacancy-period": days, "opportunity_view": "All roles", "role_focus": focus},
     )
 
 
@@ -300,12 +313,21 @@ def match_preview(data):
 
 def coverage_bars(data):
     publishers = data.get("vacancy_publisher_coverage", {})
-    if "target" not in publishers:
-        st.caption("Publisher progress will appear after the API restarts.")
+    if "goals" not in publishers:
+        st.caption("Restart the local API to load the new publisher goals.")
         return
     group = publishers["all"]
-    live = group["operational"]
-    remaining = publishers["remaining"]
+    greek = publishers["greece"]
+    goals = publishers["goals"]
+
+    def progress(key):
+        goal = goals[key]
+        if not publishers[key]["registered"]:
+            return "No registered publishers"
+        remaining = goal["remaining"]
+        status = f"{remaining:,} more needed" if remaining else "Reached"
+        return f"{goal['percent']}% goal · {status}"
+
     stats = [
         (
             "Search reliability today",
@@ -313,13 +335,8 @@ def coverage_bars(data):
             group["enabled"],
             "enabled publishers completed",
         ),
-        ("Publisher coverage", live, group["registered"], "registered publishers operational"),
-        (
-            "Expansion goal",
-            live,
-            publishers["target"],
-            f"{remaining:,} more needed" if remaining else "Goal reached",
-        ),
+        ("Global coverage", group["operational"], group["registered"], progress("all")),
+        ("Greek coverage", greek["operational"], greek["registered"], progress("greece")),
     ]
     bars = []
     for label, completed, total, detail in stats:
@@ -331,13 +348,40 @@ def coverage_bars(data):
             f"<small>{percent}{detail}</small></div>"
         )
     st.html('<div class="ecia-bars">' + "".join(bars) + "</div>")
-    greek = publishers["greece"]
-    st.caption(
-        f"{group['enabled'] - group['completed']:,} enabled publishers without a completed search today · "
-        f"{group['outside_daily_search']:,} publishers outside automatic search · "
-        f"{greek['operational']:,} of {greek['registered']:,} Greek publishers operational · "
-        f"{group['indexed_operational']:,} operational publishers use indexed listings."
-    )
+    with st.expander("Publisher activity and targets"):
+        if week := data.get("weekly_publishers"):
+            highlights(
+                [
+                    ("Publishers with new matches · 7 days", week["publishers"]),
+                    ("New Strong · 7 days", week["strong"]),
+                    ("New Priority · 7 days", week["priority"]),
+                    ("Outside automatic search", group["outside_daily_search"]),
+                ]
+            )
+            st.caption(
+                "Each Greek vacancy counts once under the publisher that first supplied it. "
+                "Seven calendar days including today. These discoveries can include roles that have since closed."
+            )
+            st.caption(
+                f"Onboarding · 7 days · {week['website_checks']:,} publishers checked for website evidence · "
+                f"{week['activated']:,} activated · {week['activated_operational']:,} of those operational now."
+            )
+        st.caption(
+            f"{group['enabled'] - group['completed']:,} enabled publishers without a completed search today · "
+            f"{group['outside_daily_search']:,} outside automatic search ({greek['outside_daily_search']:,} Greek) · "
+            f"{group['indexed_operational']:,} operational indexed routes."
+        )
+        st.caption(
+            f"Even if every enabled route succeeds, reaching the goals requires at least "
+            f"{goals['all']['minimum_new']:,} currently disabled publishers globally and "
+            f"{goals['greece']['minimum_new']:,} in Greece. Greek publishers contribute to both totals."
+        )
+        if needed := goals["greece"].get("registrations_needed"):
+            st.caption(
+                f"Greece needs {goals['greece']['remaining']:,} more successful publishers in the current "
+                f"registry. New registrations also increase the total. If existing results stay the same, "
+                f"at least {needed:,} new registrations must all succeed to reach the goal."
+            )
 
 
 def open_onboarding(view: str):
@@ -415,7 +459,14 @@ def linkedin_summary(runs):
 
 @st.fragment(run_every=REFRESH_SECONDS)
 def search_summary():
-    runs = get("/runs")
+    runs = get("/runs", params={"compact": True})
+    paused = [row["id"] for row in runs if row["status"] == "paused"]
+    if paused:
+        numbers = ", ".join(f"#{number}" for number in sorted(paused))
+        st.info(f"Paused searches · {numbers}. Completed source checks are saved.")
+        if st.button("Resume paused searches", icon=":material/play_arrow:"):
+            request("POST", "/runs/resume", json=paused)
+            st.rerun()
     last_search = next(
         (
             row
@@ -425,25 +476,41 @@ def search_summary():
         ),
         None,
     )
-    data = get("/overview")
-    highlights(
-        [
-            ("Matches · 72 hours", data["new_vacancies"]),
-            ("Verified · 72 hours", data["verified_active"]),
-            (
-                "Strong or priority · 72 hours",
-                data["priority"] + data.get("opportunity_levels", {}).get("strong", 0),
-            ),
-            ("Matches · 7 days", data.get("weekly_matches", 0)),
-        ]
+    data = get(
+        "/overview",
+        params={
+            "view": st.session_state.get("focus-view") or "picks",
+            "page": st.session_state.get("focus-page", 0),
+        },
     )
     recent = [row for row in (last_search, runs[0] if runs and runs[0] != last_search else None) if row]
     for row in recent:
         if row["status"] in ("queued", "running"):
             st.info(f"Search #{row['id']} {row['status']} · {row['completed']:,} sources completed")
-    linkedin_summary(runs)
-    match_preview(data)
+    mail: dict = next((row["linkedin"] for row in runs if row.get("linkedin")), {})
+    if mail.get("status") == "failed":
+        linkedin_summary(runs)
+    if focus := data.get("shortlist"):
+        st.session_state["shortlist-snapshot"] = focus
+        st.fragment(render_shortlist)(
+            get, request, review_opportunity, open_opportunities, SETTINGS.timezone
+        )
+    else:
+        highlights(
+            [
+                ("Matches · 72 hours", data["new_vacancies"]),
+                ("Verified · 72 hours", data["verified_active"]),
+                (
+                    "Strong or priority · 72 hours",
+                    data["priority"] + data.get("opportunity_levels", {}).get("strong", 0),
+                ),
+                ("Matches · 7 days", data.get("weekly_matches", 0)),
+            ]
+        )
+        match_preview(data)
     with st.container(horizontal=True):
+        if st.button("Employer leads", icon=":material/business:", type="tertiary"):
+            navigate("Settings", settings_view="Advanced", advanced_tool="Publisher discovery")
         if st.button("Hiring radar", icon=":material/radar:", type="tertiary"):
             navigate("Opportunities", opportunity_view="Hiring radar")
         if SETTINGS.environment == "local" and st.button(
@@ -469,14 +536,20 @@ def search_summary():
                 f"Review undated matches ({count})", icon=":material/event_busy:", type="tertiary"
             ):
                 navigate("Opportunities", opportunity_view="Undated")
-    heading, performance, recruiters = st.columns([3, 1.4, 1], vertical_alignment="center")
-    heading.subheader("Publisher coverage and reliability")
+    heading, expansion, performance, recruiters = st.columns(
+        [2.5, 1.35, 1.4, 1], vertical_alignment="center"
+    )
+    heading.subheader("Publisher coverage")
+    if expansion.button("Publisher expansion", icon=":material/add_business:", width="stretch"):
+        navigate("Settings", settings_view="Advanced", advanced_tool="Publisher expansion")
     if performance.button("Source performance", icon=":material/leaderboard:", width="stretch"):
         navigate("Settings", settings_view="Advanced", advanced_tool="Source performance")
     if recruiters.button("Recruiters", icon=":material/groups:", width="stretch"):
         navigate("Recruiters")
     coverage_bars(data)
     with st.expander("Search history and coverage details"):
+        if mail.get("status") != "failed":
+            linkedin_summary(runs)
         if not runs:
             st.caption("Use Search now to start your first full search.")
         for row in recent:
@@ -488,8 +561,17 @@ def search_summary():
                     f"{row['completed']:,} completed · {row['failed_or_partial']:,} failed or partial · "
                     f"{row['not_searched']:,} outside vacancy collection for this run."
                 )
+            elif row.get("mode") == "site_review":
+                st.caption(
+                    f"Website review #{row['id']} · {row['status']} · {row.get('sites_checked', 0)} of {row['sources']} pages readable. See Publisher expansion for evidence."
+                )
             elif row.get("mode") == "linkedin":
                 st.caption(f"Yahoo folder check #{row['id']} · {row['status'].capitalize()}")
+            elif row.get("mode") == "executive_publishers":
+                st.caption(
+                    f"Executive publisher search #{row['id']} · {row['status'].capitalize()} · "
+                    f"{row['completed']} of {row['sources']} completed · {row['performance_days']}-day history"
+                )
             elif row.get("mode") == "recruiter_onboarding":
                 st.caption(
                     f"Latest recruiter check #{row['id']} · {row['status'].capitalize()} · "
@@ -534,6 +616,21 @@ def search_summary():
                 f"Tracked separately · {publishers['directories']:,} directories · "
                 f"{publishers['ats_vendors']:,} ATS vendors · {publishers['shared_entries']:,} shared routes"
             )
+            if goals := publishers.get("milestones"):
+                st.markdown("**Global coverage milestones**")
+                st.dataframe(
+                    [
+                        {
+                            "Goal": f"{g['percent']}%",
+                            "Operational needed": g["target"],
+                            "Gap": g["remaining"],
+                            "Minimum new routes": g["minimum_new"],
+                        }
+                        for g in goals
+                    ],
+                    hide_index=True,
+                    width="stretch",
+                )
             if backlog := publishers.get("outside_by_status"):
                 st.markdown("**Why publishers are outside automatic search**")
                 st.caption(
@@ -702,9 +799,39 @@ def explain_score(record):
             st.caption("No direct professional skill phrase was found in the available text.")
         if scoring.get("related_experience"):
             st.caption("Related experience contributes to work history only.")
+        equivalents = scoring.get("equivalent_skills", {})
+        duties = scoring.get("leadership_duties", {})
+        if equivalents or duties:
+            st.markdown("**Supporting wording from the vacancy**")
+            st.caption("Case, accents and punctuation are normalised for comparison.")
+            for label, phrase in equivalents.items():
+                st.text(f"Professional skill · {label} · {phrase}")
+            for label, phrase in duties.items():
+                st.text(f"Transferable duty · {label} · {phrase}")
+            st.caption("Check degrees, licences and required years of experience separately.")
     description = record.get("description") or ""
-    if description.rstrip().endswith(("...", "…")):
+    if not description.strip():
+        st.caption("Only the title is available for skill matching. Check the original listing.")
+    elif description.rstrip().endswith(("...", "…")):
         st.caption("The description appears truncated. Check the original listing for requirements.")
+
+
+@st.dialog("Review opportunity", width="large")
+def review_opportunity(job_id):
+    record = get(f"/vacancies/{job_id}")
+    st.html(
+        f'<div class="focus-detail"><strong>{escape(record["position"])}</strong>'
+        f"<small>{escape(record['company'] or '')} · {escape(record['location'] or '')}</small></div>"
+    )
+    url = record.get("job_description_url") or ""
+    if website_host(url):
+        st.link_button("Open original listing", url, icon=":material/open_in_new:")
+    if SETTINGS.environment == "local":
+        feedback_controls(request, job_id, record.get("preference"), "shortlist")
+    explain_score(record)
+    if record.get("description"):
+        with st.expander("Saved job description"):
+            st.text(record["description"])
 
 
 def close_linkedin_button(vacancy_id):
@@ -729,6 +856,8 @@ def local_date(value):
 
 
 def vacancy_explorer(sector=None, *, undated=False):
+    from app.reporting import export_table
+
     params: dict = {}
     sector_page = sector is not None
     all_roles = not sector_page and not undated
@@ -949,6 +1078,8 @@ def vacancy_explorer(sector=None, *, undated=False):
             else:
                 st.caption("Open the employer listing for the full job description.")
             table(record["evidence"])
+            from app.operations import STATUSES
+
             with st.form("vacancy-application"):
                 state = st.selectbox("Application status", STATUSES)
                 notes = st.text_area("Private notes", max_chars=4000)
@@ -1170,11 +1301,7 @@ def recruiter_directory(rows, names):
                 if row["enabled"]
                 else None,
                 "Page": url if url and website_host(url) else None,
-                "Last success": pd.to_datetime(when, utc=True)
-                .tz_convert(SETTINGS.timezone)
-                .strftime("%d %b %Y · %H:%M")
-                if when
-                else None,
+                "Last success": local_time(when, SETTINGS.timezone) if when else None,
                 "Shared with": names.get(row["shared_source"]),
             }
         )
@@ -1347,11 +1474,7 @@ def advertiser_details(row, names, evidence):
     st.html(f"<h3>{escape(lead['employer'])}</h3>")
     observation = lead["observation"]
     seen = observation.get("last_seen_utc")
-    last_seen = (
-        pd.to_datetime(seen, utc=True).tz_convert(SETTINGS.timezone).strftime("%d %b %Y")
-        if seen
-        else lead["observed_on_utc"]
-    )
+    last_seen = local_date(seen).strftime("%d %b %Y") if seen else lead["observed_on_utc"]
     st.caption(f"{evidence(lead)} · Last observed {last_seen}")
     if other := lead["possible_overlap"]:
         st.warning(f"Check existing coverage under {names.get(other, other)} before approving.")
@@ -1729,6 +1852,8 @@ LINKEDIN_SEARCHES = {
 
 
 def yahoo_import():
+    from app.mail import YAHOO_ALERT_FOLDER, yahoo_alerts
+
     st.markdown(
         f"Create a **{YAHOO_ALERT_FOLDER}** folder in Yahoo Mail and move your LinkedIn job alerts there. "
         "Generate a [Yahoo app password](https://help.yahoo.com/kb/account/sln15241.html) for ECIA. "
@@ -1766,6 +1891,8 @@ def yahoo_progress(run_id):
 
 
 def linkedin_alerts():
+    from app.reporting import export_table
+
     local = SETTINGS.environment == "local" and API_URL == "http://127.0.0.1:8000"
     automatic = local and SETTINGS.linkedin_auto_import
     if automatic:
@@ -1954,6 +2081,8 @@ def opportunities():
     elif section == "Daily brief":
         brief_view(get, request)
     elif section == "Hiring radar":
+        from dashboard.radar import radar_view
+
         radar_view(get, request)
     elif section == "AI discovery":
         insights_view(get, request, navigate, SETTINGS.timezone)
@@ -1985,6 +2114,7 @@ def settings_page():
         tools = {
             "Source coverage": source_coverage,
             "Source performance": lambda: performance_view(get, request),
+            "Publisher expansion": lambda: expansion_view(get, request),
             "Publisher discovery": lambda: discovery_view(get, request),
             "Source onboarding": source_onboarding,
             "Employer registry": employer_registry,
@@ -2007,8 +2137,9 @@ if st.session_state.get("current_page", "Overview") not in PAGES:
     st.session_state["current_page"] = "Overview"
 with st.sidebar:
     st.html(
-        '<div class="ecia-brand"><div class="ecia-logo">↗</div><div><strong>ECIA</strong>'
-        "<small>Career intelligence</small></div></div>"
+        '<div class="ecia-brand"><div class="ecia-logo" aria-hidden="true"><i></i><i></i><i></i></div>'
+        "<div><strong>ECIA</strong><small>Career intelligence</small></div></div>"
+        '<div class="ecia-nav-title">Workspace</div>'
     )
     page = st.radio(
         "Executive intelligence",
@@ -2017,7 +2148,14 @@ with st.sidebar:
         label_visibility="collapsed",
         key="current_page",
     )
+    if SETTINGS.environment == "local":
+        st.html(
+            '<div class="ecia-local"><i></i>Local workspace<small>Greece · '
+            f"{escape(SETTINGS.timezone)}</small></div>"
+        )
 if page != "Overview":
+    st.session_state.pop("shortlist-snapshot", None)
+    st.session_state.pop("focus-page", None)
     st.title(page)
 try:
     if page == "Overview":

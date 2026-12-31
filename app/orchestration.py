@@ -26,6 +26,7 @@ from app.models import (
     Vacancy,
 )
 from app.profile import get_profile
+from app.publisher_metrics import EXECUTIVE_DAYS, executive_route, executive_search_order
 from app.ranking import GREECE_BASED
 from app.registry import employer_for, excluded_source_ids, interval, normalize
 from app.vacancies import ingest, profile_match_filter
@@ -120,6 +121,7 @@ def enqueue(
     full_registry: bool = False,
     source_ids: set[str] | None = None,
     onboarding_ids: set[str] | None = None,
+    settings: Settings | None = None,
 ) -> SearchRun:
     query = select(Source).where(Source.id.not_in(excluded_source_ids()))
     now = utcnow()
@@ -161,8 +163,18 @@ def enqueue(
             search_order,
             Source.next_due.asc().nulls_first(),
             Source.priority.desc(),
+            Source.id,
         )
     ).all()
+    selected = [source.id for source in sources]
+    if full_registry:
+        settings = settings or Settings()
+        routes = executive_search_order(
+            session, EXECUTIVE_DAYS, settings.timezone, now, settings.environment
+        )
+        # Keep every selected source and the existing relative order of the remainder.
+        rank = {sid: index for index, sid in enumerate(routes)}
+        selected.sort(key=lambda sid: rank.get(sid, len(rank)))
     run = SearchRun(
         scope={
             "source_id": source_id,
@@ -172,11 +184,34 @@ def enqueue(
             "mode": mode,
             "full_registry": full_registry,
         },
-        selected=[source.id for source in sources],
+        selected=selected,
         status="queued",
     )
     session.add(run)
     session.flush()
+    return run
+
+
+def queue_executive_search(session: Session, settings: Settings, days: int, ids: list[str]) -> SearchRun:
+    """Rebuild the order on the server. Never expand a submitted selection."""
+    selected = set(ids)
+    if days not in {7, 30, 90} or not selected or len(ids) != len(selected):
+        raise ValueError("Select distinct publishers from one performance period.")
+    routes = executive_search_order(session, days, settings.timezone, utcnow(), settings.environment)
+    if not selected <= routes.keys():
+        raise ValueError("Publisher evidence or access changed. Refresh Source performance.")
+    pending = select(SearchRun).where(SearchRun.status.in_(("running", "queued", "paused")))
+    if any(selected.intersection(run.selected) for run in session.scalars(pending)):
+        raise ValueError("A selected publisher already has a pending search. Check collection history.")
+    run = enqueue(session, mode="executive_publishers", source_ids=selected)
+    if set(run.selected) != selected:
+        raise ValueError("Publisher selection changed. Refresh Source performance.")
+    run.selected = [sid for sid in routes if sid in selected]
+    run.scope = {
+        **run.scope,
+        "performance_days": days,
+        "_executive_routes": {sid: routes[sid] for sid in run.selected},
+    }
     return run
 
 
@@ -238,6 +273,16 @@ async def collect_one(engine: Engine, client: PublicHTTP, run_id: int, source_id
         if not source.enabled:
             session.add(registry_skip(run_id, source))
             return True
+        focused = run.scope.get("mode") == "executive_publishers"
+        if focused:
+            route = executive_route(
+                source, session.get(SourcePolicy, source_id), utcnow(), client.settings.environment
+            )
+            if not route or route != run.scope.get("_executive_routes", {}).get(source_id):
+                skip = registry_skip(run_id, source)
+                skip.error = "Publisher route or availability changed after selection"
+                session.add(skip)
+                return True
         execution = Execution(run_id=run_id, source_id=source.id, outcome="running")
         session.add(execution)
         session.flush()
@@ -263,6 +308,10 @@ async def collect_one(engine: Engine, client: PublicHTTP, run_id: int, source_id
         source.last_attempt = execution.started_at
         try:
             spec = source_spec(session, source)
+            if focused:
+                spec = spec.model_copy(
+                    update={"options": {**spec.options, "registered_redirects_only": True}}
+                )
         except ValueError:
             execution.outcome = "configuration_missing"
             execution.error = "Invalid source configuration"
@@ -454,6 +503,7 @@ async def run_collection(
                 return None
             active_id = run.id
             sources = list(run.selected)
+            review_sites = run.scope.get("mode") == "site_review"
             check_alerts = (
                 settings.linkedin_auto_import
                 and run.scope.get("mode")
@@ -463,7 +513,12 @@ async def run_collection(
             )
             advance_onboarding = bool(run.scope.get("full_registry")) or (
                 run.scope.get("mode")
-                in {"recruiter_onboarding", "advertiser_review", "advertiser_onboarding"}
+                in {
+                    "recruiter_onboarding",
+                    "advertiser_review",
+                    "advertiser_onboarding",
+                    "publisher_onboarding",
+                }
             )
             run.status = "running"
             run.started_at = run.started_at or utcnow()
@@ -485,6 +540,11 @@ async def run_collection(
         if check_alerts:
             await import_search_alerts(engine, settings, active_id)
         async with client_factory(settings, engine) as client:
+            if review_sites:
+                from app.site_review import run_reviews
+
+                await run_reviews(engine, client, active_id)
+                return active_id
             if advance_onboarding:
                 from app.onboarding import advance_registry
 

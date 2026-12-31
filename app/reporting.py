@@ -30,11 +30,10 @@ from app.models import (
     Vacancy,
 )
 from app.orchestration import SUCCESS, validated_shipping_count, whole_registry_filter
+from app.publisher_metrics import GLOBAL_GOAL, GREECE_GOAL, goal, registrations_needed, weekly_publishers
 from app.ranking import GREECE_BASED
 from app.registry import excluded_source_ids, is_operational, is_vacancy_publisher, slug
 from app.vacancies import profile_match_filter
-
-PUBLISHER_TARGET = 500
 
 
 def recent_active_vacancies(
@@ -106,8 +105,11 @@ def local_day(timezone: str, now: datetime | None = None) -> tuple[datetime, dat
     )
 
 
-def coverage(session: Session, start: datetime, end: datetime) -> dict[str, Any]:
-    sources = session.scalars(select(Source).where(Source.id.not_in(excluded_source_ids()))).all()
+def coverage(
+    session: Session, start: datetime, end: datetime, *, sources: list[Source] | None = None
+) -> dict[str, Any]:
+    if sources is None:
+        sources = list(session.scalars(select(Source).where(Source.id.not_in(excluded_source_ids()))))
     in_scope = {source.id for source in sources}
     enabled = {source.id for source in sources if source.enabled}
     now = utcnow()
@@ -122,8 +124,8 @@ def coverage(session: Session, start: datetime, end: datetime) -> dict[str, Any]
     ):
         if run.scope.get("due_only"):
             due_selections.update(in_scope.intersection(run.selected))
-    attempts = session.scalars(
-        select(Execution)
+    attempts = session.execute(
+        select(Execution.source_id, Execution.outcome, Execution.finished_at)
         .where(
             or_(
                 and_(Execution.started_at >= start, Execution.started_at < end),
@@ -193,6 +195,17 @@ def coverage(session: Session, start: datetime, end: datetime) -> dict[str, Any]
 
     pending = vacancy_publishers - enabled
     statuses = {sid: status for sid, status, _ in routes}
+
+    def progress(group: set[str], target_pct: int) -> dict:
+        live = len(group & operational)
+        return {
+            **goal(len(group), live, len(group & enabled), target_pct),
+            "registrations_needed": registrations_needed(len(group), live, target_pct),
+        }
+
+    global_goal = progress(vacancy_publishers, GLOBAL_GOAL)
+    greek_goal = progress(greek_publishers, GREECE_GOAL)
+    outside = Counter(statuses.get(sid, "unreviewed") for sid in pending)
     return {
         "discovered": len(sources),
         "validated": sum(source.verification_status == "validated" for source in sources),
@@ -214,9 +227,14 @@ def coverage(session: Session, start: datetime, end: datetime) -> dict[str, Any]
         "vacancy_publisher_coverage": {
             "all": publisher_coverage(vacancy_publishers),
             "greece": publisher_coverage(greek_publishers),
-            "target": PUBLISHER_TARGET,
-            "remaining": max(0, PUBLISHER_TARGET - len(operational & vacancy_publishers)),
-            "outside_by_status": dict(Counter(statuses.get(sid, "unreviewed") for sid in pending)),
+            "target": global_goal["target"],
+            "remaining": global_goal["remaining"],
+            "goals": {"all": global_goal, "greece": greek_goal},
+            "milestones": [progress(vacancy_publishers, p) for p in (55, 60, 65, 70)],
+            "outside_by_status": dict(outside),
+            "outside_greece_by_status": dict(
+                Counter(statuses.get(sid, "unreviewed") for sid in pending & greek_publishers)
+            ),
             "directories": sum(
                 source.category == "directory" or source.category.endswith("_directory")
                 for source in sources
@@ -400,6 +418,7 @@ def source_rows(session: Session) -> list[dict]:
 
 def summary(session: Session, timezone: str) -> dict:
     start, end, _ = local_day(timezone)
+    sources = list(session.scalars(select(Source).where(Source.id.not_in(excluded_source_ids()))))
     weekly_total, weekly_verified, weekly_related, weekly_scientific = session.execute(
         select(
             func.count(),
@@ -415,31 +434,31 @@ def summary(session: Session, timezone: str) -> dict:
             profile_match_filter(),
         )
     ).one()
-    active = (
-        select(Vacancy)
-        .outerjoin(Match)
+    recent = session.execute(
+        select(
+            Match.tier,
+            func.count().label("total"),
+            func.count().filter(Vacancy.verification_status == "verified_active").label("verified"),
+            func.count().filter(Match.gate == "eligible").label("eligible"),
+        )
+        .select_from(Vacancy)
+        .join(Match)
         .where(
             Vacancy.eligibility == GREECE_BASED,
             recent_active_vacancies(),
             profile_match_filter(),
         )
-    )
-    tiers = dict(
-        session.execute(
-            active.with_only_columns(Match.tier, func.count(), maintain_column_froms=True).group_by(
-                Match.tier
-            )
-        )
-        .tuples()
-        .all()
-    )
+        .group_by(Match.tier)
+    ).all()
+    tiers = {row.tier: row.total for row in recent}
     return {
-        **coverage(session, start, end),
+        **coverage(session, start, end, sources=sources),
+        "weekly_publishers": weekly_publishers(session, timezone, utcnow(), registry=sources),
         "thresholds": load_yaml(CONFIG / "scoring.yaml")["thresholds"],
         "opportunity_levels": {
             level: tiers.get(level, 0) for level in ("priority", "strong", "exploratory")
         },
-        "new_vacancies": session.scalar(select(func.count()).select_from(active.subquery())),
+        "new_vacancies": sum(tiers.values()),
         "weekly_matches": weekly_total,
         "weekly_related": weekly_related,
         "weekly_scientific": weekly_scientific,
@@ -454,23 +473,8 @@ def summary(session: Session, timezone: str) -> dict:
                 profile_match_filter(),
             )
         ),
-        "verified_active": session.scalar(
-            select(func.count()).select_from(
-                active.where(Vacancy.verification_status == "verified_active").subquery()
-            )
-        ),
-        "priority": session.scalar(
-            select(func.count())
-            .select_from(Match)
-            .join(Vacancy)
-            .where(
-                Match.tier == "priority",
-                Match.gate == "eligible",
-                recent_active_vacancies(),
-                Vacancy.eligibility == GREECE_BASED,
-                profile_match_filter(),
-            )
-        ),
+        "verified_active": sum(row.verified for row in recent),
+        "priority": sum(row.eligible for row in recent if row.tier == "priority"),
         "new_employers": session.scalar(
             select(func.count())
             .select_from(Employer)
@@ -541,11 +545,15 @@ def generate(
     metrics = summary(session, timezone)
     audit = coverage(session, start, end)
     publishers = audit["vacancy_publisher_coverage"]
-    progress = (
-        f"{publishers['remaining']} more operational publishers needed to reach {publishers['target']}."
-        if publishers["remaining"]
-        else f"Goal of {publishers['target']} operational publishers reached."
+    progress = " ".join(
+        f"{label} goal {g['percent']}% · {g['remaining']} more operational publishers needed, "
+        f"including at least {g['minimum_new']} outside the enabled group."
+        for label, g in (
+            ("Global", publishers["goals"]["all"]),
+            ("Greece", publishers["goals"]["greece"]),
+        )
     )
+    weekly = metrics["weekly_publishers"]
     latest_search = session.scalar(
         select(SearchRun)
         .where(whole_registry_filter(), SearchRun.status == "completed", SearchRun.finished_at >= start)
@@ -737,6 +745,9 @@ def generate(
                     f"{publishers['greece']['operational']} of {publishers['greece']['registered']} "
                     f"publishers tagged Greece. {publishers['all']['indexed_operational']} use indexed listings. "
                     f"{progress}",
+                    f"First discoveries over seven calendar days · {weekly['publishers']} publishers "
+                    f"supplied {weekly['matches']} profile matches, including {weekly['strong']} Strong and "
+                    f"{weekly['priority']} Priority. Historical discoveries can include closed roles.",
                     f"The registry also tracks {publishers['directories']} directories, "
                     f"{publishers['ats_vendors']} ATS vendors and {publishers['shared_entries']} "
                     "entries whose vacancy collection is shared with another source.",

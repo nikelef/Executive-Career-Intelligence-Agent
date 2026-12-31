@@ -52,6 +52,13 @@ def is_recruiter(source: Source) -> bool:
     )
 
 
+def is_direct_employer(source: Source) -> bool:
+    """Include employer-operated ATS boards, excluding recruiter and indexed accounts."""
+    return (source.category == "employer" or source.category.endswith("_employer")) and not is_recruiter(
+        source
+    )
+
+
 @cache
 def recruiter_firm_ids() -> frozenset[str]:
     return frozenset(load_yaml(CONFIG / "onboarding.yaml").get("recruiter_firms", []))
@@ -197,6 +204,18 @@ def employer_for(session: Session, name: str, sector: str | None = None) -> Empl
 
 
 def retire_unrelated_website(source: Source, spec: SourceSpec) -> None:
+    if source.id == "seed-avin-international" and not source.enabled:
+        # The site disclaims affiliation with the employer in its own terms.
+        options = dict(source.settings.get("options", {}))
+        old = "https://avinfleet.com/"
+        if (
+            source.settings.get("base_url") == old
+            and source.settings.get("access_policy") == "pending"
+            and not source.settings.get("career_url")
+            and (options.get("website_research") or {}).get("website_url") == old
+        ):
+            options["superseded_website_research"] = options.pop("website_research")
+            source.settings = {**source.settings, "options": options, "base_url": None}
     if source.id == "seed-titan" and source.settings.get("career_url") == spec.career_url:
         options = dict(source.settings.get("options", {}))
         if (options.get("website_research") or {}).get("website_url") == "https://one-titan.com/":

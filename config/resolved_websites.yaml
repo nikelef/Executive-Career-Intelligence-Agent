@@ -846,14 +846,6 @@ seed-aviationcv:
   publisher: AviationCV
   recorded_utc: '2026-12-09T21:21:02.592249'
   website: https://www.aviationcv.com/
-seed-avin-international:
-  careers_page: null
-  evidence_url: https://avinfleet.com/terms-policies-en-gr
-  kind: first_party
-  name: Avin International
-  publisher: Avin International
-  recorded_utc: '2026-12-09T21:21:02.463317'
-  website: https://avinfleet.com/
 seed-avio:
   careers_page: null
   evidence_url: https://www.wikidata.org/wiki/Q791069

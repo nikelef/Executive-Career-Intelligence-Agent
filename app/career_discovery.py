@@ -19,10 +19,15 @@ from collectors.http import CollectionError, PublicHTTP
 
 CAREER_LABEL = re.compile(
     r"\b(?:careers?|job opportunities|job openings|job positions|shore[- ]based jobs|open positions|vacanc(?:ies|y)|"
-    r"work with us|join (?:us|our (?:team|people))|"
-    r"καριερα|καριερασ|σταδιοδρομιασ?|θεσεισ εργασιασ|ευκαιριεσ εργασιασ|προσληψεισ)\b"
+    r"work (?:with|for) us|join (?:us|our (?:team|people))|employment opportunities|"
+    r"καριερασ?|σταδιοδρομιασ?|(?:θεσεισ|ευκαιριεσ) (?:εργασιασ|απασχολησησ)|προσληψεισ|"
+    r"προσληψη προσωπικου|προκηρυξεισ θεσεων|εργαστειτε μαζι μασ|"
+    r"γιν(?:ε|ετε) (?:μελοσ|μεροσ) τησ ομαδασ μασ)\b"
 )
-CAREER_PATH = re.compile(r"(?:^|/)(?:careers?|jobs?|vacancies|open-positions|kariera)(?:/|$)", re.I)
+CAREER_PATH = re.compile(
+    r"(?:^|/)(?:careers?|jobs?|vacancies|open-positions|kariera|theseis-ergasias|proslipseis)(?:/|$)",
+    re.I,
+)
 ATS_HOSTS = {
     "apply.workable.com": "Workable",
     "jobs.lever.co": "Lever",
@@ -35,6 +40,7 @@ ATS_HOSTS = {
     "apply.smartcv.co": "SmartCV",
 }
 ATS_SUFFIXES = {
+    ".icims.com": "iCIMS",
     ".recruitee.com": "Recruitee",
     ".teamtailor.com": "Teamtailor",
     ".jobs.personio.com": "Personio",
@@ -57,7 +63,7 @@ def careers_links(html: str, homepage: str) -> list[dict[str, str]]:
     domain = website_host(homepage)
     candidates: dict[str, dict[str, str]] = {}
     for node in soup.select("a[href], iframe[src]"):
-        label = node.get_text(" ", strip=True) or str(node.get("title") or "")
+        label = node.get_text(" ", strip=True) or str(node.get("aria-label") or node.get("title") or "")
         try:
             url, _ = urldefrag(urljoin(homepage, str(node.get("href") or node.get("src"))))
         except ValueError:
@@ -77,6 +83,7 @@ def careers_links(html: str, homepage: str) -> list[dict[str, str]]:
             (host == domain or (domain and host.endswith("." + domain)))
             and (
                 CAREER_LABEL.search(normalize(label))
+                or CAREER_LABEL.search(normalize(path))
                 or CAREER_PATH.search(path)
                 or host.startswith(("careers.", "career.", "jobs."))
             )

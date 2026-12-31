@@ -6,11 +6,26 @@ from app.career_discovery import careers_links, targets
 from app.config import SourceSpec
 from app.db import utcnow
 from app.models import Source
-from app.registry import import_registry, save_source
+from app.registry import import_registry, retire_unrelated_website, save_source
 from app.reporting import source_rows
 from app.source_websites import WebsiteLead, apply_website, directory_leads, identity_key
 from collectors.base_collector import Collected
 from collectors.web import WebCollector
+
+
+def test_avin_retirement_preserves_evidence_and_unrelated_local_decisions(session):
+    spec = SourceSpec(source_id="seed-avin-international", name="Avin International")
+    source = save_source(session, spec)
+    old = "https://avinfleet.com/"
+    apply_website(source, WebsiteLead(spec.name, old, old, spec.name, "first_party"))
+    evidence = source.settings["options"]["website_research"]
+    retire_unrelated_website(source, spec)
+    assert source.settings["base_url"] is None
+    assert source.settings["options"]["superseded_website_research"] == evidence
+    other = "https://example.org/"
+    apply_website(source, WebsiteLead(spec.name, other, other, spec.name, "first_party"))
+    retire_unrelated_website(source, spec)
+    assert source.settings["base_url"] == other
 
 
 def test_career_discovery_keeps_first_party_and_known_public_ats_leads():
@@ -29,6 +44,24 @@ def test_career_discovery_keeps_first_party_and_known_public_ats_leads():
             "label": "Θέσεις εργασίας",
             "platform": "Employer website",
         },
+    ]
+
+
+def test_greek_career_labels_and_icims_are_only_discovery_hints():
+    html = """
+       <a href="/people" aria-label="Εργαστείτε μαζί μας"></a>
+       <a href="/el/πρόσληψη-προσωπικού/">Νέα</a>
+       <a href="/procurement">Προκηρύξεις</a>
+       <a href="https://careers-example.icims.com/">Career opportunities</a>
+       <a href="https://example.icims.com.unrelated.test/">Career opportunities</a>
+       <a href="https://unrelated.test/theseis-ergasias">Θέσεις εργασίας</a>
+    """
+    rows = careers_links(html, "https://employer.example/")
+    assert rows[0]["platform"] == "iCIMS"
+    assert [r["url"] for r in rows] == [
+        "https://careers-example.icims.com/",
+        "https://employer.example/people",
+        "https://employer.example/el/πρόσληψη-προσωπικού/",
     ]
 
 

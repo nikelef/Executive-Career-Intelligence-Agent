@@ -1,3 +1,4 @@
+from functools import cache
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -115,3 +116,8 @@ class SourceSpec(BaseModel):
 def load_yaml(path: Path) -> Any:
     with path.open(encoding="utf-8") as handle:
         return yaml.safe_load(handle)
+
+
+@cache
+def careernet_accounts() -> dict:
+    return load_yaml(CONFIG / "sources.yaml")["careernet_accounts"]

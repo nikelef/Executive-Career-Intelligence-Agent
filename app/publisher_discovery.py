@@ -3,14 +3,16 @@
 import re
 from collections import Counter, defaultdict
 from dataclasses import asdict, dataclass, field
+from datetime import datetime, timedelta
 from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.advertisers import DIRECTORIES, observed_account, pending_advertiser
+from app.advertisers import DIRECTORIES, Advertiser, observed_account, pending_advertiser
 from app.career_discovery import ATS_HOSTS, ATS_SUFFIXES
 from app.config import SourceSpec
+from app.db import utcnow
 from app.models import (
     Discovery,
     Employer,
@@ -61,7 +63,6 @@ HOSTS = {
 }
 SUFFIXES = {
     **ATS_SUFFIXES,
-    ".icims.com": "iCIMS",
     ".myworkdayjobs.com": "Workday",
     ".successfactors.eu": "SAP SuccessFactors",
 }
@@ -140,24 +141,75 @@ def public_history(session: Session, *, counts_only: bool = False) -> dict[str, 
     return dict(history)
 
 
-def directory_accounts(session: Session):
-    for board in DIRECTORIES:
-        latest = session.scalar(
-            select(OnboardingAttempt)
-            .filter_by(source_id=board, phase="directory_accounts", outcome="directory_checked")
-            .order_by(OnboardingAttempt.checked_at.desc(), OnboardingAttempt.id.desc())
-            .limit(1)
+@dataclass(frozen=True)
+class DirectoryEvidence:
+    account: Advertiser
+    seen_run: int
+    seen_at: datetime
+    latest_run: int
+    latest_at: datetime
+
+    @property
+    def current(self) -> bool:
+        return self.seen_run == self.latest_run
+
+    def observation(self) -> dict:
+        return {
+            "state": "observed" if self.current else "not_seen",
+            "run_id": self.latest_run,
+            "checked_utc": self.latest_at.isoformat(),
+            "last_seen_utc": self.seen_at.isoformat(),
+            "last_seen_run": self.seen_run,
+        }
+
+
+def directory_accounts(session: Session) -> dict[str, DirectoryEvidence]:
+    """Keep recent directory leads when an advertiser rotates off the latest page."""
+    latest: dict[str, OnboardingAttempt] = {}
+    found: dict[str, DirectoryEvidence] = {}
+    labels: dict[str, set[str]] = defaultdict(set)
+    identities: dict[str, set[str]] = defaultdict(set)
+    ambiguous = set()
+    now = utcnow()
+    snapshots = session.scalars(
+        select(OnboardingAttempt)
+        .filter_by(phase="directory_accounts", outcome="directory_checked")
+        .where(
+            OnboardingAttempt.source_id.in_(DIRECTORIES),
+            OnboardingAttempt.checked_at.between(now - timedelta(days=14), now),
         )
-        if not latest or latest.url != DIRECTORIES[board]:
+        .order_by(OnboardingAttempt.checked_at.desc(), OnboardingAttempt.id.desc())
+    )
+    for snapshot in snapshots:
+        board = snapshot.source_id
+        if snapshot.url != DIRECTORIES[board]:
             continue
-        links = latest.details.get("accounts", [])
+        newest = latest.setdefault(board, snapshot)
+        links = snapshot.details.get("accounts", [])
         names = Counter(label for label, _ in links)
         urls = Counter(url for _, url in links)
         for label, url in links:
-            if names[label] != 1 or urls[url] != 1:
+            row = observed_account(board, label, url, snapshot.checked_at.date().isoformat())
+            if not row:
                 continue
-            if row := observed_account(board, label, url, latest.checked_at.date().isoformat()):
-                yield row
+            sid = row.source_id
+            labels[sid].add(normalize(label))
+            identities[identity_key(label)].add(sid)
+            if names[label] != 1 or urls[url] != 1:
+                ambiguous.add(sid)
+            evidence = DirectoryEvidence(
+                row, snapshot.run_id, snapshot.checked_at, newest.run_id, newest.checked_at
+            )
+            # Both CareerNet directories can show the same account number.
+            if sid not in found or (evidence.current and not found[sid].current):
+                found[sid] = evidence
+    return {
+        sid: item
+        for sid, item in found.items()
+        if sid not in ambiguous
+        and len(labels[sid]) == 1
+        and len(identities[identity_key(item.account.advertiser)]) == 1
+    }
 
 
 def named_company(name: str) -> bool:
@@ -216,9 +268,9 @@ def discovery_rows(session: Session) -> list[dict[str, Any]]:
         ):
             if url:
                 urls.setdefault(url.rstrip("/"), source.id)
-                if account := re.search(r"[?&](?:customer|bg)=([\da-f-]+)/?$", url):
+                if match := re.search(r"[?&](?:customer|bg)=([\da-f-]+)/?$", url):
                     if platform(url) in {"CareerNet", "Marine CareerNet", "Jobfind"}:
-                        accounts.add(account[1])
+                        accounts.add(match[1])
         if host := website_host(source.settings.get("base_url") or ""):
             if not platform(source.settings.get("base_url")):
                 domains[host].add(source.id)
@@ -308,7 +360,8 @@ def discovery_rows(session: Session) -> list[dict[str, Any]]:
         )
 
     # Keys shared by CareerNet's two front ends must not create parallel accounts.
-    for account in directory_accounts(session):
+    for evidence in directory_accounts(session).values():
+        account = evidence.account
         key = identity_key(account.advertiser)
         if (
             account.source_id in ids
@@ -328,6 +381,11 @@ def discovery_rows(session: Session) -> list[dict[str, Any]]:
             account.url,
             url=account.url,
             market="GR",
+        )
+        rows[-1].update(
+            directory_current=evidence.current,
+            directory_seen_utc=evidence.seen_at.isoformat(),
+            directory_run=evidence.seen_run,
         )
         known[key] = account.source_id
         accounts.add(account.account)
@@ -407,7 +465,7 @@ def stage_leads(session: Session, selected: dict[str, str]) -> dict[str, str]:
         select(Source.id).where(Source.id.in_(selected.keys())).limit(1)
     ):
         raise ValueError("This lead changed or already has a source. Refresh discovery.")
-    accounts = {(a.source_id, a.url): a for a in directory_accounts(session)}
+    accounts = directory_accounts(session)
     for key, row in rows.items():
         save_source(session, _lead_spec(session, row, accounts), replace=False)
     return {entry.source_id: entry.status for entry in sync_registry(session, set(selected))}
@@ -418,13 +476,22 @@ def _lead_spec(session: Session, row: dict, accounts: dict) -> SourceSpec:
     options: dict[str, Any] = {"discovery_evidence": row["evidence"]}
     homepage = None
     if row["origin"] == "Board":
-        account = accounts.get((key, row["evidence"]))
-        if not account:
+        evidence = accounts.get(key)
+        if (
+            not evidence
+            or evidence.account.url != row["evidence"]
+            or evidence.account.advertiser != name
+        ):
             raise ValueError("Refresh the board evidence before review")
+        account = evidence.account
         options.update(
             {
                 "directory_account": {**asdict(account), "sector": row["sector"]},
-                account.key: {**account.lead(), "sector": row["sector"]},
+                account.key: {
+                    **account.lead(),
+                    "sector": row["sector"],
+                    "observation": evidence.observation(),
+                },
             }
         )
     elif row["origin"] == "Directory":

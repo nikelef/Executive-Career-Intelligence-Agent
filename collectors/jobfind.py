@@ -21,6 +21,10 @@ EMPTY = "Δεν βρέθηκαν αποτελέσματα για την αναζ
 MAX_ACCOUNT_PAGES = 28
 
 
+class ResultCountChanged(ValueError):
+    """The live account changed during pagination."""
+
+
 def advertisers(html: str) -> set[tuple[str, str]]:
     page = BeautifulSoup(html, "lxml")
     title = page.select_one("h1.sectiontitleextra")
@@ -100,7 +104,7 @@ async def listing_paths(client: PublicHTTP, spec: SourceSpec, result: Collected,
         result.response_status = page.status_code
         links, total, following = account_page(page.text, spec.options["jobfind_company"])
         if expected is not None and total != expected:
-            raise ValueError("Jobfind employer result count changed between pages")
+            raise ResultCountChanged("Jobfind employer result count changed between pages")
         expected = total
         paths.extend(links)
         seen.update(path.rstrip("/") for path in links)
@@ -135,7 +139,12 @@ async def collect_jobfind(
     result = Collected()
     advertisers = {normalize(name) for name in spec.options["jobfind_advertisers"]}
     try:
-        paths = await listing_paths(client, spec, result, url)
+        try:
+            paths = await listing_paths(client, spec, result, url)
+        except ResultCountChanged:
+            # Discard the mixed snapshot before opening any job. Only a complete,
+            # independently consistent second pass can supply advertisements.
+            paths = await listing_paths(client, spec, result, url)
         for path in paths:
             ad_url = urljoin(url, path)
             if (saved := details.get(ad_url)) and normalize(saved.company) in advertisers:

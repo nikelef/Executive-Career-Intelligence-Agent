@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.advertisers import DIRECTORIES, account_for, ready_advertiser, refresh_advertisers
 from app.career_discovery import DISCOVERY_ACTION, Target, check_homepage
-from app.config import CONFIG, SourceSpec, load_yaml
+from app.config import CONFIG, SourceSpec, careernet_accounts, load_yaml
 from app.db import utcnow
 from app.models import (
     OnboardingAttempt,
@@ -103,11 +103,6 @@ def record_advertisers(
 @cache
 def onboarding_policy() -> dict:
     return load_yaml(CONFIG / "onboarding.yaml")
-
-
-@cache
-def careernet_accounts() -> dict:
-    return load_yaml(CONFIG / "sources.yaml")["careernet_accounts"]
 
 
 def review_details(entry: SourceOnboarding) -> dict:

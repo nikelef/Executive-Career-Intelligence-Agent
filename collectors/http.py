@@ -124,6 +124,16 @@ class PublicHTTP:
 
     def destination(self, url: str, spec: SourceSpec) -> tuple[str, str, int]:
         host, origin, port = self._destination_parts(url)
+        if account := spec.options.get("smartcv_account"):
+            parts = urlsplit(url)
+            if (
+                origin != "https://apply.smartcv.co"
+                or parts.query
+                or not re.fullmatch(
+                    rf"/(?:robots\.txt|{re.escape(account)}(?:/job/[\w-]+)?/?)", parts.path
+                )
+            ):
+                raise CollectionError("access_prohibited", "Outside the approved SmartCV account")
         allowed = {entry.lower().rstrip(".") for entry in spec.allowed_hosts}
         if host not in allowed and not any(
             target == host and previous in allowed
@@ -170,6 +180,8 @@ class PublicHTTP:
         ):
             url = ISG_SEARCH + "?" + urlsplit(url).query
         target, target_origin, _ = self._destination_parts(url)
+        if spec.options.get("registered_redirects_only") and target not in spec.allowed_hosts:
+            raise CollectionError("access_prohibited", f"Unregistered redirect host {target}")
         alias = canonical_host_pair(previous, target)
         if not alias:
             self.destination(url, spec)

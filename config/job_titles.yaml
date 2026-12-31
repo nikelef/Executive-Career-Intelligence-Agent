@@ -154,6 +154,43 @@ profile_focus:
     - 'earth observation|geospatial|satellite|space business unit|mission management|computational fluid dynamics|computational mechanics|cfd|computer vision|robotics'
     - '(?:senior|lead|principal) (?:mechanical|aeronautical|aerospace|avionics|systems|commissioning|reliability)|(?:marine|vessel) (?:technical|engineering|operations)'
     - 'hydro plant supervisor|commissioning engineer|service engineer (?:propulsion|seals)|tactical communications product|μηχανικοσ ενεργειακων συστηματων'
+  # Apply after relevance is established. Match professional skills to equivalent
+  # descriptions of the same discipline, never to a similar job title alone.
+  equivalent_skills:
+    - skill: 'technical support'
+      posting: '\bτεχνικ(?:η|ησ) υποστηριξ(?:η|ησ)\b'
+    - skill: 'spare parts'
+      posting: '\bανταλλακτικ(?:α|ων)\b'
+    - skill: 'procurement'
+      posting: '\bπρομηθει(?:εσ|ων) (?:τεχνικου |βιομηχανικου )?(?:εξοπλισμου|ανταλλακτικων|υλικων)\b'
+    - skill: 'technical operations?'
+      posting: '\btechnical operations?\b'
+    - skill: 'mechanical engineering'
+      posting: '\bmechanical (?:(?:(?:and|or) )?(?:electrical|civil|industrial|naval|marine|chemical) ){1,3}engineering\b'
+  # A transferable duty must be supported by a previous job. The work label
+  # and any required field of work must occur in the same employment record.
+  leadership_duties:
+    - label: Project delivery
+      work: '(?:(?:technical|engineering|electrical|construction|senior) )?project (?:manager|management|director|lead)'
+      title: '\b(?:project|programme|construction|engineering|technical|commissioning|drydock|κατασκευησ|τεχνικου|εργου|εργων)\b'
+      domain: &engineering_duties '\b(?:(?:building|civil|power|transport) infrastructure|construction|mechanical|electrical|industrial|manufacturing|commissioning|shipyard|drydockings?|plant|equipment|utility systems|hardware test\w*|machinery|συντηρησ(?:η|ησ|εισ|εων)|κατασκευη\w*|εργοστασιου|τεχνικων εργων|εργοταξι\w*)\b'
+      duty: '\b(?:(?:lead|deliver|manage|oversee|coordinate|supervise|managing|overseeing)(?: \w+){0,7}? projects?(?! manager| director)|(?:track|monitor|control|manage)(?: \w+){0,3} projects? (?:budgets?|schedules?|performance|delivery|execution)|(?:διοικηση|συντονισμ\w*|συντονιζ\w*|διαχειριση|επιβλεπ\w*)(?: (?!εμπειρια)\w+){0,6}? (?:εργων|εργου|κατασκευη))\b'
+      context: '\b(?:budget\w*|schedules?|timelines?|milestones?|χρονοδιαγραμμα\w*|προυπολογισμ\w*|κοστολογησ\w*)\b'
+    - label: Engineering team supervision
+      work: '(?:technical|engineering|technical workshop|maintenance|production|plant|workshop) (?:manager|director|supervisor|lead)|head of (?:engineering|maintenance|technical operations)'
+      title: '\b(?:technical|engineering|construction|maintenance|utilities|plant|production|operations|κατασκευησ|τεχνικου|εργου|εργων)\b'
+      domain: *engineering_duties
+      exclude_duty: '\b(?:sales|commercial|marketing|finance|software|customer service|hr|πωλησεων|εμπορικ\w*)\b'
+      duty: '\b(?:(?:manage|lead|supervise|coach|develop|guide|oversee)(?: \w+){0,5} (?:team|teams|engineers|technicians)|(?:διοικηση|εποπτεια|συντονιζ\w*|συντονισμ\w*|καθοδηγηση|επιβλεψη)(?: \w+){0,5} (?:ομαδα|ομαδασ|προσωπικου|μηχανικουσ|τεχνικων τμηματων))\b'
+    - label: Supplier and tender evaluation
+      work: '(?:strategic )?(?:procurement|sourcing|purchasing|supplier evaluation|tender evaluation)(?: manager)?'
+      duty: '\b(?:(?:review|evaluat\w*|compar\w*|assess\w*)(?: \w+){0,4} (?:tender documentation|supplier proposals?|supplier bids?|vendor bids?|tender offers?)|συγκριτικ\w* πινακ\w* προμηθευτων|αξιολογηση προσφορων προμηθευτων)\b'
+    - label: Vessel operations oversight
+      work: '(?:marine|fleet|technical|vessel|ship) (?:manager|superintendent|director)|superintendent engineer|(?:marine |fleet )?operations manager'
+      field: '\b(?:vessels?|shipping|ships?|maritime|ship management|bulk carriers?|dry bulk|tankers?|shipbuilding|marine engineering)\b'
+      title: '\b(?:fleet|marine|vessel|superintendent|head operator|head of operations|operations manager)\b'
+      context: '\b(?:shipping company|ship management|vessels?|ships?|bulk carriers?|tanker fleet)\b'
+      duty: '\b(?:lead|manage|oversee|supervise|coordinate|overseeing|supervising|coordinating)(?: \w+){0,5} (?:vessels? (?:activities|operations)|fleet operations|wet and dry fleet|dry and wet fleet|wet fleet|dry fleet|dry bulk operations|tanker operations)\b'
   leadership_domains:
     - 'engineering|technical|commissioning|product support|ai|r d|asset performance|mhsqe|health (?:and )?safety'
     - '(?:(?:plant|industrial|equipment|mechanical|electrical) )?maintenance (?:department )?(?:manager|lead|supervisor)|head of (?:plant )?maintenance'
@@ -242,13 +279,62 @@ profile_focus:
   ambiguous_priority:
     - 'managing director|country manager|general manager|business unit director|regional director|project director|programme director|senior programme manager'
   leadership_context:
-    - 'ship management|vessel operations|fleet operations|marine operations|shipyard|newbuilding|propulsion|drydock|docking|maritime safety'
+    - 'ship management|vessel operations|(?:marine|tanker|dry bulk|vessel) fleet operations|vessel schedules?|marine operations|shipyard|newbuilding|propulsion|drydock|docking|maritime safety'
     - 'energy (?:storage|efficiency|management|projects?)|renewable energy|power (?:generation|plant|grid)|wind farms?|photovoltaics?|solar (?:pv|power|plants?)|hydro(?:electric|power)|grid connection|high voltage|decarbonisation|environmental (?:management|compliance)'
     - 'aircraft (?:engineering|maintenance)|aeronautical|aerospace|avionics|satellites?|earth observation|defence (?:systems|programmes?)|radar systems?'
     - 'industrial (?:automation|engineering|expansion)|mechanical engineering|electrical engineering|engineering (?:projects?|design)|commissioning|artificial intelligence|machine learning|computer vision|robotics'
     - 'manufacturing (?:operations|plant|equipment)|industrial (?:maintenance|production|equipment)|plant maintenance|marine engineering|vessel maintenance|hvac systems?|process engineering'
     - 'βιομηχανικη (?:παραγωγη|συντηρηση)|μηχανολογικου εξοπλισμου|ενεργειακη αποδοση|ανανεωσιμεσ πηγεσ ενεργειασ|τεχνικων εργων'
   contextual_leadership:
+    # Match the entire title. Each duty must be present in the description itself.
+    - title: 'επικεφαλησ (?:κατασκευησ και βαριασ συντηρησησ|τεχνικου γραφειου εργου)'
+      evidence: '\b(?:αυτοκινητοδρομ\w*|υποδομων|εργοταξι\w*|civil infrastructure|motorway)\b'
+      duties:
+        - '\b(?:συντονιζ\w*|συντονισμ\w*|coordinat\w*)\b'
+        - '\b(?:επιβλε\w*|εποπτε\w*|oversee\w*|supervis\w*)\b'
+      executive: true
+      reason: Leadership of construction and maintenance or a project technical office
+    - title: 'επικεφαλησ πολιτικοσ μηχανικοσ(?: διαχειρισησ υποδομων)?|lead civil engineer(?: infrastructure management)?'
+      evidence: '\b(?:αυτοκινητοδρομ\w*|εργοταξι\w*|υποδομων|motorway|highway|civil infrastructure)\b'
+      duties:
+        - '\b(?:επιβλε\w*|εποπτε\w*|συντονιζ\w*|συντονισμ\w*|supervis\w*|coordinat\w*)\b'
+      reason: Civil engineering lead supervising infrastructure works
+    - title: 'επικεφαλησ μηχανικοσ (?:commissioning|θεσησ σε λειτουργια)'
+      evidence: '\b(?:μηχανολογικ\w*|ηλεκτρολογικ\w*|mechanical|electrical)\b'
+      duties:
+        - '\b(?:δοκιμ\w*|testing|tests)\b'
+      reason: Lead engineer responsible for commissioning and equipment testing
+    - title: '(?:head of construction|construction (?:manager|director))(?: res (?:and )?new technologies)?'
+      evidence: '\b(?:aviation fuel|renewables?|solar (?:pv|power)|wind farms?|power plants?|high voltage|refiner(?:y|ies)|motorways?|shipyards?)\b'
+      duties:
+        - '\b(?:construction (?:delivery|studies|projects?|supervision)|project delivery)\b'
+        - '\b(?:oversee\w*|oversight|supervis\w*|coordinat\w*)\b'
+      reason: Construction leadership for energy, transport or maritime infrastructure
+    - title: 'head of utilities'
+      evidence: '\b(?:utilities (?:facilities|operations)|utility systems)\b'
+      duties:
+        - '\b(?:preventive maintenance|maintenance programs?|maintenance programmes?)\b'
+        - '\b(?:technical interventions|equipment reliability|engineering team)\b'
+      reason: Technical leadership of utilities operations and maintenance
+    - title: 'operations? manager|head of operations'
+      evidence: '\b(?:εργοστασιου|βιομηχανικησ μοναδασ)\b'
+      duties:
+        - '\b(?:παραγωγικησ διαδικασιασ|προγραμματισμοσ παραγωγησ)\b'
+        - '\b(?:επιβλεψη|εποπτεια|συντονισμοσ) (?:του )?προσωπικου\b'
+      reason: Factory operations and supervision of production personnel
+    - title: '(?:operations? manager|general manager) (?:for )?(?:wet (?:and )?dry|dry (?:and )?wet) fleet'
+      required: true
+      evidence: '\b(?:ship management|shipping company|vessels?|tankers?|bulk carriers?)\b'
+      duties:
+        - '\b(?:oversee|manage|coordinate|supervise|lead)\b'
+        - '\b(?:fleet management|vessel activities|fleet operations|vessel operations)\b'
+      reason: Management of mixed wet and dry shipping fleets
+    - title: 'head operator (?:wet (?:and )?dry|dry (?:and )?wet|wet|dry)(?: fleet)?'
+      evidence: '\b(?:shipping company|ship management|tankers?|bulk carriers?)\b'
+      duties:
+        - '\b(?:lead|oversee|manage|supervise)\b'
+        - '\b(?:fleet operations|vessels? operations)\b'
+      reason: Team lead for vessel operations
     - title: '(?:head of operations|operations? manager (?:for )?(?:wet|dry|tanker|dry bulk) fleet)'
       evidence: '\b(?:shipping company|ship management|vessel operations|tanker fleet|dry bulk fleet|container vessels?)\b'
       reason: Shore-based leadership of shipping operations

@@ -468,8 +468,24 @@ async def test_jobfind_pages_keep_exact_filter_total_and_advertiser(session, mon
             visits.clear()
             with pytest.raises(safe_http.CollectionError):
                 await collect_jobfind(client, spec)
-            assert visits == [url, next_page]
+            assert visits == [url, next_page] * (2 if "(3)" in invalid else 1)
+        # One changing count restarts the listing, discarding the first pass.
         pages[next_page] = last
+        visits.clear()
+        changing = True
+
+        def changed_once(request):
+            nonlocal changing
+            if changing and "pageid=2" in str(request.url):
+                changing = False
+                visits.append(next_page)
+                return httpx.Response(200, text=last.replace("(2)", "(3)"))
+            return handler(request)
+
+        async with PublicHTTP(Settings(), transport=httpx.MockTransport(changed_once)) as changed:
+            refreshed = await collect_jobfind(changed, spec)
+            assert len(refreshed.postings) == 2 and refreshed.pages == 6
+            assert visits[:4] == [url, next_page, url, next_page]
         detail = detail.replace('"title":', '"title"')
         with pytest.raises(safe_http.CollectionError, match="individual"):
             await collect_jobfind(client, spec)

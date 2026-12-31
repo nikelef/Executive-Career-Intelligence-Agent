@@ -116,6 +116,7 @@ class Vacancy(Base):
     __table_args__ = (
         Index("ix_vacancy_identity", "employer_id", "normalized_title", "location"),
         Index("ix_vacancy_score_status", "match_score", "status"),
+        Index("ix_vacancy_recent", "eligibility", "status", "published_at"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -159,7 +160,10 @@ class Vacancy(Base):
 
 class Observation(Base):
     __tablename__ = "vacancy_observations"
-    __table_args__ = (UniqueConstraint("source_id", "identity", "payload_hash"),)
+    __table_args__ = (
+        UniqueConstraint("source_id", "identity", "payload_hash"),
+        Index("ix_observation_current", "vacancy_id", "source_id", "last_seen"),
+    )
     id: Mapped[int] = mapped_column(primary_key=True)
     vacancy_id: Mapped[int] = mapped_column(ForeignKey("vacancies.id"), index=True)
     source_id: Mapped[str] = mapped_column(ForeignKey("sources.id"), index=True)
@@ -203,7 +207,11 @@ class SearchRun(Base):
 
 class Execution(Base):
     __tablename__ = "source_executions"
-    __table_args__ = (Index("ix_execution_run_source", "run_id", "source_id"),)
+    __table_args__ = (
+        Index("ix_execution_run_source", "run_id", "source_id"),
+        Index("ix_execution_newer", "source_id", "started_at", "outcome"),
+        Index("ix_execution_finished", "finished_at"),
+    )
     id: Mapped[int] = mapped_column(primary_key=True)
     run_id: Mapped[int] = mapped_column(ForeignKey("search_runs.id"), index=True)
     source_id: Mapped[str] = mapped_column(ForeignKey("sources.id"), index=True)

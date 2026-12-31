@@ -1633,6 +1633,48 @@ sources:
       site_labels: {'Karystos, 71 GR': 'Karystos, Greece'}
       publication_format: '%d/%m/%Y'
       publication_timezone: Europe/Athens
+  - source_id: eurobulk-gr
+    name: Eurobulk LTD
+    category: employer
+    sector: maritime
+    country: GR
+    base_url: https://www.eurobulk.gr/
+    career_url: https://www.eurobulk.gr/CareersonShore.html
+    collection_method: GET the public shore careers page and check the explicit no-openings notice
+    adapter: html
+    enabled: true
+    schedule: maritime_direct_employers
+    access_policy: approved_public
+    allowed_hosts: [www.eurobulk.gr, eurobulk.gr]
+    notes: Local shore vacancy watch. A change to the notice requires review. Exclude general CV invitations.
+    options:
+      employer: Eurobulk LTD
+      official_career_url: https://www.eurobulk.gr/CareersonShore.html
+      listing_scope: '#wrapper'
+      local_only: true
+      preserve_listing_scope: true
+      registered_redirects_only: true
+  - source_id: poseidon-marine-gr
+    name: Poseidon Marine Supplies
+    category: employer
+    sector: maritime
+    country: GR
+    base_url: https://www.poseidonms.com/
+    career_url: https://www.poseidonms.com/career/
+    collection_method: GET the employer career index and check the closure status of every role
+    adapter: html
+    enabled: true
+    schedule: maritime_direct_employers
+    access_policy: approved_public
+    allowed_hosts: [www.poseidonms.com, poseidonms.com]
+    notes: Local vacancy watch. Require all published cards to remain explicitly closed. Never submit the interest form.
+    options:
+      employer: Poseidon Marine Supplies
+      official_career_url: https://www.poseidonms.com/career/
+      listing_scope: 'main#lqd-site-content'
+      local_only: true
+      preserve_listing_scope: true
+      registered_redirects_only: true
   - source_id: seed-nordex
     name: Nordex
     category: employer
@@ -1661,6 +1703,38 @@ sources:
         empty_selector: ':-soup-contains-own("There are currently no open positions matching")'
       employer: Nordex
       official_career_url: https://jobs.nordex-online.com/search/?q=&locationsearch=Greece
+  - source_id: seed-enercon
+    name: ENERCON
+    category: employer
+    sector: energy
+    country: GR
+    base_url: https://www.enercon.de/en/home/
+    career_url: https://career.enercon.de/go/all-open-positions/9233655/
+    collection_method: GET the employer-linked SAP index in full and retrieve Greek job descriptions
+    adapter: html
+    enabled: true
+    schedule: energy_environment
+    access_policy: approved_public
+    allowed_hosts: [career.enercon.de]
+    notes: Local review of Greek openings. Verify each page range and the stable advertised total.
+    options:
+      employer: ENERCON
+      local_only: true
+      registered_redirects_only: true
+      official_career_url: https://career.enercon.de/go/all-open-positions/9233655/
+      listing_scope: 'body:has(h1#category-name:-soup-contains("all open positions"))'
+      entry_selector: '#searchresults tr.data-row'
+      link_selector: 'td.colTitle a.jobTitle-link[href^="/job/"]'
+      location_selector: 'td.colLocation span.jobLocation'
+      location_country_pattern: '(?:^|,\s*)([A-Z]{2})(?:\s*,|\s*$)'
+      detail_greek_location_only: true
+      detail_title_selector: 'h1:not(.jobdescription h1)'
+      detail_description_selector: span.jobdescription
+      numbered_page_selector: '.pagination a[title^="Page "][href^="/go/all-open-positions/9233655/"]'
+      sap_table_pagination: true
+      listing_total_selector: .paginationLabel
+      listing_total_pattern: 'Results\s+\d+\s*[–-]\s*\d+\s+of\s+(\d+)'
+      max_pages: 12
   - source_id: seed-alstom
     name: Alstom
     category: employer
@@ -1875,6 +1949,32 @@ sources:
       official_career_url: https://apply.smartcv.co/lalizas/?deptId=0
       entry_selector: '.mb-3:has(> a[href^="/lalizas/job/"]):not(:has(> a[href="/lalizas/job/3g3y"]))'
       link_selector: 'a[href^="/lalizas/job/"]'
+  - source_id: iglass-gr
+    name: iGLASS
+    category: employer
+    sector: industrial
+    country: GR
+    base_url: https://www.iglass.gr/
+    career_url: https://apply.smartcv.co/iglass
+    collection_method: GET the public iGLASS SmartCV index and only its individual job descriptions
+    adapter: html
+    enabled: true
+    schedule: priority_sources
+    access_policy: approved_public
+    allowed_hosts: [apply.smartcv.co]
+    notes: Linked by https://www.iglass.gr/careers/. Exclude general CV invitations and keep undated vacancies undated.
+    options:
+      <<: *smartcv_page_options
+      employer: iGLASS
+      local_only: true
+      registered_redirects_only: true
+      official_career_url: https://apply.smartcv.co/iglass
+      preserve_listing_scope: true
+      listing_scope: 'body:has(a[href^="/iglass/job/"])'
+      entry_selector: '.mb-3:has(> a[href^="/iglass/job/"])'
+      link_selector: 'a[href^="/iglass/job/"]'
+      smartcv_account: iglass
+      detail_title_selector: h3.mb-0
   - source_id: seed-franman
     name: Franman
     category: employer
@@ -4629,26 +4729,77 @@ sources:
     options:
       employer: Volton Hellenic Energy
       official_career_url: https://apply.workable.com/volton/
+  - source_id: seed-ellaktor
+    name: ELLAKTOR
+    category: employer
+    sector: energy
+    country: GR
+    base_url: https://ellaktor.com/etaireies-omiloy/ellaktor/
+    career_url: https://apply.workable.com/api/v1/widget/accounts/ellaktor?details=true
+    collection_method: GET the employer-linked ELLAKTOR public Workable widget with job descriptions
+    adapter: workable_widget
+    enabled: true
+    schedule: energy_environment
+    access_policy: approved_public
+    allowed_hosts: [apply.workable.com]
+    notes: The group careers page lists REDS vacancies on its ELLAKTOR account. Check each worksite independently.
+    options:
+      employer: ELLAKTOR
+      widget_name: Ellaktor
+      local_only: true
+      registered_redirects_only: true
+      official_career_url: https://ellaktor.com/anthropino-dynamiko/eukairies-stadiodromias/
+  - source_id: olympia-odos-gr
+    name: Olympia Odos Operation S.A.
+    category: employer
+    sector: industrial
+    country: GR
+    base_url: https://www.olympiaodos.gr/en/
+    career_url: https://apply.smartcv.co/olympiaodosoperation/
+    collection_method: GET Olympia Odos Operation public SmartCV board and its individual vacancy descriptions
+    adapter: html
+    enabled: true
+    schedule: energy_environment
+    access_policy: approved_public
+    allowed_hosts: [apply.smartcv.co]
+    notes: Check the entire account linked by Olympia Odos. Exclude the invitation for future openings.
+    options:
+      <<: *smartcv_page_options
+      employer: Olympia Odos Operation S.A.
+      official_career_url: https://www.olympiaodos.gr/en/project/Theseis-ergasias/
+      smartcv_account: olympiaodosoperation
+      registered_redirects_only: true
+      local_only: true
+      preserve_listing_scope: true
+      listing_scope: 'body:has(a[href^="/olympiaodosoperation/job/"])'
+      entry_selector: '.mb-3:has(> a[href^="/olympiaodosoperation/job/"])'
+      link_selector: 'a[href^="/olympiaodosoperation/job/"]'
+      detail_title_selector: h3.mb-0
   - source_id: seed-aktor
     name: AKTOR
     category: employer
     sector: energy
     base_url: https://aktor.gr/en/careers/
     career_url: https://apply.smartcv.co/aktor/
-    collection_method: Public SmartCV vacancy listings
+    collection_method: GET the public AKTOR SmartCV board and matching individual vacancy descriptions
     adapter: html
     priority: 89
     enabled: true
     schedule: energy_environment
     access_policy: approved_public
     allowed_hosts: [apply.smartcv.co]
-    notes: The publisher supplies locations and posting links. The reviewed public listing does not publish posting dates.
+    notes: Preserve undated openings and exclude the general CV invitation.
     options:
-      entry_selector: &smartcv_rows 'div.card-body.pt-0 > div.mb-3:has(> a[href*="/job/"])'
+      <<: *smartcv_page_options
+      entry_selector: '.mb-3:has(> a[href^="/aktor/job/"])'
       link_selector: &smartcv_link ':scope > a[href*="/job/"]'
-      location_selector: &smartcv_location ':scope > div'
-      location_separator: '|'
       employer: AKTOR
+      smartcv_account: aktor
+      registered_redirects_only: true
+      local_only: true
+      preserve_listing_scope: true
+      listing_scope: 'body:has(a[href^="/aktor/job/"])'
+      detail_title_selector: h3.mb-0
       official_career_url: https://aktor.gr/en/careers/
   - source_id: seed-avax
     name: AVAX
@@ -4656,20 +4807,26 @@ sources:
     sector: energy
     base_url: https://avax.gr/o-omilos/anthropino-dynamiko/efkeries-stadiodromias/
     career_url: https://apply.smartcv.co/avax-sa/
-    collection_method: Public SmartCV vacancy listings
+    collection_method: GET the public AVAX SmartCV board and matching individual vacancy descriptions
     adapter: html
     priority: 89
     enabled: true
     schedule: energy_environment
     access_policy: approved_public
     allowed_hosts: [apply.smartcv.co]
-    notes: The publisher supplies locations and posting links. The reviewed public listing does not publish posting dates.
+    notes: Retain the AVAX employer identity and check the full published account name. Keep missing dates blank.
     options:
-      entry_selector: *smartcv_rows
+      <<: *smartcv_page_options
+      entry_selector: '.mb-3:has(> a[href^="/avax-sa/job/"])'
       link_selector: *smartcv_link
-      location_selector: *smartcv_location
-      location_separator: '|'
       employer: AVAX
+      smartcv_account: avax-sa
+      smartcv_name: AVAX S.A.
+      registered_redirects_only: true
+      local_only: true
+      preserve_listing_scope: true
+      listing_scope: 'body:has(a[href^="/avax-sa/job/"])'
+      detail_title_selector: h3.mb-0
       official_career_url: https://avax.gr/o-omilos/anthropino-dynamiko/efkeries-stadiodromias/
   - source_id: seed-kafkas
     name: Kafkas
@@ -4686,9 +4843,9 @@ sources:
     allowed_hosts: [apply.smartcv.co]
     notes: The publisher supplies locations and posting links. The reviewed public listing does not publish posting dates.
     options:
-      entry_selector: *smartcv_rows
+      entry_selector: &smartcv_rows 'div.card-body.pt-0 > div.mb-3:has(> a[href*="/job/"])'
       link_selector: *smartcv_link
-      location_selector: *smartcv_location
+      location_selector: &smartcv_location ':scope > div'
       location_separator: '|'
       employer: Kafkas
       official_career_url: https://corporate.kafkas.gr/en/career/
@@ -5085,6 +5242,35 @@ sources:
       company_selector: p.aggelia-row-company
       location_selector: '.aggelia-row-meta > span.aggelia-row-pill:first-child'
       detail_structured: true
+  - source_id: seed-lavinia
+    name: Lavinia Corporation
+    category: employer
+    sector: maritime
+    country: GR
+    base_url: https://laviniacorporation.com/
+    career_url: https://laviniacorporation.com/en/careers
+    collection_method: GET the group shore board and matching public job descriptions on laviniacorporation.com
+    adapter: html
+    enabled: true
+    schedule: maritime_direct_employers
+    access_policy: approved_public
+    allowed_hosts: [laviniacorporation.com]
+    notes: Use the named hiring company on each card. Laskaridis Shipping can also list the same vacancy.
+    options:
+      employer: Lavinia Corporation
+      official_career_url: https://laviniacorporation.com/en/careers
+      registered_redirects_only: true
+      local_only: true
+      preserve_listing_scope: true
+      listing_scope: .careers-positions-list
+      entry_selector: .careers-position-item
+      title_selector: .h4.font-bold
+      company_selector: .h4.font-bold + .font-secondary
+      company_aliases: {LASKARIDIS SHIPPING: Laskaridis Shipping, LAVINIA TANKERS: Lavinia Tankers}
+      link_selector: 'a[href^="job-position/"]'
+      location_selector: .location-tag
+      detail_title_selector: title
+      detail_description_selector: .job-position-details-content
   - source_id: seed-laskaridis
     name: Laskaridis Shipping
     category: employer
@@ -5787,12 +5973,12 @@ sources:
     notes: Published Workable employer job board with individual location fields.
     options: {employer: Principia, official_career_url: 'https://apply.workable.com/principia-energy/'}
   - source_id: gek-terna-energy-widget
-    name: GEK TERNA energy departments via Workable
+    name: GEK TERNA Group
     category: employer
     sector: energy
     base_url: https://www.gekterna.com/
     career_url: https://apply.workable.com/api/v1/widget/accounts/gek-terna
-    collection_method: published ATS widget
+    collection_method: GET the GEK TERNA public Workable widget with details for all departments
     adapter: workable_widget
     priority: 85
     enabled: true
@@ -5801,11 +5987,13 @@ sources:
     schedule: energy_environment
     access_policy: approved_public
     allowed_hosts: [apply.workable.com]
-    notes: Collect employment listings for the named energy and trading departments.
+    notes: Local collection across the employer's public departments. Check each posting for a Greek worksite.
     options:
       employer: GEK TERNA
       official_career_url: https://apply.workable.com/gek-terna/
-      department_prefixes: [SUSTAINABLE ENERGY SOLUTIONS, HERON, GRESCIA, ΤΕΡΝΑ ΕΝΕΡΓΕΙΑΚΗ, OPTIMUS / TRADING]
+      widget_name: ΟΜΙΛΟΣ ΓΕΚ ΤΕΡΝΑ / GEK TERNA GROUP
+      registered_redirects_only: true
+      local_only: true
   - source_id: iknowhow-widget
     name: iKnowHow public Workable widget
     category: employer

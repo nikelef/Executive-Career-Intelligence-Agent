@@ -10,6 +10,50 @@ from app.registry import normalize
 from collectors.base_collector import Posting
 
 
+def confirm_shore_notice(scope: Tag, source_id: str) -> None:
+    """Only accept the reviewed empty state. A new card or changed status needs review."""
+    if source_id == "eurobulk-gr":
+        board = scope.select_one(":scope > section#slider")
+        notice = board.select_one(".slider-caption strong") if board else None
+        # The spelling is the employer's. The one email link is a general CV invitation.
+        if (
+            board
+            and notice
+            and [node.name for node in scope.find_all(recursive=False)]
+            == ["header", "section", "footer"]
+            and normalize(board.get_text(" ", strip=True)).startswith("careers on shore eurobulk ltd ")
+            and len(list(board.stripped_strings)) == 7
+            and list(notice.stripped_strings)[-1:] == ["CURRENTLY NO ANY OPEN POSSITIONS."]
+            and len(board.select('a[href="/cdn-cgi/l/email-protection"]')) == 1
+            and len(board.select("a, button, iframe, form, article, object")) == 1
+        ):
+            return
+    elif source_id == "poseidon-marine-gr":
+        sections = scope.select("section.elementor-top-section")
+        if (
+            len(sections) == 6
+            and normalize(sections[0].get_text(" ", strip=True)).startswith("career ")
+            and normalize(sections[1].get_text(" ", strip=True)) == "we are currently looking for"
+            and normalize(sections[-1].get_text(" ", strip=True)).startswith("interest form ")
+            and len(scope.select("section.elementor-top-section h2")) == 4
+        ):
+            for card in sections[2:-1]:
+                titles = card.select("h2")
+                states = card.select("a.elementor-button:not([href]) .btn-txt")
+                if (
+                    len(titles) != 1
+                    or not titles[0].get_text(strip=True)
+                    or card.select_one("a[href], button, iframe, form, article, object")
+                    or len(states) != 1
+                    or states[0].get_text(strip=True) != "Closed"
+                    or list(card.stripped_strings)[-1:] != ["Closed"]
+                ):
+                    break
+            else:
+                return
+    raise ValueError("Shore vacancy notice changed. Check for new positions before reporting zero")
+
+
 def _panel_text(value):
     if isinstance(value, str):
         if not value.startswith("$"):

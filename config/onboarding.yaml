@@ -140,9 +140,96 @@ greek_advertisers:
   seed-oasa: [ΟΑΣΑ, Οργανισμός Αστικών Συγκοινωνιών Αθηνών]
   seed-epsilon-net: [Epsilon Net, Epsilon Net A.E., Όμιλος Epsilon Net]
 
-# Public careers links reviewed through 2026-12-22. These are review notes only.
+# Public careers links reviewed through 2026-12-31. These are review notes only.
 # Never use them to grant access, suppress a new advertiser lead or enable a collector.
 reviewed_links:
+  seed-neptune-lines:
+    url: https://www.neptunelines.com/en/work-with-us/
+    evidence: https://www.neptunelines.com/
+    reviewed_on: "2026-12-31"
+    manual: true
+    reason: >-
+      The ashore and onboard sections invite CVs by email. Neither establishes an
+      individual vacancy or a count of open positions.
+  seed-wilhelmsen:
+    url: https://wilhelmsen.wd3.myworkdayjobs.com/Wilhelmsen
+    evidence: https://www.wilhelmsen.com/careers/
+    reviewed_on: "2026-12-31"
+    reason: >-
+      Roles on land links to a Workday page without a complete listing or an explicit
+      zero in the public HTML. Check the board manually.
+  seed-oceanscore:
+    url: https://oceanscore.careers.hibob.com
+    evidence: https://oceanscore.com/career/
+    reviewed_on: "2026-12-31"
+    reason: The employer links to HiBob. The robots policy could not be verified.
+  seed-wingd:
+    url: https://jobs.wingd.com/go/WinGD-EN/9008055/
+    evidence: https://wingd.com/
+    reviewed_on: "2026-12-31"
+    reason: The linked board returned no readable job listing or explicit zero result.
+  seed-osm-thome:
+    url: https://jobs.osmthome.com/jobs
+    evidence: https://osmthome.com/
+    reviewed_on: "2026-12-31"
+    reason: The public response contained no readable job cards or count for shore roles.
+  seed-hitachi-energy:
+    url: https://www.hitachienergy.com/careers/open-jobs
+    evidence: https://www.hitachienergy.com/
+    reviewed_on: "2026-12-31"
+    reason: The job search interface did not expose a complete public listing for Greece.
+  seed-rwe:
+    url: https://www.rwe.com/en/rwe-careers-portal/job-offers/
+    evidence: https://www.rwe.com/en/
+    reviewed_on: "2026-12-31"
+    reason: The job portal showed filters but no verifiable complete listing.
+  seed-dnv:
+    url: https://jobs.dnv.com/
+    evidence: https://www.dnv.com/terms/
+    reviewed_on: "2026-12-31"
+    manual: true
+    permission_required: true
+    reason: >-
+      The portal highlights selected jobs. The published terms limit copying.
+      Keep this route for manual review pending permission.
+  seed-viking:
+    url: https://www.viking-life.com/careers/vacancies/
+    evidence: https://www.viking-life.com/
+    reviewed_on: "2026-12-31"
+    reason: >-
+      The careers page loads an external application component. The public HTML has no
+      complete vacancy listing or explicit zero result.
+  seed-isomat:
+    url: https://career55.sapsf.eu/career?company=isomatsabu
+    evidence: https://www.isomat.eu/company/careers/career-opportunities/
+    reviewed_on: "2026-12-31"
+    manual: true
+    reason: >-
+      The employer links to the ISOMAT SAP account. Robots policy disallows this path.
+      Keep this account for manual review.
+  seed-erma-first:
+    url: https://www.ermafirst.com/careers/
+    evidence: https://www.ermafirst.com/
+    reviewed_on: "2026-12-31"
+    manual: true
+    reason: >-
+      The employer invites CVs by email. This invitation gives no vacancy count.
+  seed-gaslog:
+    url: https://www.gaslogltd.com/life-at-gaslog/join-us/
+    evidence: https://www.gaslogltd.com/terms-of-use/
+    reviewed_on: "2026-12-31"
+    manual: true
+    permission_required: true
+    reason: >-
+      The site limits reuse. Keep the onshore page for manual review and leave the
+      general interest forms outside vacancy collection.
+  seed-a-m-nomikos:
+    url: https://amnomikos.occupop-careers.com
+    evidence: https://www.amnomikos.com/
+    reviewed_on: "2026-12-31"
+    reason: >-
+      The public page returned a loading screen without a complete listing or explicit zero.
+      Confirm the employer and listing before enabling a feed.
   # Carry prior individual access reviews into new installations.
   seed-amrop-hellas:
     url: https://www.amrop.com/global-reach/global-offices/athens
@@ -843,6 +930,15 @@ reviewed_links:
   seed-tuv-hellas:
     url: https://www.tuv-nord.com/gr/el/organismos/kariera-stin-tuev-hellas/
     reason: The Greek and English pages point to open positions but show neither role cards nor an explicit empty notice.
+  seed-ppc-renewables:
+    url: https://www.ppcr.gr/el/etaireia/anthrwpino-dynamiko/theseis-ergasias
+    reviewed_on: "2026-12-30"
+    evidence: https://www.ppcr.gr/el/oroi-proypotheseis-xrisis/
+    manual: true
+    permission_required: true
+    reason: >-
+      Review the public vacancy index manually. The site restricts copying and storage, and its robots
+      policy blocks job documents under /files/. A complete automated feed needs a permitted route.
   seed-epsilon-net:
     url: https://careers.epsilontalent.com/job-openings?clientID=Epsilonnet
     reason: The official board could not be checked because its robots policy was unavailable.

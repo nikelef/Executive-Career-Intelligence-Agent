@@ -31,6 +31,7 @@ from app.vacancies import (
     reconcile_careernet_vacancies,
     reconcile_position_panels,
     rescore,
+    restore_marine_details,
 )
 from app.worker_wakeup import notify_worker
 
@@ -112,6 +113,7 @@ def parser() -> argparse.ArgumentParser:
     discovery = commands.add_parser("review-discovery")
     discovery.add_argument("--days", type=int, choices=(3, 7, 30))
     commands.add_parser("reconcile-careernet")
+    commands.add_parser("restore-marine-details")
     commands.add_parser("reconcile-position-panels")
     for name in ("collect", "validate"):
         collect = commands.add_parser(name)
@@ -165,6 +167,7 @@ def collection_command(args, settings: Settings, engine: Engine) -> None:
                 due_only=args.due,
                 retry_run=args.retry_run,
                 mode=args.command,
+                settings=settings,
                 full_registry=args.full_register
                 or (
                     args.command == "collect"
@@ -212,18 +215,23 @@ def main() -> None:
         print(
             json.dumps(discovery, indent=2) if discovery is not None else "Careers discovery is running."
         )
-    elif args.command in {"reconcile-careernet", "reconcile-position-panels"}:
+    elif args.command in {"reconcile-careernet", "reconcile-position-panels", "restore-marine-details"}:
         owner = uuid4().hex
         if not acquire(engine, "collection", owner):
             raise SystemExit("A vacancy collection is running. Try again after it completes.")
         try:
             with Session(engine) as session, session.begin():
-                merged = (
-                    reconcile_careernet_vacancies(session)
-                    if args.command == "reconcile-careernet"
-                    else reconcile_position_panels(session)
-                )
-            print(f"Duplicate records consolidated: {merged}")
+                if args.command == "restore-marine-details":
+                    restored = restore_marine_details(session, get_profile(session))
+                    message = f"Marine descriptions restored and rescored: {len(restored)}"
+                else:
+                    merged = (
+                        reconcile_careernet_vacancies(session)
+                        if args.command == "reconcile-careernet"
+                        else reconcile_position_panels(session)
+                    )
+                    message = f"Duplicate records consolidated: {merged}"
+            print(message)
         finally:
             release(engine, "collection", owner)
     elif args.command == "scheduler":

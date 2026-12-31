@@ -1,0 +1,28 @@
+# Evidence for identity review only. Each one-time check still needs the operator's
+# exact selection. These hosts never extend the vacancy or homepage approval lists.
+seed-ote:
+  registered: https://ote.gr/
+  redirects: [www.ote.gr, www.telekom.gr]
+  evidence: https://www.telekom.com/en/about-us/worldwide/national-company-greece
+  note: Deutsche Telekom identifies OTE Group as its Greek operation. Check the current group site.
+seed-intrakat:
+  registered: http://www.intrakat.gr/
+  redirects: [intrakat.gr, aktor.gr]
+  evidence: https://aktor.gr/wp-content/uploads/2025/10/%CE%95%CE%9A%CE%98%CE%95%CE%A3%CE%97-%CE%94%CE%A3-ACG-%CE%9A%CE%91%CE%A4%CE%91%CE%A3%CE%9A%CE%95%CE%A5%CE%A9%CE%9D-SIGNED.pdf
+  compare: seed-aktor
+  note: INTRAKAT changed its name to AKTOR Group. Check the existing AKTOR collection before adding a route.
+seed-samos-steamship:
+  registered: http://www.samossteamship.gr/
+  redirects: [samossteamship.gr]
+  candidate: https://samossteamship.gr/
+  evidence: https://samossteamship.gr/wp-content/uploads/ODP-G-2G-Privacy-Notice.pdf
+  note: The company's privacy notice identifies Samos Steamship. It does not grant feed access.
+seed-stealth-maritime:
+  registered: http://www.vafiasgroup.gr/stealth/
+  candidate: https://www.stealth.gr/
+  evidence: https://www.stealth.gr/about
+  note: The original directory link returned HTTP 404. The company identifies itself on the new domain.
+seed-allseas-marine:
+  registered: http://www.allseas.gr/
+  evidence: https://www.aenchiou.gr/ναυτιλιακές-εταιρείες/
+  note: The directory link returned a server default page. Find a current first-party website.

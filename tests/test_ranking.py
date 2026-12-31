@@ -79,6 +79,91 @@ def test_vessel_class_transfers_only_to_broader_experience():
     assert not rank(job, "greece_based", {}, projects).criteria["related_experience"]
 
 
+def test_leadership_duties_use_only_employment_and_preserve_every_gate():
+    history = [{"role": "Engineering Lead", "skills": ["Project delivery", "Purchasing"]}]
+    job = advertisement(
+        description="Lead the engineering team at a manufacturing plant. Compare supplier bids.",
+        mandatory=["Professional licence required."],
+    )
+    baseline = rank(job, "greece_based", {}, {})
+    assert not baseline.criteria["leadership_duties"]
+    assert rank(job, "greece_based", {}, {"independent_projects": history}) == baseline
+    result = rank(job, "greece_based", {}, {"experience": history * 2})
+    assert result.criteria["leadership_duties"] == {
+        "Engineering team supervision": "lead the engineering team",
+        "Supplier and tender evaluation": "compare supplier bids",
+    }
+    assert result.criteria["experience"] == []
+    assert result.criteria["scores"] == {**baseline.criteria["scores"], "experience": 55}
+    assert result.gate == "mandatory_evidence_required" and result.gaps == job.mandatory
+    assert rank(job, "greece_excluded", {}, {"experience": history}).gate == "geography_ineligible"
+    assert result.criteria["profile_relevant"] == baseline.criteria["profile_relevant"]
+    assert result.tier != "priority"
+
+
+@pytest.mark.parametrize(
+    "description",
+    [
+        "Coordinate the engineering team without direct reports.",
+        "At the plant, manage the sales team.",
+        "You will not manage the engineering team at the plant.",
+        "Oversee projects in a software group within the budget.",
+        "The plant needs your help with equipment and construction.",
+        "",
+    ],
+)
+def test_duty_matching_rejects_weak_and_conflicting_evidence(description):
+    profile = {"experience": [{"role": "Engineering Lead"}, {"role": "Project Director"}]}
+    scored = rank(advertisement(description=description), "greece_based", {}, profile)
+    assert not scored.criteria["leadership_duties"]
+
+
+def test_greek_project_and_equivalent_skill_evidence_do_not_count_twice():
+    profile = {"experience": [{"role": "Project Director", "skills": ["Spare parts"]}]}
+    job = advertisement(
+        description="Διοίκηση τεχνικών έργων και παρακολούθηση προϋπολογισμού. Έλεγχος ανταλλακτικών."
+    )
+    result = rank(job, "greece_based", {}, profile)
+    assert result.criteria["leadership_duties"] == {"Project delivery": "διοικηση τεχνικων εργων"}
+    assert result.criteria["equivalent_skills"] == {"Spare parts": "ανταλλακτικων"}
+    assert result.criteria["scores"]["technical"] == 14
+    bilingual = job.model_copy(update={"description": job.description + " Spare parts."})
+    repeated = rank(bilingual, "greece_based", {}, profile)
+    assert repeated.criteria["equivalent_skills"] == {}
+    assert result.score == repeated.score
+    direct = {"experience": [{"skills": ["Project Director"]}]}
+    full = job.model_copy(update={"title": "Project Director"})
+    assert rank(full, "greece_based", {}, direct).criteria["related_experience"] == []
+
+
+def test_shared_engineering_discipline_is_not_proof_of_a_qualification():
+    profile = {"experience": [{"skills": ["Mechanical engineering"]}]}
+    job = advertisement(
+        description="Degree in Mechanical, Civil or Electrical Engineering.",
+        mandatory=["Chartered status is required."],
+    )
+    result = rank(job, "greece_based", {}, profile)
+    assert result.criteria["experience"] == ["Mechanical engineering"]
+    assert result.gate == "mandatory_evidence_required"
+    different = job.model_copy(update={"description": "Mechanical work. Degree in Civil Engineering."})
+    assert not rank(different, "greece_based", {}, profile).criteria["experience"]
+
+
+def test_maritime_duties_require_shipping_evidence_in_the_same_job():
+    job = advertisement(description="Lead vessel operations in a shipping company.").model_copy(
+        update={"title": "Head of Operations"}
+    )
+    prior = {"role": "Fleet superintendent", "skills": ["Ship management"]}
+    valid = rank(job, "greece_based", {}, {"experience": [prior]})
+    assert valid.criteria["related_experience"] == ["Vessel operations oversight"]
+    assert valid.criteria["scores"]["technical"] == 0
+    split = {"experience": [{"role": prior["role"]}, {"skills": prior["skills"]}]}
+    assert not rank(job, "greece_based", {}, split).criteria["related_experience"]
+    trucks = job.model_copy(update={"description": "Lead fleet operations at a truck depot."})
+    result = rank(trucks, "greece_based", {}, {"experience": [prior]})
+    assert not result.criteria["profile_relevant"] and not result.criteria["leadership_duties"]
+
+
 @pytest.mark.parametrize(
     ("updates", "expected"),
     [
@@ -448,6 +533,12 @@ def test_profile_scope(title, expected):
         ("Head of Operations", "A shipping company in Piraeus.", True),
         ("Head of Operations", "Coordinate hotel and resort operations.", False),
         ("Head of Operations IT", "A shipping company in Piraeus.", False),
+        ("Operations Manager – Wet & Dry Fleet", "Oversee fleet operations for bulk carriers.", True),
+        ("General Manager – Wet & Dry Fleet", "Manage vessel activities for a shipping company.", True),
+        ("Head Operator – Dry Fleet", "Lead fleet operations for a tanker shipping company.", True),
+        ("Head Operator – Wet & Dry", "Oversee vessel operations in a shipping company.", True),
+        ("Operations Manager – Wet & Dry Fleet", "Manage fleet operations for road trucks.", False),
+        ("Head Operator – Dry Fleet", "A shipping company is recruiting.", False),
         ("Operations Manager", "Manage fleet operations and vessel schedules.", True),
         ("Senior Project Manager", "Manage delivery for wind farms.", True),
         ("General Manager", "Lead housekeeping and guest services.", False),
@@ -457,6 +548,76 @@ def test_generic_leadership_titles_require_role_context(title, description, expe
     posting = advertisement().model_copy(update={"title": title, "description": description})
     profile = {"experience": [{"skills": ["delivery", "operations", "manage"]}]}
     assert rank(posting, "greece_based", {}, profile).criteria["profile_relevant"] is expected
+
+
+@pytest.mark.parametrize(
+    ("title", "description", "level"),
+    [
+        (
+            "Επικεφαλής Κατασκευής και Βαριάς Συντήρησης",
+            "Συντονίζει τα συνεργεία και επιβλέπει τα έργα του αυτοκινητοδρόμου.",
+            "executive",
+        ),
+        (
+            "ΕΠΙΚΕΦΑΛΗΣ ΤΕΧΝΙΚΟΥ ΓΡΑΦΕΙΟΥ ΕΡΓΟΥ",
+            "Συντονισμός εργοταξίου και επίβλεψη εργασιών.",
+            "executive",
+        ),
+        (
+            "Επικεφαλής Πολιτικός Μηχανικός Διαχείρισης Υποδομών",
+            "Εποπτεύει εργασίες στον αυτοκινητόδρομο.",
+            "senior",
+        ),
+        ("Επικεφαλής Μηχανικός Commissioning", "Δοκιμές ηλεκτρολογικού εξοπλισμού.", "senior"),
+        (
+            "Head of Construction (RES & New Technologies)",
+            "Oversee renewable energy construction projects.",
+            "executive",
+        ),
+        ("Construction Manager", "Supervise project delivery for aviation fuel terminals.", "senior"),
+        (
+            "Head of Utilities",
+            "Lead technical interventions and preventive maintenance of utility systems.",
+            "executive",
+        ),
+        (
+            "Operations Manager",
+            "Εποπτεία προσωπικού και έλεγχος παραγωγικής διαδικασίας του εργοστασίου.",
+            "senior",
+        ),
+    ],
+)
+def test_infrastructure_leadership_needs_duties_and_respects_gates(title, description, level):
+    role = advertisement(description=description).model_copy(update={"title": title})
+    result = rank(role, "greece_based", {}, {})
+    assert result.criteria["profile_relevant"]
+    assert result.seniority == level
+    assert result.criteria["scores"]["seniority"] == (80 if level == "executive" else 65)
+    assert rank(role, "relocation_required", {}, {}).gate == "relocation_review"
+    gated = role.model_copy(update={"mandatory": ["Professional licence required"]})
+    assert rank(gated, "greece_based", {}, {}).gate == "mandatory_evidence_required"
+    # A company name may indicate the sector, but cannot establish the duties.
+    missing = role.model_copy(update={"company": description, "description": ""})
+    assert not rank(missing, "greece_based", {}, {}).criteria["profile_relevant"]
+
+
+@pytest.mark.parametrize(
+    ("title", "description"),
+    [
+        ("Επικεφαλής Επιχειρηματικού Κέντρου", "Συντονίζει και επιβλέπει έργα υποδομών."),
+        ("Επικεφαλής Κατασκευής και Βαριάς Συντήρησης", "Συντονίζει επισκέψεις εργοταξίου."),
+        ("Επικεφαλής Πολιτικός Μηχανικός", "Εποπτεία τραπεζικών συναλλαγών."),
+        ("Head of Construction", "Oversee construction delivery for residential homes."),
+        ("Head of Utilities", "Utility systems sales and billing."),
+        ("Operations Manager", "Οργάνωση λειτουργίας καταστήματος και εποπτεία προσωπικού."),
+    ],
+)
+def test_infrastructure_leadership_rejects_unrelated_or_incomplete_context(title, description):
+    job = advertisement(description=description).model_copy(update={"title": title})
+    result = rank(job, "greece_based", {}, {})
+    assert not result.criteria["profile_relevant"]
+    if title.startswith("Επικεφαλής"):
+        assert result.seniority == "unclassified"
 
 
 @pytest.mark.parametrize(

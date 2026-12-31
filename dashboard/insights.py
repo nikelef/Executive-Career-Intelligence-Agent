@@ -24,7 +24,7 @@ def feedback_controls(request, job_id, choice, context):
                 request("PUT", f"/insights/feedback/{job_id}", json={"choice": value})
                 st.rerun()
     st.caption(
-        "Feedback guides discovery suggestions only. Your application status and score stay unchanged."
+        "Feedback guides your shortlist and discovery. Scores and application history stay unchanged."
     )
 
 

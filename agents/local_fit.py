@@ -20,7 +20,7 @@ from app.assessments import without_company_history, without_pay_checks
 from app.config import Settings
 from app.models import AIAnalysis, APIUsage, CandidateDocument, Vacancy
 from app.profile import get_profile
-from app.ranking import skill_hits, skill_text, vessel_experience
+from app.ranking import phrase_hits, skill_phrases, skill_text, vessel_experience
 from app.registry import normalize
 from app.vacancies import json_digest
 
@@ -138,40 +138,57 @@ def skill_labels(profile: dict, group: str) -> list[str]:
     )[:50]
 
 
+# Keep just the last successful comparison in this process. Never retain the
+# document, extracted text, labels, or ORM objects between requests.
+_last_comparison: tuple[str, tuple[bool, ...]] | None = None
+
+
+def _present_terms(doc: CandidateDocument, digest: str, labels: list[str]) -> set[str] | None:
+    global _last_comparison
+    terms = [normalize(label) for label in labels]
+    key = json_digest([digest, PureWindowsPath(doc.filename).suffix.lower(), terms])
+    cached = _last_comparison
+    if cached and cached[0] == key:
+        found = cached[1]
+    else:
+        text = normalize(cv_text(doc)[:250000])
+        if not text:
+            return None
+        padded = f" {text} "
+        found = tuple(bool(term and f" {term} " in padded) for term in terms)
+        _last_comparison = (key, found)
+    return {label for label, hit in zip(labels, found, strict=True) if hit}
+
+
 def skills(session: Session, document_id: int | None) -> tuple[dict, str]:
     profile = get_profile(session)
     refs = profile.get("references", {})
     work: list[str] = []
     projects: list[str] = []
-    text = ""
+    present: set[str] | None = None
     if document_id is not None:
         try:
             doc = session.get(CandidateDocument, document_id)
             if doc and doc.kind == "cv" and doc.candidate_id == 1:
                 # Only a profile derived from this exact document may attribute terms to
                 # employment or personal projects. Never fall back to another document.
+                digest = hashlib.sha256(doc.content).hexdigest()
                 if "cv_document_id" in refs:
-                    if (
-                        refs["cv_document_id"] != str(doc.id)
-                        or refs.get("cv_sha256") != hashlib.sha256(doc.content).hexdigest()
-                    ):
+                    if refs["cv_document_id"] != str(doc.id) or refs.get("cv_sha256") != digest:
                         return {}, "mismatch"
                     work = skill_labels(profile, "experience")
                     projects = skill_labels(profile, "independent_projects")
-                text = normalize(cv_text(doc)[:250000])
+                present = _present_terms(doc, digest, [*work, *projects, *CV_TERMS])
         except Exception:
             # Malformed documents cannot stop search. Do not log parser exceptions containing CV data.
             LOG.warning("CV could not be read for the local skills check")
 
-    def present(label: str) -> bool:
-        term = normalize(label)
-        return bool(term and f" {term} " in f" {text} ")
-
-    work = [s for s in work if present(s)]
-    projects = [s for s in projects if present(s)]
+    status = "read" if present is not None else "unreadable" if document_id else "absent"
+    hits = present or set()
+    work = [s for s in work if s in hits]
+    projects = [s for s in projects if s in hits]
     classified = {normalize(s) for s in work + projects}
-    mentioned = [s for s in CV_TERMS if normalize(s) not in classified and present(s)]
-    status = "read" if text else "unreadable" if document_id else "absent"
+    mentioned = [s for s in CV_TERMS if normalize(s) not in classified and s in hits]
     return {"work": work, "project": projects, "cv_mentions": mentioned[:60]}, status
 
 
@@ -182,15 +199,16 @@ def cv_evidence(session: Session, jobs: Sequence[Vacancy]) -> dict[int, dict]:
     _, document_id = profile_key(session)
     labels, status = skills(session, document_id)
     work = [{"skills": labels.get("work", [])}]
-    projects = [{"skills": labels.get("project", [])}]
-    mentions = [{"skills": labels.get("cv_mentions", [])}]
+    professional = skill_phrases(work)
+    projects = skill_phrases([{"skills": labels.get("project", [])}])
+    mentions = skill_phrases([{"skills": labels.get("cv_mentions", [])}])
     result = {}
     for job in jobs:
         text = skill_text(normalize(f"{job.title} {job.description or ''}"))
-        matched = skill_hits(work, text)
+        matched = phrase_hits(professional, text)
         related = vessel_experience(work, text, matched)
-        independent = skill_hits(projects, text)
-        terms = skill_hits(mentions, text)
+        independent = phrase_hits(projects, text)
+        terms = phrase_hits(mentions, text)
         if status != "read":
             label = "CV unavailable"
         elif matched:

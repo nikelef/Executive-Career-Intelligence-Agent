@@ -242,3 +242,32 @@ async def test_local_fit_private_advisory_and_invalidated(engine, session, sourc
     session.delete(selected)
     session.commit()
     assert not review_rows(session, [job], model)
+
+
+def test_skill_comparison_reused_only_for_same_document_and_terms(session, monkeypatch):
+    from agents import local_fit
+
+    profile, selected = bind_document(session)
+    calls = []
+    read = local_fit.cv_text
+    monkeypatch.setattr(local_fit, "_last_comparison", None)
+
+    def counting_reader(doc):
+        calls.append(doc.id)
+        return read(doc)
+
+    monkeypatch.setattr(local_fit, "cv_text", counting_reader)
+    assert skills(session, selected.id)[0]["work"] == ["sampling"]
+    assert skills(session, selected.id)[0]["work"] == ["sampling"]
+    assert len(calls) == 1 and "sampling" not in repr(local_fit._last_comparison)
+    profile.experience = [{"skills": ["mapping"]}]
+    save_profile(session, profile)
+    assert skills(session, selected.id)[0]["work"] == ["mapping"]
+    assert len(calls) == 2
+    selected.content = b"sampling only"
+    assert skills(session, selected.id) == ({}, "mismatch")
+    assert len(calls) == 2
+    profile.references["cv_sha256"] = hashlib.sha256(selected.content).hexdigest()
+    save_profile(session, profile)
+    assert skills(session, selected.id)[0]["work"] == []
+    assert len(calls) == 3

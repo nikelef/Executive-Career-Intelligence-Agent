@@ -20,6 +20,18 @@ Live operation requires a successful application collection against the configur
 
 API and feed documentation. [Greenhouse](https://developers.greenhouse.io/job-board.html), [Lever](https://github.com/lever/postings-api), [Ashby](https://developers.ashbyhq.com/docs/public-job-posting-api), [SmartRecruiters](https://developers.smartrecruiters.com/reference/posting-api), [Recruitee](https://support.recruitee.com/en/articles/8213076-faq-api), [Workable](https://help.workable.com/hc/en-us/articles/115012944968-Comparing-careers-page-options), [Teamtailor](https://support.teamtailor.com/en/articles/11171756-rss-feed-how-to-guide)
 
+## Direct employer checks for Greece
+
+The local GEK TERNA integration keeps its original source ID and verifies the Workable account name before reading all departments. ECIA applies the usual worksite and eligibility checks to each posting. A registry refresh preserves separately configured local department restrictions.
+
+The ELLAKTOR group links its REDS vacancies to the ELLAKTOR Workable account. ECIA checks the account name and evaluates each worksite separately. Lavinia Corporation publishes shore vacancies for multiple companies. Each card must name the hiring company, title and location and have a unique job link. This lets ECIA recognise an existing Laskaridis Shipping vacancy when it appears on both boards.
+
+AKTOR, AVAX and Olympia Odos Operation use separate SmartCV accounts. ECIA checks that every vacancy link belongs to the reviewed account and corresponds to one card, then reads the matching job descriptions. A missing card, a second account or unexpected pagination makes the index incomplete. The optional `smartcv_name` checks the board name, such as AVAX S.A., while retaining the existing employer name in the database. General CV invitations are excluded and missing publication dates stay blank.
+
+The ENERCON SAP index must have consistent page ranges, distinct rows and a stable total. The collector reads Greek detail pages, including rows identified by the country code GR. The listing title must match the page heading outside the description. The iGLASS board accepts only its own SmartCV account and matching job pages. It skips general CV invitations and leaves missing dates blank.
+
+Eurobulk and Poseidon Marine Supplies are local monitors for changes in availability. A successful empty check requires the explicit shore notice at Eurobulk or a closed status on every reviewed Poseidon vacancy card. A changed layout, a new role or a missing closure marker requires review. The dashboard shows an incomplete collection until the changed listing can be handled safely.
+
 ## International publishers with Greek vacancies
 
 The HTML adapter uses `options.public_index` for individual boards in `config/sources.yaml`. Each source needs its own approved URL, host list and collection method. Approving one employer does not authorise another account on the same platform. The Greek location and profile filters still run after collection.
@@ -70,7 +82,11 @@ CareerNet account searches check the selected employer on every page, the advert
 
 Jobfind validation and collection each fetch the employer listing. For up to 15 minutes within that run, collection can reuse a successfully parsed detail once for the identical account, search URL and advertisement URL. It rechecks the account label, listing count and advertiser, and fetches any new details. A `no-store` response cannot supply a reusable detail. Execution statistics record reuse.
 
-The [Marine CareerNet list](https://marine.careernet.gr/jobs) includes abbreviated descriptions. ECIA reads individual ads from the previous four days and checks site management, supervision and engineering ads even when older. The destination path and title must match the listing and the ad body must be present. A mismatch leaves the check incomplete. If a site role explicitly assigns work at an overseas shipyard, ECIA holds it for location review even when the listing names a Greek office. Previous work abroad alone does not trigger the hold.
+The [Marine CareerNet list](https://marine.careernet.gr/jobs) includes abbreviated descriptions. ECIA reads individual ads from the previous seven days and checks site management, supervision and engineering ads even when older. The destination path and title must match the listing and the ad body must be present. A mismatch leaves the check incomplete. If a site role explicitly assigns work at an overseas shipyard, ECIA holds it for location review even when the listing names a Greek office. Previous work abroad alone does not trigger the hold.
+
+Outside the detail window, ECIA stores the abbreviated card as an observation. A matching dated card marked `listing_only` retains the full description when the employer, title, URL, location and opening text agree. An edit on the actual job page takes precedence.
+
+For older installations, `python -m app.cli restore-marine-details` recovers eligible active descriptions from matching observations already stored locally. The command stops at conflicting evidence for each ad and records the originating observation in vacancy history. It rescores recovered descriptions without changing discovery, publication or verification dates. It performs no network reads. Use `python -m app.cli rescore` to recalculate scores across the rest of the database after updating matching rules.
 
 The two general CareerNet searches and the [Jobfind employer directory](https://www.jobfind.gr/Companies/List/all/GR/Etaireies) look for names in `greek_advertisers`. A full search records the directory check separately from Jobfind vacancy collection. A unique matching account is saved as a lead. Source Onboarding requires approval of that exact account before a live validation. An ambiguous name, a link to another domain or a generic job search cannot activate a source.
 

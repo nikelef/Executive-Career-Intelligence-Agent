@@ -4,11 +4,21 @@ from datetime import date, datetime, timedelta
 from html import escape
 from typing import Annotated, Literal
 
-from fastapi import BackgroundTasks, Depends, FastAPI, File, HTTPException, Query, Request, UploadFile
+from fastapi import (
+    BackgroundTasks,
+    Body,
+    Depends,
+    FastAPI,
+    File,
+    HTTPException,
+    Query,
+    Request,
+    UploadFile,
+)
 from fastapi.responses import HTMLResponse, Response
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from pydantic import BaseModel, Field
-from sqlalchemy import and_, exists, func, or_, select, text
+from sqlalchemy import and_, exists, func, or_, select, text, update
 from sqlalchemy.orm import Session
 
 from agents.discovery import discover
@@ -61,6 +71,7 @@ from app.orchestration import (
     NON_FAILURE_OUTCOMES,
     SUCCESS,
     enqueue,
+    queue_executive_search,
     scheduled_search_filter,
     whole_registry_filter,
 )
@@ -73,7 +84,8 @@ from app.profile import (
     save_profile,
     store_document,
 )
-from app.publisher_discovery import discovery_rows, public_history, stage_lead
+from app.publisher_discovery import public_history, stage_lead
+from app.publisher_plan import expansion_rows, queue_due
 from app.radar import radar
 from app.radar_sources import CATEGORY, MANUAL, add_announcement, feed_status
 from app.ranking import GREECE_BASED, RoleScope
@@ -95,6 +107,8 @@ from app.reporting import (
     summary,
     visible_employer,
 )
+from app.shortlist import View, shortlist
+from app.site_review import queue_reviews
 from app.source_websites import identity_key
 from app.vacancies import profile_match_filter
 from app.worker_wakeup import notify_worker
@@ -185,7 +199,7 @@ def ready(session: DB):
 
 
 @api.get("/api/overview", dependencies=protected)
-def overview(session: DB):
+def overview(session: DB, view: View = "picks", page: Annotated[int, Query(ge=0)] = 0):
     data = summary(session, settings.timezone)
     data["preview_days"] = RECENT_VACANCY_DAYS
     items = session.execute(vacancy_query()).all()
@@ -214,7 +228,24 @@ def overview(session: DB):
         }
         for job, assessment, match in choices[:3]
     ]
+    data["shortlist"] = shortlist(
+        session,
+        utcnow(),
+        {job.id for job, _ in items},
+        local=settings.environment == "local",
+        view=view,
+        page=page,
+    )
     return data
+
+
+@api.get("/api/shortlist", dependencies=protected)
+def shortlist_page(session: DB, view: View = "picks", page: Annotated[int, Query(ge=0)] = 0):
+    """Update a single shortlist page without rebuilding publisher or CV reports."""
+    recent = set(session.scalars(vacancy_query().with_only_columns(Vacancy.id).order_by(None)))
+    return shortlist(
+        session, utcnow(), recent, local=settings.environment == "local", view=view, page=page
+    )
 
 
 @api.get("/api/coverage", dependencies=protected)
@@ -234,12 +265,66 @@ def sources(session: DB):
 def source_performance(session: DB, days: int = 7):
     if days not in {7, 30, 90}:
         raise HTTPException(422, "Choose 7, 30 or 90 days")
-    return publisher_performance(session, days, settings.timezone)
+    return publisher_performance(session, days, settings.timezone, environment=settings.environment)
+
+
+class ExecutiveSelection(BaseModel):
+    days: Literal[7, 30, 90]
+    ids: list[str] = Field(min_length=1, max_length=100)
+
+
+@api.post("/api/publishers/executive", dependencies=protected, status_code=202)
+def search_executive_publishers(session: DB, selection: ExecutiveSelection):
+    try:
+        run = queue_executive_search(session, settings, selection.days, selection.ids)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    commit_search(session)
+    return {"run_id": run.id, "selected": len(run.selected)}
 
 
 @api.get("/api/publishers/discovery", dependencies=protected)
 def source_discovery(session: DB):
-    return discovery_rows(session)
+    return insights.prospect_rows(session, settings)
+
+
+@api.get("/api/publishers/expansion", dependencies=protected)
+def expansion(session: DB):
+    return {"timezone": settings.timezone, "rows": expansion_rows(session, settings.environment)}
+
+
+class CheckSelection(BaseModel):
+    action: Literal["retry", "onboarding"]
+    ids: list[str] = Field(min_length=1, max_length=50)
+
+
+@api.post("/api/publishers/check", dependencies=protected, status_code=202)
+def check_publishers(session: DB, selection: CheckSelection):
+    try:
+        run = queue_due(session, settings.environment, selection.action, set(selection.ids))
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    commit_search(session)
+    return {"run_id": run.id, "selected": len(run.selected)}
+
+
+class WebsiteSelection(BaseModel):
+    source_id: str
+    url: str = Field(min_length=8, max_length=2000)
+    confirmed: Literal[True]
+
+
+@api.post("/api/publishers/review", dependencies=protected, status_code=202)
+def check_sites(session: DB, selection: list[WebsiteSelection]):
+    sites = {row.source_id: row.url for row in selection}
+    if not 1 <= len(sites) <= 30 or len(sites) != len(selection):
+        raise HTTPException(422, "Choose one to 30 distinct websites.")
+    try:
+        run = queue_reviews(session, sites)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    commit_search(session)
+    return {"run_id": run.id, "selected": len(run.selected)}
 
 
 class LeadSelection(BaseModel):
@@ -1398,6 +1483,7 @@ def queue_run(session: DB, request: RunRequest):
     run = enqueue(
         session,
         **request.model_dump(),
+        settings=settings,
         mode="publisher_repair" if request.source_id else "full",
         full_registry=not (
             request.source_id or request.sector or request.due_only or request.retry_run is not None
@@ -1420,14 +1506,29 @@ def search_now(session: DB):
         .order_by(SearchRun.id)
     )
     if run is None:
-        run = enqueue(session, full_registry=True, mode="manual_registry")
+        run = enqueue(session, full_registry=True, mode="manual_registry", settings=settings)
         commit_search(session)
     return {"run_id": run.id, "selected": len(run.selected), "status": run.status}
 
 
 @api.get("/api/runs", dependencies=protected)
-def runs(session: DB):
+def runs(session: DB, compact: bool = False):
     recent = session.scalars(select(SearchRun).order_by(SearchRun.id.desc()).limit(80)).all()
+    if compact and recent:
+        # The Overview only needs current work, the latest full run and last mail summary.
+        keep = {recent[0].id}
+        full = next(
+            (
+                r
+                for r in recent
+                if r.scope.get("full_registry")
+                and not any(r.scope.get(key) for key in ("source_id", "sector", "due_only", "retry_run"))
+            ),
+            None,
+        )
+        mail = next((r for r in recent if r.scope.get("linkedin")), None)
+        keep.update(r.id for r in (full, mail) if r)
+        recent = [r for r in recent if r.id in keep or r.status in ("paused", "running", "queued")]
     outcomes: dict[int, dict[str, int]] = {}
     for run_id, outcome, count in session.execute(
         select(Execution.run_id, Execution.outcome, func.count(func.distinct(Execution.source_id)))
@@ -1454,6 +1555,32 @@ def runs(session: DB):
         }
         for run in recent
     ]
+
+
+@api.post("/api/runs/resume", dependencies=protected, status_code=202)
+def resume_searches(session: DB, run_ids: Annotated[list[int], Body(min_length=1, max_length=80)]):
+    """Requeue the saved selections together, leaving their permissions and progress intact."""
+    if len(set(run_ids)) != len(run_ids):
+        raise HTTPException(422, "Each paused search can be selected once.")
+    resumed = session.scalars(
+        update(SearchRun)
+        .where(
+            SearchRun.id.in_(run_ids),
+            SearchRun.status == "paused",
+            SearchRun.cancel_requested.is_(False),
+            SearchRun.finished_at.is_(None),
+            SearchRun.scope["_paused_by"].as_string() == "operator",
+            SearchRun.scope["mode"].as_string().in_(("manual_registry", "advertiser_onboarding")),
+        )
+        .values(status="queued")
+        .returning(SearchRun.id)
+        .execution_options(synchronize_session=False)
+    ).all()
+    if len(resumed) != len(run_ids):
+        session.rollback()
+        raise HTTPException(409, "The paused searches changed. Refresh Overview and try again.")
+    commit_search(session)
+    return {"run_ids": sorted(resumed), "status": "queued"}
 
 
 @api.get("/api/runs/{run_id}/issues", dependencies=protected)
@@ -1572,13 +1699,25 @@ def home(session: DB, view: Literal["overview", "vacancies", "sources", "employe
         data.update(
             publisher_reliability=f"{counts['completed']:,} / {counts['enabled']:,}",
             publisher_reach=f"{counts['operational']:,} / {counts['registered']:,}",
-            publisher_goal=f"{counts['operational']:,} / {publishers['target']:,}",
+            greek_reach=f"{publishers['greece']['operational']:,} / {publishers['greece']['registered']:,}",
+            global_goal=publishers["goals"]["all"]["remaining"],
+            greek_goal=publishers["goals"]["greece"]["remaining"],
+            productive=data["weekly_publishers"]["publishers"],
+            strong_week=data["weekly_publishers"]["strong"],
+            priority_week=data["weekly_publishers"]["priority"],
+            outside_search=counts["outside_daily_search"],
             **data["opportunity_levels"],
         )
         fields = {
             "publisher_reliability": "Enabled publishers searched successfully today",
             "publisher_reach": "Operational publishers in the registry",
-            "publisher_goal": "Progress toward the publisher goal",
+            "greek_reach": "Greek publishers operational",
+            "global_goal": "Additional publishers needed for 60% global coverage",
+            "greek_goal": "Additional publishers needed for 90% Greek coverage",
+            "productive": "Publishers with new matches in seven calendar days",
+            "strong_week": "New Strong discoveries in seven calendar days",
+            "priority_week": "New Priority discoveries in seven calendar days",
+            "outside_search": "Publishers outside automatic search",
             "discovered": "Registered sources",
             "operational": "Operational",
             "attempted": "Attempted today",

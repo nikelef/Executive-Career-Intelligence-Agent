@@ -159,6 +159,34 @@ def find_duplicate(
     return fuzzy[0] if len(fuzzy) == 1 else None
 
 
+def marine_preview_matches(vacancy: Vacancy, card: Posting, body: str) -> bool:
+    """Keep details only while the same dated, abbreviated Marine CareerNet ad agrees."""
+    prefix = card.description.rstrip()
+    if (
+        vacancy.source_id != "marine-careernet-jobs"
+        or card.evidence.get("listing_only") is False
+        or not prefix.endswith(("...", "…"))
+        or body.rstrip().endswith(("...", "…"))
+        or not card.published_at
+        or card.published_at != vacancy.published_at
+        or card.url != vacancy.source_url
+        or urlsplit(card.url).hostname != "marine.careernet.gr"
+        or not careernet_ad_id(card.url)
+        or card.company != vacancy.company_name
+        or card.title != vacancy.title
+        or card.location != vacancy.location
+        or card.country != vacancy.country
+        or card.closing_at != vacancy.closing_at
+        or card.employment_type != vacancy.employment_type
+        or card.mandatory != vacancy.mandatory_qualifications
+        or card.preferred != vacancy.preferred_qualifications
+    ):
+        return False
+    prefix = normalize(prefix.rstrip(".…"))
+    full = normalize(body)
+    return len(prefix) >= 40 and len(full) > len(prefix) and full.startswith(prefix)
+
+
 def ingest(
     session: Session, posting: Posting, spec: SourceSpec, profile: dict
 ) -> tuple[Vacancy | None, str]:
@@ -210,6 +238,17 @@ def ingest(
     identity = digest(posting.requisition or canonical(posting.url))
     payload = posting.model_dump(mode="json")
     payload_hash = json_digest(payload)
+    # Store the card exactly as observed, even when retaining a fuller description.
+    # Re-evaluate the worksite against the retained text before updating the vacancy.
+    if (
+        same_careernet_ad
+        and vacancy.source_id == spec.source_id
+        and posting.evidence.get("listing_only") is True
+        and marine_preview_matches(vacancy, posting, vacancy.description)
+    ):
+        posting = posting.model_copy(update={"description": vacancy.description})
+        description_hash = vacancy.description_hash
+        eligibility, arrangement = geography(posting)
     deadline_passed = posting.closing_at is not None and posting.closing_at < now
     deadline_transition = (
         deadline_passed and not is_new and vacancy.status not in {"expired", "withdrawn"}
@@ -362,6 +401,60 @@ def ingest(
     if event != "unchanged":
         session.add(VacancyHistory(vacancy_id=vacancy.id, event=event, changes=changes, at=now))
     return vacancy, event
+
+
+def restore_marine_details(session: Session, profile: dict) -> set[int]:
+    """Recover a matching prior body without treating it as a new observation or verification."""
+    restored: set[int] = set()
+    query = select(Vacancy).where(
+        Vacancy.source_id == "marine-careernet-jobs",
+        Vacancy.status == "active",
+        Vacancy.eligibility == GREECE_BASED,
+        or_(Vacancy.description.endswith("..."), Vacancy.description.endswith("…")),
+    )
+    for vacancy in session.scalars(query):
+        history = session.scalars(
+            select(Observation)
+            .filter_by(vacancy_id=vacancy.id, source_id=vacancy.source_id)
+            .order_by(Observation.last_seen.desc(), Observation.id.desc())
+        )
+        # Stop at the first differing observation. Never skip a newer edit in
+        # order to recover a longer, but superseded, historical description.
+        latest = next(history, None)
+        if not latest or latest.evidence.get("description") != vacancy.description:
+            continue
+        card = Posting.model_validate(latest.evidence)
+        fields = card.model_dump(exclude={"description", "evidence"})
+        for observation in history:
+            detail = Posting.model_validate(observation.evidence)
+            if detail.model_dump(exclude={"description", "evidence"}) != fields:
+                break
+            if detail.description == card.description:
+                continue
+            if (
+                detail.evidence.get("listing_only")
+                or not marine_preview_matches(vacancy, card, detail.description)
+                or geography(detail) != (vacancy.eligibility, vacancy.working_arrangement)
+            ):
+                break
+            before = vacancy.description_hash
+            vacancy.description = detail.description
+            vacancy.description_hash = digest(normalize(detail.description))
+            session.add(
+                VacancyHistory(
+                    vacancy_id=vacancy.id,
+                    event="description_restored",
+                    changes={
+                        "observation_id": observation.id,
+                        "description_hash": {"before": before, "after": vacancy.description_hash},
+                    },
+                )
+            )
+            restored.add(vacancy.id)
+            break
+    if restored:
+        rescore(session, profile, vacancy_ids=restored)
+    return restored
 
 
 def reconcile_careernet_vacancies(session: Session) -> int:

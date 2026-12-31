@@ -236,6 +236,80 @@ def test_careernet_boards_keep_the_date_and_prefer_the_maritime_copy(session, ma
     assert restored.source_url == undated.url
 
 
+@pytest.fixture
+def marine_ad(session):
+    spec = SourceSpec(
+        source_id="marine-careernet-jobs", name="Marine", category="recruiter", sector="maritime"
+    )
+    save_source(session, spec)
+    prefix = "Lead the inspection group and supervise the coastal survey programme"
+    full = posting(
+        url="https://marine.careernet.gr/job/153/survey",
+        requisition=None,
+        published_at=datetime(2026, 3, 1),
+        description=prefix + " using hydrographic instruments.",
+    )
+    card = full.model_copy(update={"description": prefix + "...", "evidence": {"listing_only": True}})
+    return spec, full, card
+
+
+def test_marine_card_saves_raw_observation_without_replacing_detail(session, marine_ad):
+    spec, full, card = marine_ad
+    profile = {"experience": [{"skills": ["hydrographic instruments"]}]}
+    job, _ = ingest(session, full, spec, profile)
+    before = job.match_score
+    job.last_verified = utcnow()
+    job.verification_status = "verified_active"
+    updated, event = ingest(session, card, spec, profile)
+    assert event == "unchanged" and updated.id == job.id and updated.match_score == before
+    assert updated.description == full.description and updated.verification_status == "verified_active"
+    observations = session.scalars(select(Observation).order_by(Observation.id)).all()
+    assert [o.evidence["description"] for o in observations] == [full.description, card.description]
+    edited = card.model_copy(update={"evidence": {"listing_only": False}})
+    updated, event = ingest(session, edited, spec, profile)
+    assert event == "updated" and updated.description == card.description
+    assert not vacancies.restore_marine_details(session, profile)
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"published_at": datetime(2026, 4, 1)},
+        {"location": "Patras"},
+        {"title": "Project Director"},
+        {"description": "A new project with completely different duties and operational needs..."},
+    ],
+)
+def test_changed_marine_card_does_not_inherit_details(session, marine_ad, changes):
+    spec, full, card = marine_ad
+    ingest(session, full, spec, {})
+    changed = card.model_copy(update=changes)
+    job, event = ingest(session, changed, spec, {})
+    assert event == ("reposted" if "published_at" in changes else "updated")
+    assert job.description == changed.description
+    assert not vacancies.restore_marine_details(session, {})
+
+
+def test_recover_marine_description_from_legacy_observation_once(session, marine_ad):
+    spec, full, card = marine_ad
+    profile = {"experience": [{"skills": ["hydrographic instruments"]}]}
+    job, _ = ingest(session, full, spec, profile)
+    full_score = job.match_score
+    ingest(session, card.model_copy(update={"evidence": {}}), spec, profile)
+    assert job.description == card.description and job.match_score < full_score
+    snapshot = (job.first_seen, job.last_seen, job.published_at, job.last_verified, job.status)
+    assert vacancies.restore_marine_details(session, profile) == {job.id}
+    assert job.description == full.description and job.match_score == full_score
+    assert snapshot == (job.first_seen, job.last_seen, job.published_at, job.last_verified, job.status)
+    assert not vacancies.restore_marine_details(session, profile)
+    assert len(session.scalars(select(Observation)).all()) == 2
+    event = session.scalars(select(VacancyHistory).filter_by(event="description_restored")).one()
+    assert (
+        session.get(Observation, event.changes["observation_id"]).evidence["description"]
+        == full.description
+    )
+
+
 def test_careernet_reconciliation_preserves_the_tracked_vacancy_and_observations(session, monkeypatch):
     mirror = SourceSpec(source_id="seed-careernet-gr", name="CareerNet", category="recruiter")
     original = SourceSpec(
@@ -627,13 +701,15 @@ def test_publisher_coverage_separates_supporting_sources_and_shared_routes(sessi
     assert publishers["greece"]["registered"] == 2
     assert publishers["greece"]["completed"] == 1
     assert publishers["directories"] == publishers["ats_vendors"] == publishers["shared_entries"] == 1
-    assert publishers["target"] == publishers["remaining"] == 500
+    assert publishers["target"] == publishers["remaining"] == 2
+    assert publishers["goals"]["greece"]["minimum_new"] == 1
+    assert publishers["goals"]["greece"]["registrations_needed"] == 18
     assert sum(publishers["outside_by_status"].values()) == 1
     stored = session.get(Source, source.source_id)
     stored.operational_at = utcnow() - timedelta(days=1)
     stored.verification_status = "validated"
     prior = coverage(session, start, end)["vacancy_publisher_coverage"]
-    assert prior["all"]["operational"] == 1 and prior["remaining"] == 499
+    assert prior["all"]["operational"] == 1 and prior["remaining"] == 1
     stored.last_failure = utcnow()
     failed = coverage(session, start, end)["vacancy_publisher_coverage"]
     assert failed["all"]["operational"] == 0 and failed["all"]["completed"] == 1

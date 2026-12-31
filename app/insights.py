@@ -39,14 +39,14 @@ def family(job: Vacancy) -> str:
     return job.industry if job.industry and job.industry != "general" else job.normalized_title
 
 
-def preferences(session: Session) -> dict:
+def preferences(session: Session, *, public_only: bool = False) -> dict:
     entries = []
     counts: dict[str, Counter] = defaultdict(Counter)
     for job, note in session.execute(
         select(Vacancy, RoleFeedback)
         .outerjoin(RoleFeedback)
         .where(
-            available(),
+            available() & (Vacancy.source_id != "local-job-alerts") if public_only else available(),
             or_(
                 RoleFeedback.choice.is_not(None),
                 Vacancy.application_status.in_(("interested", "shortlisted")),
@@ -311,3 +311,108 @@ def outlook(session: Session, settings: Settings) -> list[dict]:
             )
         )
     return rows
+
+
+def prospect_rows(session: Session, settings: Settings) -> list[dict]:
+    """Rank public leads for investigation. Keep saved local opinions outside the score."""
+    from app.models import CompanyWatch, EmployerAlias
+    from app.publisher_metrics import focus_sectors
+    from app.reporting import visible_employer
+    from app.site_review import review_notes
+
+    rows = discovery_rows(session)
+    if not rows:
+        return []
+    companies = {c.id: c for c in session.scalars(select(Employer).where(visible_employer()))}
+    identities: dict[str, set[int]] = defaultdict(set)
+    for name, identity_id in [(c.name, c.id) for c in companies.values()] + list(
+        session.execute(select(EmployerAlias.alias, EmployerAlias.employer_id)).tuples()
+    ):
+        if identity_id in companies and named_company(name):
+            identities[identity_key(name)].add(identity_id)
+    watches = set(session.scalars(select(CompanyWatch.employer_id)))
+    activity = {
+        r["employer_id"]: r
+        for r in radar(
+            session, 14, settings.timezone, environment=settings.environment, include_activity=True
+        )["rows"]
+    }
+    clues: dict[int, list] = defaultdict(list)
+    if settings.environment == "local" and enabled(settings):
+        for signal in role_signals(session, settings):
+            clues[signal["employer_id"]].append(signal)
+    focus = focus_sectors()
+    for row in rows:
+        if related := review_notes().get(row["key"], {}).get("compare"):
+            row["possible_overlap"] = related
+        ids = identities.get(identity_key(row["name"]), set())
+        hold = bool(
+            row["possible_overlap"]
+            or not named_company(row["name"])
+            or identity_key(row["name"]) in {"global engineering firm", "φαρμακευτικη βιομηχανια"}
+            or len(ids) > 1
+            or row["status"] == "check_identity"
+        )
+        eid = next(iter(ids)) if len(ids) == 1 and not hold else None
+        company = activity.get(eid, {}) if eid else {}
+        events = [
+            e
+            for e in company.get("announcements", [])
+            if e["event"] in EVENT_FIELDS
+            and e["attribution"] in {"Operator link", "Operator citation", "Publisher attribution"}
+        ]
+        momentum = company.get("momentum")
+        signals = clues.get(eid, []) if eid else []
+        points = (
+            {
+                "Past profile matches": min(30, 15 * row["matches"]),
+                "Greek listing history": min(10, 2 * row["vacancies"]),
+                "Dated posting activity": 20
+                if momentum == "Rising"
+                else 8
+                if momentum == "Cluster"
+                else min(6, 2 * company.get("recent", 0)),
+                "Attributed development": 15 if events else 0,
+                "Focus sector": 10 if row["sector"] in focus else 0,
+                "Greek publisher": 5 if row["market"] == "GR" else 0,
+                "Watchlist": 10 if eid in watches else 0,
+            }
+            if not hold
+            else {}
+        )
+        row.update(
+            employer_id=eid,
+            watched=eid in watches,
+            identity_review=hold,
+            review_score=sum(points.values()),
+            points=points,
+            momentum=momentum if momentum in {"Rising", "Cluster"} else None,
+            recent=company.get("recent"),
+            previous=company.get("previous"),
+            comparable=company.get("comparable"),
+            postings=company.get("listings", [])[:5],
+            developments=events,
+            local_signals=len(signals),
+            local_examples=[
+                {k: s[k] for k in ("id", "field", "basis", "url")}
+                for s in sorted(signals, key=lambda item: item["id"])[:3]
+            ],
+            next_step="Resolve the name or shared website before attributing evidence."
+            if hold
+            else events[0]["follow_up"]
+            if events
+            else "Review the recorded link and access policy."
+            if row["has_review_link"]
+            else "Identify the employer's official careers page.",
+        )
+    return sorted(
+        rows,
+        key=lambda r: (
+            r["identity_review"],
+            -r["review_score"],
+            -r["matches"],
+            not r["has_review_link"],
+            r["name"].casefold(),
+            r["key"],
+        ),
+    )

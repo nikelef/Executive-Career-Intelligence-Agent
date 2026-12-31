@@ -3,4 +3,4 @@ collection:
   employer_auto_activation: false
 discovery:
   validated_greek_shipping_target: 700
-
+  publisher_focus_sectors: [maritime, aerospace, energy, industrial, technology, consulting, ai]

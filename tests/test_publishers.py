@@ -21,9 +21,10 @@ from app.models import (
     Verification,
 )
 from app.onboarding import pending_checks, record_advertisers, sync_registry
-from app.orchestration import collect_one, enqueue, reverify
+from app.orchestration import collect_one, enqueue, queue_executive_search, reverify, run_collection
 from app.performance import publisher_performance
 from app.publisher_discovery import discovery_rows, named_company, platform, stage_lead
+from app.publisher_metrics import weekly_publishers
 from app.registry import employer_for, registry_specs, save_source
 from app.vacancies import ingest
 from collectors.base_collector import Posting
@@ -44,6 +45,147 @@ def vacancy(session, spec, company="Example Marine Ltd", **overrides):
     score.tier = "strong"
     session.flush()
     return job
+
+
+def executive_fixture(session, source, key, *, tier="strong", level="executive"):
+    spec = source.model_copy(
+        update={
+            "source_id": key,
+            "name": key.title(),
+            "collection_method": "GET the public vacancy board",
+            "career_url": f"https://careers.example.com/{key}",
+        }
+    )
+    src = save_source(session, spec)
+    src.operational_at = utcnow()
+    src.verification_status = "validated"
+    job = vacancy(session, spec, company=key.title(), url=f"{spec.career_url}/1")
+    job.seniority = level
+    score = session.get(Match, job.id)
+    score.tier = tier
+    session.flush()
+    return src, job, score
+
+
+def test_executive_sources_keep_full_coverage_and_require_eligible_first_credit(session, source):
+    a, job, _ = executive_fixture(session, source, "first")
+    b, _, _ = executive_fixture(session, source, "other-exec", tier="exploratory")
+    c, _, _ = executive_fixture(session, source, "senior", tier="priority", level="senior")
+    _, _, gated = executive_fixture(session, source, "gated")
+    gated.gate = "mandatory_evidence_required"
+    _, _, off_profile = executive_fixture(session, source, "irrelevant")
+    off_profile.criteria = {"profile_relevant": False}
+    executive_fixture(session, source, "unclassified", level="unclassified")
+    _, archived, _ = executive_fixture(session, source, "archived")
+    archived.status = "superseded"
+    _, overseas, _ = executive_fixture(session, source, "abroad")
+    overseas.eligibility = "relocation_required"
+    job.source_id = b.id
+    session.add(
+        Observation(vacancy_id=job.id, source_id=b.id, identity="copy", payload_hash="copy", evidence={})
+    )
+    expected = [a.id, b.id, c.id]
+    data = publisher_performance(session, 30)
+    ranked = sorted((r for r in data["rows"] if r["executive_rank"]), key=lambda r: r["executive_rank"])
+    assert [r["id"] for r in ranked] == expected
+    assert [(r["executive"], r["strong_senior"]) for r in ranked] == [(1, 0), (1, 0), (0, 1)]
+    assert ranked[0]["executive_top"] == 1 and ranked[1]["executive_top"] == 0
+    assert ranked[2]["leadership_pct"] == 100
+    full = enqueue(session, full_registry=True, mode="manual_registry")
+    assert full.selected[:3] == expected
+    assert sorted(full.selected) == sorted(session.scalars(select(Source.id)))
+    assert enqueue(session, source_id="irrelevant").selected == ["irrelevant"]
+    with pytest.raises(ValueError, match="pending"):
+        queue_executive_search(session, Settings(), 30, expected)
+
+
+async def test_executive_queue_rechecks_access_and_cannot_expand_selection(
+    session, engine, source, monkeypatch
+):
+    from app import main, orchestration
+    from collectors.base_collector import Collected
+
+    a, _, _ = executive_fixture(session, source, "leader")
+    b, _, _ = executive_fixture(session, source, "second", level="senior")
+    c, _, _ = executive_fixture(session, source, "third")
+    c.circuit_until = utcnow() + timedelta(days=1)
+    session.commit()
+    settings = Settings(environment="production", auth_token="test-token")
+    monkeypatch.setattr(main, "engine", engine)
+    monkeypatch.setattr(main, "settings", settings)
+    auth = ("ecia", "test-token")
+    body = {"days": 30, "ids": [b.id, a.id]}
+    path = "/api/publishers/executive"
+    with TestClient(main.api) as client:
+        assert client.post(path, json=body).status_code == 401
+        assert client.post(path, auth=auth, json=body | {"days": 14}).status_code == 422
+        for ids in ([a.id, c.id], [a.id, "unknown"], [a.id, a.id]):
+            assert client.post(path, auth=auth, json=body | {"ids": ids}).status_code == 409
+        response = client.post(path, auth=auth, json=body)
+        assert response.status_code == 202
+        rid = response.json()["run_id"]
+        assert client.post(path, auth=auth, json=body).status_code == 409
+        assert "_executive_routes" not in client.get("/api/runs", auth=auth).json()[0]
+    assert session.get(SearchRun, rid).selected == [a.id, b.id]
+    a.settings = {**a.settings, "career_url": "https://careers.example.com/replaced"}
+    session.get(SourcePolicy, b.id).access = "restricted"
+    session.commit()
+    visited = []
+
+    async def collect(client, spec):
+        visited.append(spec)
+        return Collected()
+
+    monkeypatch.setattr(orchestration.ADAPTERS["greenhouse"], "collect", collect)
+    await run_collection(engine, settings, rid)
+    assert not visited
+    assert list(session.scalars(select(Execution.outcome))) == ["not_attempted", "not_attempted"]
+    session.expire_all()
+    c.circuit_until = None
+    run = queue_executive_search(session, settings, 30, [c.id])
+    session.commit()
+    await run_collection(engine, settings, run.id)
+    assert len(visited) == 1 and visited[0].source_id == c.id
+    assert visited[0].options["registered_redirects_only"]
+
+
+def test_executive_search_dashboard_submits_only_filtered_ranks(session, source):
+    from streamlit.testing.v1 import AppTest
+
+    a, _, _ = executive_fixture(session, source, "leader")
+    executive_fixture(session, source, "second", level="senior")
+    for role, category in (("agency", "recruiter"), ("account", "indexed"), ("jobs", "job_board")):
+        executive_fixture(session, source.model_copy(update={"category": category}), f"leader-{role}")
+    executive_fixture(session, source.model_copy(update={"category": "energy_employer"}), "power")
+    app = AppTest.from_string(
+        """
+import streamlit as st
+from dashboard.publishers import performance_view
+def request(method,path,**kwargs):
+    st.session_state["submitted"]=(method,path,kwargs)
+    return {"run_id":42,"selected":len(kwargs["json"]["ids"])}
+performance_view(lambda *args,**kwargs:st.session_state["payload"],request)
+""",
+        default_timeout=30,
+    )
+    app.session_state["payload"] = publisher_performance(session, 30)
+    assert {r["id"] for r in app.session_state["payload"]["rows"] if r["direct_employer"]} == {
+        source.source_id,
+        "leader",
+        "second",
+        "power",
+    }
+    app.run()
+    assert not app.exception and "submitted" not in app.session_state
+    next(c for c in app.checkbox if c.label == "Direct employers only").check().run()
+    app.text_input[0].set_value("leader").run()
+    next(b for b in app.button if b.label == "Search ranked publishers").click().run()
+    assert not app.exception
+    assert app.session_state["submitted"] == (
+        "POST",
+        "/publishers/executive",
+        {"json": {"days": 30, "ids": [a.id]}},
+    )
 
 
 def test_performance_credits_first_publisher_and_counts_unique_checks(session, source):
@@ -112,6 +254,10 @@ def test_performance_credits_first_publisher_and_counts_unique_checks(session, s
     assert a["checked"] == b["checked"] == 1 and a["verified"] == 0 and b["verified"] == 1
     assert a["attempts"] == 2 and a["reliability_pct"] == 50 and a["mean_seconds"] == 3
     assert a["last_outcome"] == "temporarily_unavailable"
+    assert a["exclusive"] == b["exclusive"] == 0
+    week = weekly_publishers(session, "Europe/Athens", result["as_of_utc"])
+    assert week["publishers"] == week["strong"] == week["matches"] == week["new"] == 1
+    assert week["priority"] == week["activated"] == 0
 
 
 def test_performance_uses_athens_midnight_across_dst(session, source):
@@ -242,6 +388,87 @@ def test_new_directory_accounts_require_separate_review(session):
     assert pending_checks(session, enqueue(session, onboarding_ids={s.id}))[1] == []
     record_advertisers(session, enqueue(session).id, listing, {("renamed", url)})
     assert pending_advertiser(s, entry)["observation"]["state"] == "conflict"
+
+
+def test_recent_earlier_account_has_traceable_evidence_and_no_approval(session):
+    from app.models import OnboardingAttempt
+
+    board = "marine-careernet-jobs"
+    listing = SourceSpec(
+        source_id=board,
+        name="Synthetic directory",
+        enabled=True,
+        category="job_board",
+        career_url=DIRECTORIES[board],
+        access_policy="approved_public",
+        adapter="html",
+        allowed_hosts=["marine.careernet.gr"],
+    )
+    save_source(session, listing)
+    urls = [f"{listing.career_url}?customer={n}" for n in range(94001, 94006)]
+
+    def snapshot(*links):
+        run = enqueue(session)
+        record_advertisers(session, run.id, listing, set(links))
+        return session.scalar(
+            select(OnboardingAttempt).filter_by(run_id=run.id, phase="directory_accounts")
+        )
+
+    stale = snapshot(("outdated example", urls[4]))
+    stale.checked_at = utcnow() - timedelta(days=15)
+    first = snapshot(
+        ("synthetic freight", urls[0]),
+        ("original identity", urls[1]),
+        ("ambiguous identity", urls[2]),
+    )
+    second = snapshot(("different identity", urls[1]), ("ambiguous identity", urls[3]))
+    (lead,) = discovery_rows(session)
+    assert not lead["directory_current"] and lead["directory_run"] == first.run_id
+    assert lead["evidence"] == urls[0]
+    assert stage_lead(session, lead["key"], lead["name"]) == "feed_review"
+    entry = session.get(SourceOnboarding, lead["key"])
+    source = session.get(Source, lead["key"])
+    obs = pending_advertiser(source, entry)["observation"]
+    assert obs["state"] == "not_seen" and obs["run_id"] == second.run_id
+    assert obs["last_seen_run"] == first.run_id
+    assert not entry.feed_approval and not source.enabled
+    assert not session.scalar(select(Execution.id))
+
+
+def test_account_name_change_is_visible_without_reassigning_the_publisher(session):
+    from app.onboarding import approve_feed, board_spec
+    from app.publisher_plan import expansion_rows
+
+    board = "marine-careernet-jobs"
+    listing = SourceSpec(
+        source_id=board,
+        name="Synthetic board",
+        enabled=True,
+        category="job_board",
+        career_url=DIRECTORIES[board],
+        access_policy="approved_public",
+        adapter="html",
+        allowed_hosts=["marine.careernet.gr"],
+    )
+    save_source(session, listing)
+    url = f"{listing.career_url}?customer=976444"
+    record_advertisers(session, enqueue(session).id, listing, {("original shipyard", url)})
+    (lead,) = discovery_rows(session)
+    sid = lead["key"]
+    stage_lead(session, sid, lead["name"])
+    src = session.get(Source, sid)
+    entry = approve_feed(session, src, url, listing.career_url)
+    save_source(session, board_spec(src, url, listing.career_url))
+    approval = entry.feed_approval.copy()
+    run = enqueue(session, source_id=sid)
+    run.status = "completed"
+    session.add(
+        Execution(run_id=run.id, source_id=sid, outcome="temporarily_unavailable", finished_at=utcnow())
+    )
+    record_advertisers(session, enqueue(session).id, listing, {("different shipyard", url)})
+    row = next(r for r in expansion_rows(session, "local") if r["id"] == sid)
+    assert row["directory_conflict"] == "different shipyard" and not row["action"]
+    assert entry.feed_approval == approval and src.name == "original shipyard"
 
 
 def test_approval_is_atomic_and_validation_scoped(session, engine, monkeypatch):

@@ -214,7 +214,13 @@ def posting_activity(session: Session, start: datetime, now: datetime, companies
 
 
 def company_row(
-    company: Employer, postings: list[dict], events: list[dict], start: datetime, watched: bool
+    company: Employer,
+    postings: list[dict],
+    events: list[dict],
+    start: datetime,
+    watched: bool,
+    *,
+    include_activity: bool = False,
 ) -> dict[str, Any] | None:
     recent = sorted(
         (p for p in postings if p["published_utc"] >= start),
@@ -231,7 +237,7 @@ def company_row(
         and not growing
         and (not previous or (count >= previous + 2 and count * 2 >= previous * 3))
     )
-    if not (events or growing or cluster):
+    if not (events or growing or cluster or (include_activity and count)):
         return None
     if not events and (
         not named_company(company.name)
@@ -303,6 +309,7 @@ def radar(
     timezone: str = "Europe/Athens",
     *,
     environment: str = "local",
+    include_activity: bool = False,
     now: datetime | None = None,
 ) -> dict[str, Any]:
     if days not in {7, 14, 30}:
@@ -329,7 +336,12 @@ def radar(
     rows = []
     for eid in activity.keys() | by_company.keys():
         item = company_row(
-            companies[eid], activity.get(eid, []), by_company.get(eid, []), start, eid in watches
+            companies[eid],
+            activity.get(eid, []),
+            by_company.get(eid, []),
+            start,
+            eid in watches,
+            include_activity=include_activity,
         )
         if item:
             rows.append(item)

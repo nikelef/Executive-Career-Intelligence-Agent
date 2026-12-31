@@ -213,6 +213,9 @@ async def tick(engine: Engine, settings: Settings) -> bool:
                     "advertiser_onboarding",
                     "linkedin",
                     "publisher_repair",
+                    "executive_publishers",
+                    "site_review",
+                    "publisher_onboarding",
                 }
             ):
                 return run is not None and run.status in {"completed", "cancelled"}

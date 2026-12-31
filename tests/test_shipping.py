@@ -375,6 +375,12 @@ async def test_marine_weekly_review_uses_full_description(transport, specs, monk
     async with transport(respond) as client:
         result = await ADAPTERS[spec.adapter].collect(client, spec)
     assert "inspection scheduling" in result.postings[0].description
+    assert result.postings[0].evidence["listing_only"] is False
+    monkeypatch.setattr("collectors.web.utcnow", lambda: datetime(2026, 3, 15, 9))
+    async with transport(respond) as client:
+        old = await ADAPTERS[spec.adapter].collect(client, spec)
+    assert old.postings[0].description == "Short preview..."
+    assert old.postings[0].evidence["listing_only"] is True
 
 
 async def test_panel_position_code_is_stable_across_renderings(transport, specs):

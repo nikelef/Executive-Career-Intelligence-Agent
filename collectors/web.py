@@ -14,13 +14,19 @@ from lxml import etree
 from pydantic import ValidationError
 from soupsieve import SelectorSyntaxError
 
-from app.config import SourceSpec
+from app.config import SourceSpec, careernet_accounts
 from app.db import utcnow
+from app.ranking import GREEK_COUNTRIES
 from app.registry import normalize
 from app.source_websites import website_host
 from collectors.ats import personio_postings
 from collectors.base_collector import Collected, Posting, date_value
-from collectors.greek_notices import plastika_positions, read_odes_role, stasy_notices
+from collectors.greek_notices import (
+    confirm_shore_notice,
+    plastika_positions,
+    read_odes_role,
+    stasy_notices,
+)
 from collectors.hsa import HSA_SOURCE, collect_hsa
 from collectors.http import TRANSIENT, CollectionError, PublicHTTP
 from collectors.international import collect_index, greek_location
@@ -589,7 +595,11 @@ class WebCollector:
                         for job in page_postings
                         if (
                             not opts.get("detail_greek_location_only")
-                            or greek_location(job.location or "")
+                            or (
+                                normalize(job.country) in GREEK_COUNTRIES
+                                if job.country
+                                else greek_location(job.location or "")
+                            )
                         )
                         and (
                             not detail_cutoff
@@ -600,6 +610,12 @@ class WebCollector:
                             )
                         )
                     ]
+                    if source.source_id == "marine-careernet-jobs":
+                        # The same ad returns to a shortened card outside the detail window.
+                        # A genuine edit on an individual job page must still take precedence.
+                        fetching = {id(job) for job in to_enrich}
+                        for job in page_postings:
+                            job.evidence["listing_only"] = id(job) not in fetching
                     # Only identical previews within this publisher's current search can
                     # share a successful detail. Preserve the current category as evidence.
                     keys: dict[int, str] = {}
@@ -698,6 +714,25 @@ class WebCollector:
         base = str(response.url)
         opts = source.options
         adapter = source.adapter
+        # Older approved accounts predate the explicit empty-state selector.
+        # Apply only that selector, on the exact approved first page. Keep all
+        # existing employer, count and pagination checks and local overrides.
+        if (
+            opts.get("careernet_account")
+            and "empty_selector" not in opts
+            and not count
+            and base == source.career_url
+            and re.fullmatch(
+                r"https://(?:www[.]careernet[.]gr/aggelies|marine[.]careernet[.]gr/jobs)[?]customer=[1-9][0-9]{0,9}",
+                base,
+            )
+        ):
+            template = careernet_accounts()[response.url.host]
+            if all(
+                opts.get(key) == template[key]
+                for key in ("entry_selector", "company_selector", "next_selector")
+            ):
+                opts = {**opts, "empty_selector": template["empty_selector"]}
         if adapter == "personio":
             postings, rejected = personio_postings(response.content, source)
             result.postings.extend(postings)
@@ -824,6 +859,13 @@ class WebCollector:
                 if len(sections) != 1:
                     raise ValueError("Expected one reviewed vacancy section")
                 scope = sections[0]
+                if source.source_id in {"eurobulk-gr", "poseidon-marine-gr"}:
+                    if soup.select_one(
+                        'script[type="application/ld+json"]:-soup-contains("JobPosting")'
+                    ):
+                        raise ValueError("New structured shore vacancy requires review")
+                    confirm_shore_notice(scope, source.source_id)
+                    return None
                 if source.source_id == "seed-stasy":
                     result.postings.extend(stasy_notices(scope, base))
                     return None
@@ -843,6 +885,43 @@ class WebCollector:
                     result.postings.extend(centrofin_postings(scope, base, opts["employer"]))
                     return None
             entries = scope.select(opts["entry_selector"]) if opts.get("entry_selector") else []
+            if source.source_id == "seed-lavinia":
+                # The group also lists jobs from subsidiaries with their own boards.
+                # Missing attribution would create a second employer for the same role.
+                links = soup.select('a[href*="job-position/"]')
+                if (
+                    not entries
+                    or links != [entry.select_one(opts["link_selector"]) for entry in entries]
+                    or len({a["href"] for a in links}) != len(entries)
+                    or any(not re.fullmatch(r"job-position/[0-9]+", str(a["href"])) for a in links)
+                    or soup.select_one(".pagination a[href], a[rel~=next][href]")
+                    or any(
+                        len(nodes := entry.select(opts[key])) != 1 or not nodes[0].get_text(strip=True)
+                        for entry in entries
+                        for key in ("company_selector", "location_selector", "title_selector")
+                    )
+                ):
+                    raise ValueError("Incomplete Lavinia shore vacancy listing")
+            if account := opts.get("smartcv_account"):
+                # A changed card layout or a second tenant must not yield a partial board.
+                title = soup.title.get_text(" ", strip=True) if soup.title else ""
+                cards = [entry.select_one(opts["link_selector"]) for entry in entries]
+                links = scope.select('a[href*="/job/"]')
+                if (
+                    response.url.host != "apply.smartcv.co"
+                    or response.url.path.rstrip("/") != f"/{account}"
+                    or normalize(title.rsplit(" - ", 1)[-1])
+                    != normalize(opts.get("smartcv_name", opts["employer"]))
+                    or not links
+                    or links != cards
+                    or len({a["href"] for a in links}) != len(links)
+                    or any(
+                        not re.fullmatch(rf"/{re.escape(account)}/job/[\w-]+/?", str(a["href"]))
+                        for a in links
+                    )
+                    or soup.select_one(".pagination a[href], a[rel~=next][href]")
+                ):
+                    raise ValueError("Unexpected SmartCV account or incomplete vacancy index")
             explicit_empty = opts.get("empty_selector") and scope.select_one(opts["empty_selector"])
             expected_total = None
             if scope_selector:

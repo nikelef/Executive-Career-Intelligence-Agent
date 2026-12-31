@@ -48,6 +48,202 @@ def parse_board(source, html):
     return result
 
 
+def test_group_shore_cards_retain_the_hiring_company(reviewed_boards):
+    source = reviewed_boards["seed-lavinia"]
+    html = """<div class="careers-positions-list"><div class="careers-position-item">
+      <div class="h4 font-bold">Marine engineer</div>
+      <div class="font-secondary">LASKARIDIS SHIPPING</div>
+      <span class="location-tag">Athens</span>
+      <a href="job-position/105">View details</a><a href="mailto:example@example.org">Apply</a>
+    </div></div>"""
+    (role,) = parse_board(source, html).postings
+    assert role.company == "Laskaridis Shipping" and role.location == "Athens"
+    assert role.url == "https://laviniacorporation.com/en/job-position/105"
+    assert not role.application_url and not role.published_at
+    for changed in (
+        html.replace("LASKARIDIS SHIPPING", ""),
+        html.replace("Athens", ""),
+        html.replace("105", "../other"),
+        html + '<a href="job-position/106">New format</a>',
+        html + '<a rel="next" href="?page=2">Next</a>',
+    ):
+        with pytest.raises(ValueError, match="Incomplete Lavinia"):
+            parse_board(source, changed)
+
+
+def test_shore_notices_require_positive_closure_evidence(reviewed_boards):
+    eurobulk = reviewed_boards["eurobulk-gr"]
+    html = """<div id="wrapper"><header></header><section id="slider">
+        <div class="slider-caption"><h2>Careers on shore</h2><strong>
+        Eurobulk LTD<br>Our team<br>Contact
+        <a href="/cdn-cgi/l/email-protection">General interest</a>
+        for future openings.<br>CURRENTLY NO ANY OPEN POSSITIONS.
+        </strong></div></section><footer></footer></div>"""
+    assert not parse_board(eurobulk, html).postings
+    for changed in (
+        html.replace("CURRENTLY NO ANY OPEN POSSITIONS.", "New positions"),
+        html.replace("</section>", "<a href='/role'>Engineer</a></section>"),
+        html + '<script type="application/ld+json">{"@type":"JobPosting"}</script>',
+    ):
+        with pytest.raises(ValueError):
+            parse_board(eurobulk, changed)
+
+    poseidon = reviewed_boards["poseidon-marine-gr"]
+    start = '<section class="elementor-top-section">'
+    card = f"""{start}<h2>Sample job</h2><a class="elementor-button">
+        <span class="btn-txt">Closed</span></a></section>"""
+    page = f"""<main id="lqd-site-content">{start}<h2>Career</h2>Our team</section>
+        {start}We are currently looking for:</section>{card * 3}
+        {start}Interest form <form>General contact</form></section></main>"""
+    assert not parse_board(poseidon, page).postings
+    for changed in (
+        page.replace("Closed", "Open", 1),
+        page.replace(card, "", 1),
+        page.replace(card, card * 2, 1),
+        page.replace("<a ", "<a href='/apply' ", 1),
+    ):
+        with pytest.raises(ValueError, match="notice changed"):
+            parse_board(poseidon, changed)
+
+
+async def test_enercon_reads_greek_code_and_requires_every_page(reviewed_boards, no_dns):
+    spec = reviewed_boards["seed-enercon"]
+    paths = []
+
+    def row(code, city):
+        return f"""<tr class="data-row"><td class="colTitle">
+            <a class="jobTitle-link" href="/job/{code}/">Engineer</a></td>
+            <td class="colLocation"><span class="jobLocation">{city}, {code}, 12345</span></td></tr>"""
+
+    listing = f"""<h1 id="category-name">all open positions</h1>
+        <div class="paginationLabel">Results 1 – 2 of 2</div>
+        <table id="searchresults">{row("GR", "Glyka Nera")}{row("DE", "Berlin")}</table>"""
+
+    def handler(request):
+        if request.url.path == "/robots.txt":
+            return httpx.Response(404)
+        if request.url.path == "/go/all-open-positions/9233655/":
+            assert request.headers["host"] == "career.enercon.de"
+            return httpx.Response(200, text=listing)
+        paths.append(request.url.path)
+        return httpx.Response(
+            200,
+            text='<h1>Engineer</h1><span class="jobdescription"><h1>Engineering team</h1>Wind</span>',
+        )
+
+    async with PublicHTTP(Settings(http_retries=1), transport=httpx.MockTransport(handler)) as client:
+        result = await ADAPTERS["html"].collect(client, spec)
+    assert paths == ["/job/GR/"]
+    assert not result.rejected and not result.partial_reason
+    assert result.postings[0].description == "Engineering team Wind"
+    assert [geography(p)[0] for p in result.postings] == [GREECE_BASED, "relocation_required"]
+    with pytest.raises(ValueError, match="pagination"):
+        parse_board(spec, listing.replace("of 2", "of 3"))
+
+
+async def test_iglass_only_accepts_complete_tenant_cards(reviewed_boards):
+    spec = reviewed_boards["iglass-gr"]
+    card = """<div class="mb-3"><a href="/iglass/job/a1"><h3>Engineer</h3></a>
+        <div>Thessaloniki, Greece | Projects</div></div>"""
+    page = (
+        "<title>Open positions - iGLASS</title>"
+        + card
+        + card.replace("a1", "b2").replace("Engineer", "Submit your CV for future openings")
+    )
+    result = parse_board(spec, page)
+    assert len(result.postings) == result.skipped == 1
+    for changed in (
+        page.replace("iGLASS", "Other"),
+        page.replace("mb-3", "changed", 1),
+        page.replace("iglass", "another", 1),
+        page + card,
+        page + '<a href="/iglass/2" rel="next">Next</a>',
+    ):
+        with pytest.raises(ValueError, match="SmartCV"):
+            parse_board(spec, changed)
+    async with PublicHTTP(Settings()) as client:
+        for path in ("/other/job/a1", "/iglass/apply/a1", "/iglass/job/../apply", "/iglass?filter=1"):
+            with pytest.raises(CollectionError, match="SmartCV"):
+                client.destination("https://apply.smartcv.co" + path, spec)
+
+
+@pytest.mark.parametrize(
+    ("sid", "account", "name"),
+    [
+        ("seed-aktor", "aktor", "Aktor"),
+        ("seed-avax", "avax-sa", "AVAX S.A"),
+        ("olympia-odos-gr", "olympiaodosoperation", "Olympia Odos Operation S.A."),
+    ],
+)
+async def test_infrastructure_smartcv_descriptions_require_correct_card(
+    reviewed_boards, no_dns, sid, account, name
+):
+    source = reviewed_boards[sid]
+    board = f"""<title>Openings - {name}</title><div class="mb-3">
+      <a href="/{account}/job/q1"><h3>Lead engineer</h3></a>
+      <div>Patras, Greece | Projects</div></div>"""
+    with pytest.raises(ValueError, match="SmartCV"):
+        parse_board(source, board.replace(name, "A different employer", 1))
+    with pytest.raises(ValueError, match="reviewed vacancy section"):
+        parse_board(source, board.replace(f"/{account}/", "/other/"))
+    with pytest.raises(ValueError, match="SmartCV"):
+        parse_board(source, board + '<a href="/other/job/q2">Second account</a>')
+    title = "Lead engineer"
+
+    def handler(request):
+        if request.url.path == "/robots.txt":
+            return httpx.Response(404)
+        if request.url.path == f"/{account}/":
+            return httpx.Response(200, text=board)
+        assert request.url.path == f"/{account}/job/q1"
+        detail = f'<h3 class="mb-0">{title}</h3><div id="job_description">Supervise works.</div>'
+        return httpx.Response(200, text=detail)
+
+    async with PublicHTTP(Settings(http_retries=1), transport=httpx.MockTransport(handler)) as client:
+        result = await ADAPTERS["html"].collect(client, source)
+        assert not result.rejected and not result.partial_reason
+        (job,) = result.postings
+        assert job.description == "Supervise works."
+        assert job.company == source.options["employer"]
+        assert job.published_at is None and geography(job)[0] == GREECE_BASED
+        title = "Different position"
+        changed = await ADAPTERS["html"].collect(client, source)
+        assert not changed.postings and changed.partial_reason
+
+
+@pytest.mark.parametrize("sid", ["gek-terna-energy-widget", "seed-ellaktor"])
+async def test_all_departments_still_require_the_right_account(reviewed_boards, no_dns, sid):
+    spec = reviewed_boards[sid]
+    name = spec.options["widget_name"]
+
+    def handler(request):
+        if request.url.path == "/robots.txt":
+            return httpx.Response(404)
+        return httpx.Response(
+            200,
+            json={
+                "name": name,
+                "jobs": [
+                    {
+                        "title": "Engineering lead",
+                        "department": "Construction",
+                        "country": country,
+                        "url": f"https://apply.workable.com/j/{code}/",
+                        "shortcode": code,
+                    }
+                    for country, code in (("Greece", "G1"), ("Italy", "I2"))
+                ],
+            },
+        )
+
+    async with PublicHTTP(Settings(http_retries=1), transport=httpx.MockTransport(handler)) as client:
+        result = await ADAPTERS[spec.adapter].collect(client, spec)
+        assert [geography(p)[0] for p in result.postings] == [GREECE_BASED, "relocation_required"]
+        name = "Unrelated group"
+        with pytest.raises(CollectionError, match="schema"):
+            await ADAPTERS[spec.adapter].collect(client, spec)
+
+
 def test_greek_board_both_job_paths_and_badges(reviewed_boards):
     source = reviewed_boards["seed-infinite-orbits"]
     html = """<article class="io-c-card"><h3><a href="/jobs/123">Systems Lead</a>
